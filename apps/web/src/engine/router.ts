@@ -1,4 +1,4 @@
-export type GameplayPageKey = "hq" | "crew" | "rivals" | "bounties" | "guide";
+export type GameplayPageKey = "hq" | "crew" | "rivals" | "bounties" | "live" | "guide";
 export type LegalPageKey = "terms" | "privacy" | "risk";
 export type PageKey = GameplayPageKey | LegalPageKey;
 
@@ -7,6 +7,7 @@ export const GAMEPLAY_PAGES: readonly GameplayPageKey[] = [
   "crew",
   "rivals",
   "bounties",
+  "live",
   "guide",
 ] as const;
 
@@ -32,6 +33,7 @@ export function parseHash(rawHash: string): PageKey {
     .toLowerCase();
 
   if (cleaned === "targets") return "rivals";
+  if (cleaned === "activity" || cleaned === "online") return "live";
   if (VALID_PAGES.has(cleaned)) return cleaned as PageKey;
   return "hq";
 }

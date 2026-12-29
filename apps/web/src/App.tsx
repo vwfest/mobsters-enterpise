@@ -7,6 +7,7 @@ import { FloatingToasts, type ToastItem } from "./components/FloatingToasts";
 import { GuidePanel } from "./components/GuidePanel";
 import { HqPanel } from "./components/HqPanel";
 import { LegalPages } from "./components/LegalPages";
+import { LiveActivityPanel } from "./components/LiveActivityPanel";
 import { MobileDock } from "./components/MobileDock";
 import { ProfileModal } from "./components/ProfileModal";
 import { TargetsPanel } from "./components/TargetsPanel";
@@ -53,6 +54,19 @@ import {
   saveWorld,
   setNextMoveDismissed,
 } from "./engine/storage";
+import {
+  buildPresenceView,
+  loadPresence,
+  mergePresence,
+  parsePresence,
+  PRESENCE_CHANNEL,
+  PRESENCE_HEARTBEAT_MS,
+  PRESENCE_KEY,
+  prunePresence,
+  recordHeartbeat,
+  type PresenceBeats,
+  type PresenceStatus,
+} from "./engine/presence";
 
 const freshRealTimeWorld = (): GameWorld => syncRealTime(createInitialWorld(), Date.now());
 
@@ -61,6 +75,7 @@ const DESKTOP_TABS: Array<{ id: GameplayPageKey; label: string }> = [
   { id: "crew", label: "🎯 Crew" },
   { id: "rivals", label: "👁 Rivals" },
   { id: "bounties", label: "💰 Bounties" },
+  { id: "live", label: "📡 Live" },
   { id: "guide", label: "📖 How to Play" },
 ];
 
@@ -78,6 +93,8 @@ export const App: React.FC = () => {
     isNextMoveDismissed()
   );
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [presenceBeats, setPresenceBeats] = useState<PresenceBeats>(() => loadPresence());
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
     saveWorld(world);
@@ -102,6 +119,56 @@ export const App: React.FC = () => {
       window.removeEventListener("pageshow", tick);
     };
   }, []);
+
+  // Live presence: heartbeat the active profile, sync across tabs via BroadcastChannel + storage events.
+  useEffect(() => {
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== "undefined") channel = new BroadcastChannel(PRESENCE_CHANNEL);
+    } catch {
+      channel = null;
+    }
+    const beat = () => {
+      const nowMs = Date.now();
+      setPresenceNowMs(nowMs);
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        setPresenceBeats((prev) => mergePresence(prev, loadPresence()));
+        return;
+      }
+      const beats = recordHeartbeat(worldRef.current.activeProfileId, nowMs);
+      setPresenceBeats((prev) => mergePresence(prev, beats));
+      try {
+        channel?.postMessage({ type: "presence" });
+      } catch {
+        // Channel closed; storage events still sync.
+      }
+    };
+    beat();
+    const timer = window.setInterval(beat, PRESENCE_HEARTBEAT_MS);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PRESENCE_KEY || e.key === null) {
+        setPresenceBeats((prev) => mergePresence(prev, parsePresence(e.newValue ?? "")));
+        setPresenceNowMs(Date.now());
+      }
+    };
+    const onMessage = () => {
+      setPresenceBeats((prev) => mergePresence(prev, loadPresence()));
+      setPresenceNowMs(Date.now());
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") beat();
+    };
+    window.addEventListener("storage", onStorage);
+    document.addEventListener("visibilitychange", onVisible);
+    channel?.addEventListener("message", onMessage);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("storage", onStorage);
+      document.removeEventListener("visibilitychange", onVisible);
+      channel?.removeEventListener("message", onMessage);
+      channel?.close();
+    };
+  }, [world.activeProfileId]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -133,6 +200,16 @@ export const App: React.FC = () => {
   };
 
   const view = useMemo(() => getFogOfWarView(world), [world]);
+  const presence = useMemo(
+    () => buildPresenceView(world, prunePresence(presenceBeats, world), presenceNowMs),
+    [world, presenceBeats, presenceNowMs]
+  );
+  const presenceById = useMemo(() => {
+    const map: Record<string, PresenceStatus> = {};
+    for (const p of presence.entries) map[p.id] = p.status;
+    return map;
+  }, [presence]);
+
   const playableProfiles = useMemo(
     () =>
       world.enterpriseOrder
@@ -145,6 +222,15 @@ export const App: React.FC = () => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [{ id, kind, title, detail }, ...prev].slice(0, 3));
   };
+
+  // Auto-dismiss toasts so they never keep covering action buttons (e.g. Launch Raid on phones).
+  useEffect(() => {
+    if (toasts.length === 0) return;
+    const timer = window.setTimeout(() => {
+      setToasts((prev) => prev.slice(0, -1));
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [toasts]);
 
   const dismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -166,6 +252,8 @@ export const App: React.FC = () => {
         onOpenProfiles={() => setProfileModalOpen(true)}
         onOpenDemoDrawer={() => setDemoDrawerOpen(true)}
         onGoHome={() => navigate("hq")}
+        onlineCount={presence.onlineCount}
+        onOpenLive={() => navigate("live")}
       />
 
       <FloatingToasts toasts={toasts} onDismiss={dismissToast} />
@@ -230,6 +318,7 @@ export const App: React.FC = () => {
         {activePage === "rivals" && (
           <TargetsPanel
             view={view}
+            presenceById={presenceById}
             onScout={(targetId: string, fee: bigint) =>
               runAction(() => {
                 const current = syncRealTime(worldRef.current, Date.now());
@@ -296,6 +385,14 @@ export const App: React.FC = () => {
                 );
               })
             }
+          />
+        )}
+
+        {activePage === "live" && (
+          <LiveActivityPanel
+            view={view}
+            history={world.attackHistory ?? []}
+            presence={presence}
           />
         )}
 

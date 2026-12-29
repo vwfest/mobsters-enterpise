@@ -61,4 +61,6 @@ pub enum Error {
     ScoutFeeTooLow = 25,
     /// Bot Thief address cannot equal the admin or USDC token address.
     InvalidBotThiefAddress = 26,
+    /// Attacker's Syndicate Rank Tier is more than 1 tier above defender's tier (downward protection).
+    RankGapTooLarge = 27,
 }

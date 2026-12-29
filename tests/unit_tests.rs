@@ -163,10 +163,10 @@ fn test_three_attack_methods_loot_and_casualties() {
     // Give both enterprises time to build turns and expire 24h protection
     h.advance_secs(PROTECTION_DURATION_SECS + 3600);
 
-    // Alice hires 20 Bodyguards, 20 Thugs, 20 Hitmen
+    // Alice hires 20 Bodyguards (240) + 20 Thugs (200) = 440 power (Tier 2 Enforcer)
+    // so she remains within the ±1 Syndicate Rank bracket of Tier 1 Bob (10 Thugs = 100 power).
     h.hire(&alice, UnitType::Bodyguard, 20);
     h.hire(&alice, UnitType::Thug, 20);
-    h.hire(&alice, UnitType::Hitman, 20);
 
     // Bob hires 10 Thugs (defense = 50)
     h.hire(&bob, UnitType::Thug, 10);
@@ -208,8 +208,9 @@ fn test_three_attack_methods_loot_and_casualties() {
     assert!(out_hack_lose.revealed_defense_power.is_none());
     assert!(out_hack_lose.revealed_defender_cash.is_none());
 
-    // Hire 10 more Bodyguards so Alice has 26 Bodyguards (ATK 52) vs Bob's 8 Thugs (DEF 40) -> Hack wins!
-    h.hire(&alice, UnitType::Bodyguard, 10);
+    // Hire 9 more Bodyguards so Alice has 25 Bodyguards (ATK 50) vs Bob's 8 Thugs (DEF 40) -> Hack wins!
+    // Power stays 25*12 + 18*10 = 480 (Tier 2).
+    h.hire(&alice, UnitType::Bodyguard, 9);
     let bob_pre_hack = h.client.get_my_enterprise(&bob);
     let out_hack_win = h.client.attack(
         &alice,
@@ -225,21 +226,23 @@ fn test_three_attack_methods_loot_and_casualties() {
     assert_eq!(out_hack_win.cash_stolen, bob_pre_hack.cash * 8 / 100);
     assert_eq!(out_hack_win.attacker_losses.bodyguards, 5); // 20% of 25
 
-    // 3) Invade HQ (any mix): 20 Hitmen + 10 Thugs (ATK 250) vs Bob -> 15% loot, 35% atk loss, 25% def loss
+    // 3) Invade HQ (any mix): hire 10 Hitmen (power = 20*12 + 18*10 + 10*12 = 540, still Tier 2)
+    // and send 10 Hitmen + 10 Thugs (ATK 150) vs Bob -> 15% loot, 35% atk loss, 25% def loss
+    h.hire(&alice, UnitType::Hitman, 10);
     let bob_pre_inv = h.client.get_my_enterprise(&bob);
     let out_inv = h.client.attack(
         &alice,
         &bob,
         &AttackMethod::InvadeHq,
         &UnitForce {
-            hitmen: 20,
+            hitmen: 10,
             thugs: 10,
             bodyguards: 0,
         },
     );
     assert!(out_inv.attacker_won);
     assert_eq!(out_inv.cash_stolen, bob_pre_inv.cash * 15 / 100);
-    assert_eq!(out_inv.attacker_losses.hitmen, 7); // 35% of 20
+    assert_eq!(out_inv.attacker_losses.hitmen, 4); // ceil(10 * 35 / 100) = 4
     assert_eq!(out_inv.attacker_losses.thugs, 4); // ceil(10 * 35 / 100) = 4
     assert!(out_inv.revealed_defense_power.is_some());
     assert!(out_inv.revealed_defender_cash.is_some());
@@ -512,6 +515,121 @@ fn test_72h_round_settlement_and_new_round_lifecycle() {
     let alice_r2 = h.client.get_my_enterprise(&alice);
     assert_eq!(alice_r2.round_id, 2);
     assert_eq!(alice_r2.cash, 50 * ONE_USDC);
+
+    h.assert_strict_solvency();
+}
+
+
+#[test]
+fn test_syndicate_rank_tier_boundaries_and_public_view() {
+    use mobsters_enterpise::combat::rank_tier_from_power;
+    use mobsters_enterpise::types::RankTier;
+
+    // Exact tier boundary checks: 199 vs 200, 599 vs 600, 1499 vs 1500, 3499 vs 3500
+    assert_eq!(rank_tier_from_power(0), RankTier::StreetRunner);
+    assert_eq!(rank_tier_from_power(199), RankTier::StreetRunner);
+    assert_eq!(rank_tier_from_power(200), RankTier::Enforcer);
+    assert_eq!(rank_tier_from_power(599), RankTier::Enforcer);
+    assert_eq!(rank_tier_from_power(600), RankTier::Capo);
+    assert_eq!(rank_tier_from_power(1_499), RankTier::Capo);
+    assert_eq!(rank_tier_from_power(1_500), RankTier::Underboss);
+    assert_eq!(rank_tier_from_power(3_499), RankTier::Underboss);
+    assert_eq!(rank_tier_from_power(3_500), RankTier::Don);
+    assert_eq!(rank_tier_from_power(u64::MAX), RankTier::Don);
+
+    // Live contract rank progression & PublicEnterprise fog-of-war view
+    let h = Harness::new();
+    let p = h.create_player("Climb Crew", 500 * ONE_USDC);
+    assert_eq!(h.client.get_rank_tier(&p), 1);
+    assert_eq!(h.client.get_public_enterprise(&p).rank_tier, 1);
+
+    // Advance enough turns to climb through tiers
+    h.advance_secs(PROTECTION_DURATION_SECS + 10 * 3600);
+
+    // 19 Thugs = 190 power -> still Tier 1
+    h.hire(&p, UnitType::Thug, 19);
+    assert_eq!(h.client.get_rank_tier(&p), 1);
+
+    // +1 Thug = 200 power -> Tier 2 (Enforcer)
+    h.hire(&p, UnitType::Thug, 1);
+    assert_eq!(h.client.get_rank_tier(&p), 2);
+    assert_eq!(h.client.get_public_enterprise(&p).rank_tier, 2);
+
+    // +40 Thugs = 600 power -> Tier 3 (Capo)
+    h.hire(&p, UnitType::Thug, 40);
+    assert_eq!(h.client.get_rank_tier(&p), 3);
+
+    // +90 Thugs = 1500 power -> Tier 4 (Underboss)
+    h.hire(&p, UnitType::Thug, 90);
+    assert_eq!(h.client.get_rank_tier(&p), 4);
+
+    // +200 Thugs = 3500 power -> Tier 5 (Don)
+    h.hire(&p, UnitType::Thug, 200);
+    assert_eq!(h.client.get_rank_tier(&p), 5);
+    assert_eq!(h.client.get_public_enterprise(&p).rank_tier, 5);
+    assert_eq!(h.client.get_my_enterprise(&p).peak_power, 3_500);
+
+    h.assert_strict_solvency();
+}
+
+#[test]
+fn test_syndicate_rank_downward_protection_and_punching_up() {
+    use mobsters_enterpise::errors::Error;
+
+    let h = Harness::new();
+    let don = h.create_player("Don Cartel", 1_000 * ONE_USDC);
+    let underboss = h.create_player("Underboss Mob", 500 * ONE_USDC);
+    let capo = h.create_player("Capo Mob", 300 * ONE_USDC);
+    let enforcer = h.create_player("Enforcer Mob", 200 * ONE_USDC);
+    let runner = h.create_player("Street Runner", 100 * ONE_USDC);
+
+    // Expire 24h protection and accrue plenty of turns (cap 1500)
+    h.advance_secs(PROTECTION_DURATION_SECS + 10 * 3600);
+
+    // Build exact tiers:
+    // Don: 350 Thugs = 3,500 power (Tier 5)
+    h.hire(&don, UnitType::Thug, 350);
+    // Underboss: 150 Thugs = 1,500 power (Tier 4)
+    h.hire(&underboss, UnitType::Thug, 150);
+    // Capo: 60 Thugs = 600 power (Tier 3)
+    h.hire(&capo, UnitType::Thug, 60);
+    // Enforcer: 20 Thugs = 200 power (Tier 2)
+    h.hire(&enforcer, UnitType::Thug, 20);
+    // Runner: 5 Thugs = 50 power (Tier 1)
+    h.hire(&runner, UnitType::Thug, 5);
+
+    assert_eq!(h.client.get_rank_tier(&don), 5);
+    assert_eq!(h.client.get_rank_tier(&underboss), 4);
+    assert_eq!(h.client.get_rank_tier(&capo), 3);
+    assert_eq!(h.client.get_rank_tier(&enforcer), 2);
+    assert_eq!(h.client.get_rank_tier(&runner), 1);
+
+    let probe = UnitForce { hitmen: 0, thugs: 5, bodyguards: 0 };
+
+    // Tier 5 Don CANNOT attack Tier 1, Tier 2, or Tier 3
+    for target in [&runner, &enforcer, &capo] {
+        assert_eq!(
+            h.client.try_attack(&don, target, &AttackMethod::DriveBy, &probe).unwrap_err().unwrap(),
+            Error::RankGapTooLarge
+        );
+    }
+
+    // Tier 5 Don CAN scout Tier 1 Street Runner (scouting stays unrestricted across all tiers)
+    let scout = h.client.scout_enterprise(&don, &runner, &(2 * ONE_USDC));
+    assert_eq!(scout.fee_paid, 2 * ONE_USDC);
+
+    // Tier 5 Don CAN attack Tier 4 Underboss (±1 tier allowed)
+    let vs_ub = h.client.attack(
+        &don,
+        &underboss,
+        &AttackMethod::DriveBy,
+        &UnitForce { hitmen: 0, thugs: 200, bodyguards: 0 },
+    );
+    assert!(vs_ub.attacker_won);
+
+    // Punching UP is ALWAYS allowed: Tier 1 Street Runner CAN attack Tier 4 Underboss & Tier 5 Don
+    let punch_up = h.client.attack(&runner, &don, &AttackMethod::DriveBy, &probe);
+    assert!(!punch_up.attacker_won); // Lost combat normally, NOT blocked by RankGapTooLarge!
 
     h.assert_strict_solvency();
 }

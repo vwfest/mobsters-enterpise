@@ -2,8 +2,8 @@
 
 > **A real-USDC Soroban strategy game with fog-of-war scouting and a disguised autonomous Bot Thief jackpot — built for the Stellar Hacks: Full Orbit hackathon.**
 
-[![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CCJVTHIPEATZ43QQRLL54K7LTC2LTZ5XMCQFEECJCENJV26KRQOKN2W6)
-[![Tests](https://img.shields.io/badge/Tests-21%2F21%20Passing%20%2B%20250%20Fuzz%20Scenarios-brightgreen)](#security--testing-spotlight)
+[![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP)
+[![Tests](https://img.shields.io/badge/Tests-25%2F25%20Passing%20%2B%20250%20Fuzz%20Scenarios-brightgreen)](#security--testing-spotlight)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
@@ -16,6 +16,7 @@
 - **Tactical turn & unit economy**: Earn **25 turns every 10 minutes** (capped at **1,500 turns / 10 hours**) to hire **Hitmen**, **Thugs**, and **Bodyguards**, or run **2-turn bounties** for +3 bonus turns or 2 real USDC.
 - **Three distinct attack methods**: Choose between surgical **Drive-by** raids (Thugs only, safest), **Hack** operations (Bodyguards only, medium risk), or all-out **Invade HQ** assaults (any mix, 15% loot / 35% risk).
 - **Disguised Bot Thief jackpot**: An autonomous syndicate blends into public listings, siphons **3%** of all player USDC spent on hiring & bounties, maintains ~40% of average active player defense (minimum 8 Bodyguards + 6 Thugs), gradually rebuilds after losses, and pays out its **entire remaining USDC pot** as a bonus jackpot if reduced to **0 defending units**.
+- **Syndicate Rank fair-play tiers**: Every enterprise earns a public Rank Tier (1–5) from its Offense + Defense power rating with **±1 tier downward protection** (big accounts cannot farm smaller players), **punching up allowed**, an anti-smurfing `peak_power / 2` floor, and full Bot Thief + scouting openness.
 - **Scout fog-of-war**: Rivals' defense power and exact USDC balances are hidden by default. Pay a USDC scout fee (0 turns, does not lift 24h protection) to infiltrate and uncover intel — or lose 100% of the fee straight to your target if your scout is caught.
 - **72-hour competitive rounds**: Every round lasts exactly 3 days, followed by permissionless on-chain USDC settlement.
 
@@ -162,8 +163,8 @@ node scripts/verify-testnet.mjs
 Expected output:
 ```text
 Verifying mobsters-enterpise on Stellar Testnet
-Contract ID: CCJVTHIPEATZ43QQRLL54K7LTC2LTZ5XMCQFEECJCENJV26KRQOKN2W6
-USDC SAC ID: CCYJHABQZGQP5GF5SRFH3KOU6OHM3JI2KYABD5YPEG4TMPYO4RIWYBJS
+Contract ID: CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP
+USDC SAC ID: CAPLJ7DSFSH4KDUXUFXKFAG5624M4TTERMCRATYGU5PN3KUEDIFNSTDU
 ...
 Verification Summary: 10/10 Testnet transactions verified live.
 Recorded On-Chain Solvency: is_solvent=true | contract_usdc_balance=2400000000 | required_balance=2400000000
@@ -179,22 +180,22 @@ Recorded On-Chain Solvency: is_solvent=true | contract_usdc_balance=2400000000 |
 ## Live Stellar Testnet Deployment & Verified Transaction Hashes
 
 - **Network**: Stellar Testnet (`https://soroban-testnet.stellar.org`)
-- **mobsters-enterpise Contract ID**: [`CCJVTHIPEATZ43QQRLL54K7LTC2LTZ5XMCQFEECJCENJV26KRQOKN2W6`](https://stellar.expert/explorer/testnet/contract/CCJVTHIPEATZ43QQRLL54K7LTC2LTZ5XMCQFEECJCENJV26KRQOKN2W6)
-- **Testnet USDC SAC Contract ID**: [`CCYJHABQZGQP5GF5SRFH3KOU6OHM3JI2KYABD5YPEG4TMPYO4RIWYBJS`](https://stellar.expert/explorer/testnet/contract/CCYJHABQZGQP5GF5SRFH3KOU6OHM3JI2KYABD5YPEG4TMPYO4RIWYBJS)
+- **mobsters-enterpise Contract ID**: [`CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP`](https://stellar.expert/explorer/testnet/contract/CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP)
+- **Testnet USDC SAC Contract ID**: [`CAPLJ7DSFSH4KDUXUFXKFAG5624M4TTERMCRATYGU5PN3KUEDIFNSTDU`](https://stellar.expert/explorer/testnet/contract/CAPLJ7DSFSH4KDUXUFXKFAG5624M4TTERMCRATYGU5PN3KUEDIFNSTDU)
 - **Live Solvency Check**: `is_solvent: true` (`contract_usdc_balance == required_balance == 240.0000000 USDC`)
 
 | # | Action | Ledger | Verified Stellar Testnet Transaction |
 | :-: | :--- | :---: | :--- |
-| 1 | `initialize` (Round 1 + Velvet Syndicate Bot Thief) | `6508560` | [`db5df772…baa3`](https://stellar.expert/explorer/testnet/tx/db5df77243c087074b76e28ec112f4779471ec30e5352f574452de737cc2baa3) |
-| 2 | `fund_bounty_pool` (50 USDC) | `6508561` | [`0a812aec…a5cd`](https://stellar.expert/explorer/testnet/tx/0a812aec955a2797fd341a4c82bba1aa4413790d55fd5a8c2c8d81d58937a5cd) |
-| 3 | `create_enterprise` (Crimson Cartel, 100 USDC) | `6508562` | [`facbb499…244b`](https://stellar.expert/explorer/testnet/tx/facbb499d1517d8ff1516ec5c4d924ec4829185788eceb87da60620d5f0a244b) |
-| 4 | `create_enterprise` (Harbor Syndicate, 100 USDC) | `6508563` | [`c2068e3b…7a1a`](https://stellar.expert/explorer/testnet/tx/c2068e3b6a8f4d8d16b71797859bb6c49c8128942b653e0b8ec7f1b9f6857a1a) |
-| 5 | `hire_units` (5 Hitmen → 3% Bot Thief siphon) | `6508564` | [`82ebbf69…301c`](https://stellar.expert/explorer/testnet/tx/82ebbf698633f41711948180a04c85bd4d8aa576f703059af1cbd665aadd301c) |
-| 6 | `hire_units` (6 Bodyguards → 3% Bot Thief siphon) | `6508565` | [`d5b34691…88d2`](https://stellar.expert/explorer/testnet/tx/d5b34691f3c5d680db6c2af2fb120ced068fa0f2af715020d407e80fa6f488d2) |
-| 7 | `claim_bounty` (BonusTurns: +3 next cycle) | `6508566` | [`f8870038…4147`](https://stellar.expert/explorer/testnet/tx/f8870038b1719272bf06a3135eb44c18279735c146c451882377c16aaea34147) |
-| 8 | `claim_bounty` (2 real USDC payout) | `6508567` | [`6afeae4e…d2bc`](https://stellar.expert/explorer/testnet/tx/6afeae4ede5fcd795ee705a5a26664bf3c1f931a577f773d4875dbd0fa9dd2bc) |
-| 9 | `scout_enterprise` (2 USDC fog-of-war infiltration) | `6508568` | [`39f7fa63…cf30`](https://stellar.expert/explorer/testnet/tx/39f7fa63d3b370bb192cfcbac24620e6be8c8b82512fb07a86509e849efbcf30) |
-| 10 | `withdraw_cash` (10 unlocked real USDC to wallet) | `6508569` | [`8f553f75…8a46`](https://stellar.expert/explorer/testnet/tx/8f553f7558554e6c8f9005a1ad9daf650c0829cbbd9274990ee0480b5f9a8a46) |
+| 1 | `initialize` (Round 1 + Velvet Syndicate Bot Thief) | `6510260` | [`26b20f51…2ae1`](https://stellar.expert/explorer/testnet/tx/26b20f51b7ad68988e128e831622427a1b184f003783885bdea7389089752ae1) |
+| 2 | `fund_bounty_pool` (50 USDC) | `6510261` | [`1f31e8f5…1515`](https://stellar.expert/explorer/testnet/tx/1f31e8f5e7e16ff136b66a1fb35b53710883ebeb83c92c72853137e331971515) |
+| 3 | `create_enterprise` (Crimson Cartel, 100 USDC) | `6510262` | [`cf39f845…c4bd`](https://stellar.expert/explorer/testnet/tx/cf39f84554dc34e4c9fb4962de649b678e39da374dee172e754a49c0efd1c4bd) |
+| 4 | `create_enterprise` (Harbor Syndicate, 100 USDC) | `6510263` | [`2787c1bc…5be9`](https://stellar.expert/explorer/testnet/tx/2787c1bc5d681906b25cdce682abd9770b4a1421a9f167c5d69ab601d21d5be9) |
+| 5 | `hire_units` (5 Hitmen → 3% Bot Thief siphon) | `6510264` | [`620d9a7b…33eb`](https://stellar.expert/explorer/testnet/tx/620d9a7bfad80ed4d1260376e882f1307de386ae631c780a60d822e973da33eb) |
+| 6 | `hire_units` (6 Bodyguards → 3% Bot Thief siphon) | `6510265` | [`9424de61…8e2c`](https://stellar.expert/explorer/testnet/tx/9424de617cd9e7262a40e7f12cedac5f22d4279550eca558d77a0a6e2dcd8e2c) |
+| 7 | `claim_bounty` (BonusTurns: +3 next cycle) | `6510266` | [`efd626e6…5e5a`](https://stellar.expert/explorer/testnet/tx/efd626e6a4fb0beba8d5b9b369e2d6f126428bff786bf4cd110c5b29de375e5a) |
+| 8 | `claim_bounty` (2 real USDC payout) | `6510267` | [`56938331…0bf0`](https://stellar.expert/explorer/testnet/tx/56938331312370285d57347781a08e5884bff96c508c15fceb0291dd91e10bf0) |
+| 9 | `scout_enterprise` (2 USDC fog-of-war infiltration) | `6510268` | [`af5d05d5…8c09`](https://stellar.expert/explorer/testnet/tx/af5d05d51d4d0863ccfe13047977f1452b5249a5c9804323946bd36266c88c09) |
+| 10 | `withdraw_cash` (10 unlocked real USDC to wallet) | `6510269` | [`9969433c…9688`](https://stellar.expert/explorer/testnet/tx/9969433c45ba9b12e6b84df45f8cdf2b996329357b3897eee819cc53aa949688) |
 
 ---
 

@@ -19,6 +19,11 @@ import {
   MAX_TURNS,
   ONE_USDC,
   PROTECTION_DURATION_SECS,
+  RANK_TIER_2_MIN_POWER,
+  RANK_TIER_3_MIN_POWER,
+  RANK_TIER_4_MIN_POWER,
+  RANK_TIER_5_MIN_POWER,
+  RANK_TIER_SPECS,
   ROUND_DURATION_SECS,
   SCOUT_BPS_DENOMINATOR,
   SCOUT_MAX_CHANCE_BPS,
@@ -29,8 +34,16 @@ import {
   UNIT_SPECS,
   type AttackMethod,
   type BountyReward,
+  type RankTier,
   type UnitType,
 } from "./constants";
+import {
+  appendAttackHistory,
+  applySeedRecords,
+  buildAttackHistoryEntry,
+  createSeedAttackHistory,
+  type AttackHistoryEntry,
+} from "./attackHistory";
 
 export interface UnitForce {
   hitmen: number;
@@ -54,6 +67,8 @@ export interface Enterprise {
   settled: boolean;
   wins: number;
   losses: number;
+  /** Highest Offense + Defense power reached in the current round (anti-smurf floor: max(current, peak / 2)). */
+  peakPower: number;
   /** True only for player-created/playable profiles; false for hidden Bot Thief. Never exposed in public views. */
   isPlayable: boolean;
 }
@@ -67,6 +82,8 @@ export interface PublicEnterprise {
   settled: boolean;
   wins: number;
   losses: number;
+  /** Public Syndicate Rank Tier (1..=5) without exposing exact defense power or cash. */
+  rankTier: RankTier;
 }
 
 export interface ScoutIntel {
@@ -108,6 +125,8 @@ export interface GameWorld {
   /** Strict per-viewer intel map: intelByViewer[viewerId][targetId] */
   intelByViewer: Record<string, Record<string, ScoutIntel>>;
   logs: GameLogEntry[];
+  /** Past Attacks battle log, newest-first, capped at 100. Optional for pre-history saves. */
+  attackHistory?: AttackHistoryEntry[];
 }
 
 export interface SolvencyReport {
@@ -129,6 +148,10 @@ export interface FogOfWarView {
   myEnterprise: Enterprise;
   myAttackPower: number;
   myDefensePower: number;
+  myPowerRating: number;
+  myEffectivePower: number;
+  myPeakPower: number;
+  myRankTier: RankTier;
   myUnlockedCash: bigint;
   myNextTurnInSecs: number;
   wallClockOffset: number;
@@ -139,6 +162,8 @@ export interface FogOfWarView {
     isSelf: boolean;
     protectionActive: boolean;
     intel: ScoutIntel | null;
+    canRaidByRank: boolean;
+    rankStatus: "in_range" | "punching_up" | "protected";
   }>;
   /** Only logs visible to the active viewer or global non-secret logs. */
   visibleLogs: GameLogEntry[];
@@ -187,6 +212,53 @@ export function computeDefensePower(ent: Pick<Enterprise, "hitmen" | "thugs" | "
     ent.thugs * UNIT_SPECS.thug.defense +
     ent.bodyguards * UNIT_SPECS.bodyguard.defense
   );
+}
+
+/** Total Offense + Defense power rating (Hitman: 12, Thug: 10, Bodyguard: 12). */
+export function computePowerRating(
+  ent: Pick<Enterprise, "hitmen" | "thugs" | "bodyguards">
+): number {
+  return computeAttackPower(ent) + computeDefensePower(ent);
+}
+
+/** Anti-smurfing effective power: max(currentPower, Math.floor(peakPower / 2)). */
+export function computeEffectivePower(
+  ent: Pick<Enterprise, "hitmen" | "thugs" | "bodyguards" | "peakPower">
+): number {
+  const current = computePowerRating(ent);
+  const peak = typeof ent.peakPower === "number" && Number.isFinite(ent.peakPower) ? ent.peakPower : current;
+  return Math.max(current, Math.floor(peak / 2));
+}
+
+/** Maps an effective power rating to one of the 5 public Syndicate Rank Tiers. */
+export function rankTierFromPower(effectivePower: number): RankTier {
+  if (effectivePower >= RANK_TIER_5_MIN_POWER) return 5;
+  if (effectivePower >= RANK_TIER_4_MIN_POWER) return 4;
+  if (effectivePower >= RANK_TIER_3_MIN_POWER) return 3;
+  if (effectivePower >= RANK_TIER_2_MIN_POWER) return 2;
+  return 1;
+}
+
+/** Computes an enterprise's public Syndicate Rank Tier (1..=5). */
+export function computeRankTier(
+  ent: Pick<Enterprise, "hitmen" | "thugs" | "bodyguards" | "peakPower">
+): RankTier {
+  return rankTierFromPower(computeEffectivePower(ent));
+}
+
+/**
+ * Syndicate Rank fair-play rule:
+ * - Downward protection (±1 tier): attackerTier <= defenderTier + 1
+ * - Punching UP is always allowed (attackerTier < defenderTier)
+ * - Disguised Bot Thief is exempt so every tier can compete for the jackpot
+ */
+export function canAttackByRank(
+  attacker: Pick<Enterprise, "hitmen" | "thugs" | "bodyguards" | "peakPower">,
+  defender: Pick<Enterprise, "hitmen" | "thugs" | "bodyguards" | "peakPower">,
+  defenderIsBotThief: boolean
+): boolean {
+  if (defenderIsBotThief) return true;
+  return computeRankTier(attacker) <= computeRankTier(defender) + 1;
 }
 
 export function totalUnits(ent: Pick<Enterprise, "hitmen" | "thugs" | "bodyguards">): number {
@@ -244,6 +316,7 @@ function cloneWorld(world: GameWorld): GameWorld {
     enterpriseOrder: [...world.enterpriseOrder],
     intelByViewer,
     logs: [...world.logs],
+    attackHistory: Array.isArray(world.attackHistory) ? [...world.attackHistory] : [],
   };
 }
 
@@ -381,6 +454,11 @@ function rebuildBotThiefStep(world: GameWorld): number {
     rebuilt += 1;
   }
 
+  if (rebuilt > 0) {
+    const power = computePowerRating(bot);
+    if (power > bot.peakPower) bot.peakPower = power;
+  }
+
   return rebuilt;
 }
 
@@ -471,6 +549,7 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
         settled: false,
         wins: 0,
         losses: 0,
+        peakPower: BOT_THIEF_MIN_THUGS * 10 + BOT_THIEF_MIN_BODYGUARDS * 12,
         isPlayable: false,
       },
       [crimsonId]: {
@@ -489,6 +568,7 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
         settled: false,
         wins: 0,
         losses: 0,
+        peakPower: 0,
         isPlayable: true,
       },
       [harborId]: {
@@ -507,6 +587,7 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
         settled: false,
         wins: 0,
         losses: 0,
+        peakPower: 0,
         isPlayable: true,
       },
     },
@@ -531,6 +612,11 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
     "Round #1 Opened",
     "72-hour syndicate round live. 24h protection active; all rival vaults & defenses are under fog-of-war."
   );
+
+  // Seed a realistic demo battle log and matching W/L records so Past Attacks is alive on first load.
+  const seedHistory = createSeedAttackHistory(seeded);
+  applySeedRecords(seeded, seedHistory);
+  seeded.attackHistory = seedHistory;
 
   return seeded;
 }
@@ -571,6 +657,7 @@ export function createProfile(world: GameWorld, rawName: string, initialDeposit:
     settled: false,
     wins: 0,
     losses: 0,
+    peakPower: 0,
     isPlayable: true,
   };
   next.enterpriseOrder.push(id);
@@ -694,6 +781,11 @@ export function hireUnits(
   if (unitType === "hitman") ent.hitmen += quantity;
   else if (unitType === "thug") ent.thugs += quantity;
   else ent.bodyguards += quantity;
+
+  const newPower = computePowerRating(ent);
+  if (newPower > (ent.peakPower ?? 0)) {
+    ent.peakPower = newPower;
+  }
 
   routeSpendWithBotThiefSiphon(next, usdcCost);
 
@@ -856,6 +948,15 @@ export function attackEnterprise(
     throw new Error(`${defender.name} is under 24-hour protection.`);
   }
 
+  const defenderIsBotThiefForRank = defenderId === next.botThiefId;
+  if (!canAttackByRank(attacker, defender, defenderIsBotThiefForRank)) {
+    const atkTier = computeRankTier(attacker);
+    const defTier = computeRankTier(defender);
+    throw new Error(
+      `Protected by Syndicate Rank: Tier ${atkTier} (${RANK_TIER_SPECS[atkTier].name}) cannot raid Tier ${defTier} (${RANK_TIER_SPECS[defTier].name}). You can raid within 1 tier below or punch up to any higher tier.`
+    );
+  }
+
   const totalSent = sent.hitmen + sent.thugs + sent.bodyguards;
   if (totalSent <= 0) throw new Error("Commit at least 1 unit to attack.");
 
@@ -930,6 +1031,22 @@ export function attackEnterprise(
     attacker.losses += 1;
     defender.wins += 1;
   }
+
+  // Past Attacks battle log (public info only: names, public tiers, loot, casualties).
+  next.attackHistory = appendAttackHistory(
+    next.attackHistory,
+    buildAttackHistoryEntry({
+      world: next,
+      attacker,
+      defender,
+      method,
+      attackerWon,
+      usdcLootedStroops: cashStolen + jackpotPayout,
+      attackerLosses,
+      defenderLosses,
+      sequence: (next.attackHistory?.length ?? 0) + 1,
+    })
+  );
 
   // Fog-of-war: reveal post-combat defense & exact USDC ONLY if attacker won.
   let revealedDefensePower: number | null = null;
@@ -1073,11 +1190,16 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
       : Math.max(0, TURN_CYCLE_SECS - (elapsedSinceCycle % TURN_CYCLE_SECS));
 
   const viewerIntel = world.intelByViewer[viewerId] ?? {};
+  const myPowerRating = computePowerRating(myEnterprise);
+  const myEffectivePower = computeEffectivePower(myEnterprise);
+  const myPeakPower = Math.max(myEnterprise.peakPower ?? 0, myPowerRating);
+  const myRankTier = computeRankTier(myEnterprise);
 
   const directory = world.enterpriseOrder
     .map((id) => world.enterprises[id])
     .filter((ent): ent is Enterprise => Boolean(ent))
     .map((ent) => {
+      const rankTier = computeRankTier(ent);
       const publicInfo: PublicEnterprise = {
         id: ent.id,
         name: ent.name,
@@ -1086,14 +1208,24 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
         settled: ent.settled,
         wins: ent.wins,
         losses: ent.losses,
+        rankTier,
       };
       const isSelf = ent.id === viewerId;
       const intel = isSelf ? null : viewerIntel[ent.id] ? { ...viewerIntel[ent.id] } : null;
+      const isBotThief = ent.id === world.botThiefId;
+      const canRaidByRank = isSelf ? false : canAttackByRank(myEnterprise, ent, isBotThief);
+      const rankStatus: "in_range" | "punching_up" | "protected" = !canRaidByRank
+        ? "protected"
+        : rankTier > myRankTier
+        ? "punching_up"
+        : "in_range";
       return {
         publicInfo,
         isSelf,
         protectionActive: world.now < ent.protectionUntil,
         intel,
+        canRaidByRank,
+        rankStatus,
       };
     });
 
@@ -1110,6 +1242,10 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
     myEnterprise,
     myAttackPower: computeAttackPower(myEnterprise),
     myDefensePower: computeDefensePower(myEnterprise),
+    myPowerRating,
+    myEffectivePower,
+    myPeakPower,
+    myRankTier,
     myUnlockedCash: myEnterprise.cash - myEnterprise.lockedCash,
     myNextTurnInSecs,
     wallClockOffset:
