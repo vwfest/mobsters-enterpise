@@ -14,7 +14,7 @@ import {
   type ApiRequest,
   type ApiResponse,
   type HandlerDeps,
-} from "./_lib/supabase";
+} from "./_lib/supabase.js";
 
 const MAX_BODY_BYTES = 4096;
 const READ_LIMIT_PER_MIN = 180;
