@@ -8,3 +8,6 @@
 .env.*
 !.env.example
 /test_snapshots
+apps/web/node_modules/
+apps/web/dist/
+test_snapshots/

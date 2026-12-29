@@ -1,0 +1,1053 @@
+import {
+  ATTACK_METHOD_SPECS,
+  BOT_THIEF_DEFENSE_RATIO_PCT,
+  BOT_THIEF_DISGUISED_NAME,
+  BOT_THIEF_MAX_REBUILD_PER_TICK,
+  BOT_THIEF_MIN_BODYGUARDS,
+  BOT_THIEF_MIN_THUGS,
+  BOT_THIEF_REBUILD_SLICE_PCT,
+  BOT_THIEF_SIPHON_PCT,
+  BOT_THIEF_UNIT_REBUILD_COST,
+  BOUNTY_BONUS_TURNS,
+  BOUNTY_COST_TURNS,
+  BOUNTY_USDC_REWARD,
+  DEFAULT_BOUNTY_USDC_COST,
+  DEFAULT_HIRE_USDC_COST,
+  DEFAULT_MIN_SCOUT_FEE,
+  MAX_NAME_LEN,
+  MAX_PENDING_BONUS_TURNS,
+  MAX_TURNS,
+  ONE_USDC,
+  PROTECTION_DURATION_SECS,
+  ROUND_DURATION_SECS,
+  SCOUT_BPS_DENOMINATOR,
+  SCOUT_MAX_CHANCE_BPS,
+  SCOUT_MIN_CHANCE_BPS,
+  STARTING_TURNS,
+  TURN_CYCLE_SECS,
+  TURNS_PER_CYCLE,
+  UNIT_SPECS,
+  type AttackMethod,
+  type BountyReward,
+  type UnitType,
+} from "./constants";
+
+export interface UnitForce {
+  hitmen: number;
+  thugs: number;
+  bodyguards: number;
+}
+
+export interface Enterprise {
+  id: string;
+  name: string;
+  roundId: number;
+  cash: bigint;
+  lockedCash: bigint;
+  turns: number;
+  pendingBonusTurns: number;
+  lastTurnTs: number;
+  protectionUntil: number;
+  hitmen: number;
+  thugs: number;
+  bodyguards: number;
+  settled: boolean;
+  wins: number;
+  losses: number;
+  /** True only for player-created/playable profiles; false for hidden Bot Thief. Never exposed in public views. */
+  isPlayable: boolean;
+}
+
+/** Fog-of-war safe public listing — hides exact USDC balance, defense power, and Bot Thief identity. */
+export interface PublicEnterprise {
+  id: string;
+  name: string;
+  roundId: number;
+  protectionUntil: number;
+  settled: boolean;
+  wins: number;
+  losses: number;
+}
+
+export interface ScoutIntel {
+  targetId: string;
+  defensePower: number;
+  cash: bigint;
+  revealedAt: number;
+  source: "scout" | "attack";
+}
+
+export interface GameLogEntry {
+  id: string;
+  ts: number;
+  viewerId: string | "global";
+  kind: "info" | "success" | "danger" | "gold";
+  title: string;
+  detail: string;
+}
+
+export interface GameWorld {
+  schemaVersion: 1;
+  roundId: number;
+  roundStart: number;
+  roundEnd: number;
+  now: number;
+  botThiefId: string;
+  hireUsdcCost: bigint;
+  bountyUsdcCost: bigint;
+  minScoutFee: bigint;
+  contractUsdcBalance: bigint;
+  bountyPool: bigint;
+  botThiefRebuildBudget: bigint;
+  scoutNonce: number;
+  activeProfileId: string;
+  enterprises: Record<string, Enterprise>;
+  enterpriseOrder: string[];
+  /** Strict per-viewer intel map: intelByViewer[viewerId][targetId] */
+  intelByViewer: Record<string, Record<string, ScoutIntel>>;
+  logs: GameLogEntry[];
+}
+
+export interface SolvencyReport {
+  contractUsdcBalance: bigint;
+  totalPlayerCash: bigint;
+  bountyPool: bigint;
+  botThiefRebuildBudget: bigint;
+  requiredBalance: bigint;
+  isSolvent: boolean;
+  exactMatch: boolean;
+}
+
+export interface FogOfWarView {
+  roundId: number;
+  roundStart: number;
+  roundEnd: number;
+  now: number;
+  bountyPool: bigint;
+  myEnterprise: Enterprise;
+  myAttackPower: number;
+  myDefensePower: number;
+  myUnlockedCash: bigint;
+  myNextTurnInSecs: number;
+  myProtectionActive: boolean;
+  /** Public directory — Bot Thief looks 100% identical to human syndicates. */
+  directory: Array<{
+    publicInfo: PublicEnterprise;
+    isSelf: boolean;
+    protectionActive: boolean;
+    intel: ScoutIntel | null;
+  }>;
+  /** Only logs visible to the active viewer or global non-secret logs. */
+  visibleLogs: GameLogEntry[];
+  solvency: SolvencyReport;
+}
+
+export interface AttackOutcome {
+  attackerWon: boolean;
+  attackPower: number;
+  revealedDefensePower: number | null;
+  revealedDefenderCash: bigint | null;
+  cashStolen: bigint;
+  jackpotPayout: bigint;
+  attackerLosses: UnitForce;
+  defenderLosses: UnitForce;
+  protectionForfeited: boolean;
+}
+
+export interface ScoutOutcome {
+  succeeded: boolean;
+  chanceBps: number;
+  rollBps: number;
+  feePaid: bigint;
+  intel: ScoutIntel | null;
+}
+
+/** Sanitizes syndicate names: strips HTML/control chars, collapses whitespace, enforces MAX_NAME_LEN. */
+export function sanitizeName(raw: string): string {
+  const withoutTags = raw.replace(/<[^>]*>/g, "");
+  const withoutDangerous = withoutTags.replace(/[<>\u0000-\u001F\u007F"'\`]/g, "");
+  const collapsed = withoutDangerous.replace(/\s+/g, " ").trim();
+  return collapsed.slice(0, MAX_NAME_LEN);
+}
+
+export function computeAttackPower(force: UnitForce): number {
+  return (
+    force.hitmen * UNIT_SPECS.hitman.attack +
+    force.thugs * UNIT_SPECS.thug.attack +
+    force.bodyguards * UNIT_SPECS.bodyguard.attack
+  );
+}
+
+export function computeDefensePower(ent: Pick<Enterprise, "hitmen" | "thugs" | "bodyguards">): number {
+  return (
+    ent.hitmen * UNIT_SPECS.hitman.defense +
+    ent.thugs * UNIT_SPECS.thug.defense +
+    ent.bodyguards * UNIT_SPECS.bodyguard.defense
+  );
+}
+
+export function totalUnits(ent: Pick<Enterprise, "hitmen" | "thugs" | "bodyguards">): number {
+  return ent.hitmen + ent.thugs + ent.bodyguards;
+}
+
+/** Exact ceiling casualty math matching src/combat.rs: ceil(count * lossPct / 100), clamped to count. */
+export function calcUnitLoss(count: number, lossPct: number): number {
+  if (count <= 0 || lossPct <= 0) return 0;
+  return Math.min(count, Math.floor((count * lossPct + 99) / 100));
+}
+
+/** Exact linear scout probability in basis points (3500..=8500) matching src/lib.rs. */
+export function computeScoutChanceBps(feeUsdc: bigint, minFee: bigint = DEFAULT_MIN_SCOUT_FEE): number {
+  if (feeUsdc < minFee) {
+    throw new Error("Scout fee is below the 0.50 USDC minimum.");
+  }
+  const maxFee = minFee * 10n;
+  if (feeUsdc >= maxFee) {
+    return SCOUT_MAX_CHANCE_BPS;
+  }
+  const spanFee = maxFee - minFee;
+  const extraFee = feeUsdc - minFee;
+  const spanBps = BigInt(SCOUT_MAX_CHANCE_BPS - SCOUT_MIN_CHANCE_BPS);
+  const bonusBps = Number((extraFee * spanBps) / spanFee);
+  return SCOUT_MIN_CHANCE_BPS + bonusBps;
+}
+
+/** Deterministic PRNG mix for scout rolls (or test-injectable roll). */
+export function computeScoutRollBps(now: number, nonce: number, feeUsdc: bigint): number {
+  let x = BigInt(now) * 0x9e3779b97f4a7c15n ^ (BigInt(nonce + 1) * 0xbf58476d1ce4e5b9n) ^ feeUsdc;
+  x ^= x >> 30n;
+  x = (x * 0xbf58476d1ce4e5b9n) & 0xffffffffffffffffn;
+  x ^= x >> 27n;
+  x = (x * 0x94d049bb133111ebn) & 0xffffffffffffffffn;
+  x ^= x >> 31n;
+  return Number(x % BigInt(SCOUT_BPS_DENOMINATOR));
+}
+
+function cloneWorld(world: GameWorld): GameWorld {
+  const enterprises: Record<string, Enterprise> = {};
+  for (const [k, v] of Object.entries(world.enterprises)) {
+    enterprises[k] = { ...v };
+  }
+  const intelByViewer: Record<string, Record<string, ScoutIntel>> = {};
+  for (const [vId, map] of Object.entries(world.intelByViewer)) {
+    intelByViewer[vId] = {};
+    for (const [tId, intel] of Object.entries(map)) {
+      intelByViewer[vId][tId] = { ...intel };
+    }
+  }
+  return {
+    ...world,
+    enterprises,
+    enterpriseOrder: [...world.enterpriseOrder],
+    intelByViewer,
+    logs: [...world.logs],
+  };
+}
+
+function pushLog(
+  world: GameWorld,
+  viewerId: string | "global",
+  kind: GameLogEntry["kind"],
+  title: string,
+  detail: string
+): void {
+  world.logs.unshift({
+    id: `${world.now}-${world.logs.length}-${Math.abs(title.length * 31 + detail.length)}`,
+    ts: world.now,
+    viewerId,
+    kind,
+    title,
+    detail,
+  });
+  if (world.logs.length > 60) {
+    world.logs.length = 60;
+  }
+}
+
+/** Lazy 10-minute turn accrual capped at 1,500 turns (10 hours), matching src/lib.rs. */
+export function accrueTurns(ent: Enterprise, now: number, roundEnd: number): void {
+  const effectiveNow = Math.min(now, roundEnd);
+  if (effectiveNow <= ent.lastTurnTs) return;
+  const elapsed = effectiveNow - ent.lastTurnTs;
+  const cycles = Math.floor(elapsed / TURN_CYCLE_SECS);
+  if (cycles <= 0) return;
+
+  const boundedCycles = Math.min(cycles, MAX_TURNS);
+  const baseTurns = boundedCycles * TURNS_PER_CYCLE;
+  const bonus = ent.pendingBonusTurns;
+  ent.pendingBonusTurns = 0;
+
+  ent.turns = Math.min(MAX_TURNS, ent.turns + baseTurns + bonus);
+  ent.lastTurnTs += cycles * TURN_CYCLE_SECS;
+}
+
+function computeBotThiefTargetUnits(world: GameWorld): { targetBg: number; targetThugs: number } {
+  let totalDef = 0;
+  let humanCount = 0;
+  for (const id of world.enterpriseOrder) {
+    if (id === world.botThiefId) continue;
+    const ent = world.enterprises[id];
+    if (ent && !ent.settled) {
+      totalDef += computeDefensePower(ent);
+      humanCount += 1;
+    }
+  }
+
+  const avgDef = humanCount > 0 ? Math.floor(totalDef / humanCount) : 0;
+  const targetDef = Math.floor((avgDef * BOT_THIEF_DEFENSE_RATIO_PCT) / 100);
+  const minDef =
+    BOT_THIEF_MIN_BODYGUARDS * UNIT_SPECS.bodyguard.defense +
+    BOT_THIEF_MIN_THUGS * UNIT_SPECS.thug.defense;
+
+  if (targetDef <= minDef) {
+    return { targetBg: BOT_THIEF_MIN_BODYGUARDS, targetThugs: BOT_THIEF_MIN_THUGS };
+  }
+
+  const extraDef = targetDef - minDef;
+  const extraBg = Math.floor(extraDef / UNIT_SPECS.bodyguard.defense);
+  const rem = extraDef % UNIT_SPECS.bodyguard.defense;
+  const extraThugs = rem >= UNIT_SPECS.thug.defense ? 1 : 0;
+
+  return {
+    targetBg: BOT_THIEF_MIN_BODYGUARDS + extraBg,
+    targetThugs: BOT_THIEF_MIN_THUGS + extraThugs,
+  };
+}
+
+function rebuildBotThiefStep(world: GameWorld): number {
+  const bot = world.enterprises[world.botThiefId];
+  if (!bot || bot.settled) return 0;
+
+  const { targetBg, targetThugs } = computeBotThiefTargetUnits(world);
+  let rebuilt = 0;
+
+  while (
+    rebuilt < BOT_THIEF_MAX_REBUILD_PER_TICK &&
+    world.botThiefRebuildBudget >= BOT_THIEF_UNIT_REBUILD_COST
+  ) {
+    if (bot.bodyguards < targetBg) {
+      bot.bodyguards += 1;
+    } else if (bot.thugs < targetThugs) {
+      bot.thugs += 1;
+    } else {
+      break;
+    }
+    world.botThiefRebuildBudget -= BOT_THIEF_UNIT_REBUILD_COST;
+    world.bountyPool += BOT_THIEF_UNIT_REBUILD_COST;
+    rebuilt += 1;
+  }
+
+  return rebuilt;
+}
+
+/** Exact 3% Bot Thief siphon + 97% bounty pool split matching src/lib.rs. */
+function routeSpendWithBotThiefSiphon(world: GameWorld, usdcSpent: bigint): void {
+  const siphon = (usdcSpent * BOT_THIEF_SIPHON_PCT) / 100n;
+  const toBountyPool = usdcSpent - siphon;
+  world.bountyPool += toBountyPool;
+
+  if (siphon > 0n) {
+    const bot = world.enterprises[world.botThiefId];
+    if (bot && !bot.settled) {
+      const { targetBg, targetThugs } = computeBotThiefTargetUnits(world);
+      const needsRebuild = bot.bodyguards < targetBg || bot.thugs < targetThugs;
+      const rebuildSlice = needsRebuild ? (siphon * BOT_THIEF_REBUILD_SLICE_PCT) / 100n : 0n;
+      const potSlice = siphon - rebuildSlice;
+
+      if (rebuildSlice > 0n) {
+        world.botThiefRebuildBudget += rebuildSlice;
+      }
+      if (potSlice > 0n) {
+        bot.cash += potSlice;
+      }
+      rebuildBotThiefStep(world);
+    } else {
+      world.bountyPool += siphon;
+    }
+  }
+}
+
+export function checkSolvency(world: GameWorld): SolvencyReport {
+  let totalPlayerCash = 0n;
+  for (const id of world.enterpriseOrder) {
+    const ent = world.enterprises[id];
+    if (ent) totalPlayerCash += ent.cash;
+  }
+  const requiredBalance = totalPlayerCash + world.bountyPool + world.botThiefRebuildBudget;
+  return {
+    contractUsdcBalance: world.contractUsdcBalance,
+    totalPlayerCash,
+    bountyPool: world.bountyPool,
+    botThiefRebuildBudget: world.botThiefRebuildBudget,
+    requiredBalance,
+    isSolvent: world.contractUsdcBalance >= requiredBalance,
+    exactMatch: world.contractUsdcBalance === requiredBalance,
+  };
+}
+
+/** Creates a fresh, pre-seeded multi-profile world ready for instant play & testing. */
+export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): GameWorld {
+  const botId = "ent_velvet_syndicate";
+  const crimsonId = "ent_crimson_cartel";
+  const harborId = "ent_harbor_syndicate";
+
+  const initialBountyPool = 50n * ONE_USDC;
+  const crimsonDeposit = 100n * ONE_USDC;
+  const harborDeposit = 100n * ONE_USDC;
+
+  const world: GameWorld = {
+    schemaVersion: 1,
+    roundId: 1,
+    roundStart: startTs,
+    roundEnd: startTs + ROUND_DURATION_SECS,
+    now: startTs,
+    botThiefId: botId,
+    hireUsdcCost: DEFAULT_HIRE_USDC_COST,
+    bountyUsdcCost: DEFAULT_BOUNTY_USDC_COST,
+    minScoutFee: DEFAULT_MIN_SCOUT_FEE,
+    contractUsdcBalance: initialBountyPool + crimsonDeposit + harborDeposit,
+    bountyPool: initialBountyPool,
+    botThiefRebuildBudget: 0n,
+    scoutNonce: 0,
+    activeProfileId: crimsonId,
+    enterprises: {
+      [botId]: {
+        id: botId,
+        name: BOT_THIEF_DISGUISED_NAME,
+        roundId: 1,
+        cash: 0n,
+        lockedCash: 0n,
+        turns: 0,
+        pendingBonusTurns: 0,
+        lastTurnTs: startTs,
+        protectionUntil: startTs + PROTECTION_DURATION_SECS,
+        hitmen: 0,
+        thugs: BOT_THIEF_MIN_THUGS,
+        bodyguards: BOT_THIEF_MIN_BODYGUARDS,
+        settled: false,
+        wins: 0,
+        losses: 0,
+        isPlayable: false,
+      },
+      [crimsonId]: {
+        id: crimsonId,
+        name: "Crimson Cartel",
+        roundId: 1,
+        cash: crimsonDeposit,
+        lockedCash: 0n,
+        turns: STARTING_TURNS,
+        pendingBonusTurns: 0,
+        lastTurnTs: startTs,
+        protectionUntil: startTs + PROTECTION_DURATION_SECS,
+        hitmen: 0,
+        thugs: 0,
+        bodyguards: 0,
+        settled: false,
+        wins: 0,
+        losses: 0,
+        isPlayable: true,
+      },
+      [harborId]: {
+        id: harborId,
+        name: "Harbor Syndicate",
+        roundId: 1,
+        cash: harborDeposit,
+        lockedCash: 0n,
+        turns: STARTING_TURNS,
+        pendingBonusTurns: 0,
+        lastTurnTs: startTs,
+        protectionUntil: startTs + PROTECTION_DURATION_SECS,
+        hitmen: 0,
+        thugs: 0,
+        bodyguards: 0,
+        settled: false,
+        wins: 0,
+        losses: 0,
+        isPlayable: true,
+      },
+    },
+    enterpriseOrder: [botId, crimsonId, harborId],
+    intelByViewer: {
+      [crimsonId]: {},
+      [harborId]: {},
+    },
+    logs: [],
+  };
+
+  // Seed initial realistic hiring so both profiles have starting crews and Bot Thief has a real siphon pot.
+  let seeded = hireUnits(world, crimsonId, "hitman", 5);
+  seeded = hireUnits(seeded, crimsonId, "thug", 5);
+  seeded = hireUnits(seeded, harborId, "bodyguard", 6);
+  seeded = hireUnits(seeded, harborId, "thug", 4);
+
+  pushLog(
+    seeded,
+    "global",
+    "gold",
+    "Round #1 Opened",
+    "72-hour syndicate round live. 24h protection active; all rival vaults & defenses are under fog-of-war."
+  );
+
+  return seeded;
+}
+
+export function createProfile(world: GameWorld, rawName: string, initialDeposit: bigint): GameWorld {
+  if (world.now >= world.roundEnd) {
+    throw new Error("Round has ended. Start a new round before creating a syndicate.");
+  }
+  const name = sanitizeName(rawName);
+  if (!name) {
+    throw new Error("Enter a valid syndicate name (1–32 characters).");
+  }
+  if (initialDeposit <= 0n) {
+    throw new Error("Initial USDC deposit must be greater than $0.00.");
+  }
+  const duplicate = Object.values(world.enterprises).some(
+    (e) => e.name.toLowerCase() === name.toLowerCase()
+  );
+  if (duplicate) {
+    throw new Error("A syndicate with that name already exists in this round.");
+  }
+
+  const next = cloneWorld(world);
+  const id = `ent_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}_${next.enterpriseOrder.length + 1}`;
+  next.enterprises[id] = {
+    id,
+    name,
+    roundId: next.roundId,
+    cash: initialDeposit,
+    lockedCash: 0n,
+    turns: STARTING_TURNS,
+    pendingBonusTurns: 0,
+    lastTurnTs: next.now,
+    protectionUntil: next.now + PROTECTION_DURATION_SECS,
+    hitmen: 0,
+    thugs: 0,
+    bodyguards: 0,
+    settled: false,
+    wins: 0,
+    losses: 0,
+    isPlayable: true,
+  };
+  next.enterpriseOrder.push(id);
+  next.intelByViewer[id] = {};
+  next.contractUsdcBalance += initialDeposit;
+  next.activeProfileId = id;
+
+  pushLog(
+    next,
+    id,
+    "success",
+    `${name} Founded`,
+    "Deposited real USDC into vault with 24h protection and 25 starting turns."
+  );
+  return next;
+}
+
+export function switchProfile(world: GameWorld, profileId: string): GameWorld {
+  const ent = world.enterprises[profileId];
+  if (!ent || !ent.isPlayable) {
+    throw new Error("Selected profile is not a playable syndicate.");
+  }
+  const next = cloneWorld(world);
+  next.activeProfileId = profileId;
+  return next;
+}
+
+export function deleteProfile(world: GameWorld, profileId: string): GameWorld {
+  const ent = world.enterprises[profileId];
+  if (!ent || !ent.isPlayable) {
+    throw new Error("Cannot delete this syndicate.");
+  }
+  const playableIds = world.enterpriseOrder.filter((id) => world.enterprises[id]?.isPlayable);
+  if (playableIds.length <= 1) {
+    throw new Error("At least one playable profile must remain.");
+  }
+
+  const next = cloneWorld(world);
+  // Refund profile's vault back out of contract balance so 1:1 solvency stays exact.
+  next.contractUsdcBalance -= ent.cash;
+  delete next.enterprises[profileId];
+  next.enterpriseOrder = next.enterpriseOrder.filter((id) => id !== profileId);
+  delete next.intelByViewer[profileId];
+  for (const map of Object.values(next.intelByViewer)) {
+    delete map[profileId];
+  }
+  if (next.activeProfileId === profileId) {
+    next.activeProfileId = next.enterpriseOrder.find((id) => next.enterprises[id]?.isPlayable)!;
+  }
+  return next;
+}
+
+export function depositCash(world: GameWorld, ownerId: string, amount: bigint): GameWorld {
+  if (world.now >= world.roundEnd) throw new Error("Round has ended.");
+  if (amount <= 0n) throw new Error("Deposit amount must be positive.");
+  const next = cloneWorld(world);
+  const ent = next.enterprises[ownerId];
+  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Enterprise not active.");
+  ent.cash += amount;
+  next.contractUsdcBalance += amount;
+  pushLog(next, ownerId, "success", "Vault Deposit", `Deposited ${Number(amount) / 1e7} USDC into vault.`);
+  return next;
+}
+
+export function lockCash(world: GameWorld, ownerId: string, amount: bigint): GameWorld {
+  if (world.now >= world.roundEnd) throw new Error("Round has ended.");
+  if (amount < 0n) throw new Error("Lock amount cannot be negative.");
+  const next = cloneWorld(world);
+  const ent = next.enterprises[ownerId];
+  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Enterprise not active.");
+  if (amount > ent.cash) throw new Error("Cannot lock more USDC than currently in vault.");
+  ent.lockedCash = amount;
+  pushLog(next, ownerId, "info", "Vault Lock Updated", `Locked USDC set to ${Number(amount) / 1e7} USDC.`);
+  return next;
+}
+
+export function withdrawCash(world: GameWorld, ownerId: string, amount: bigint): GameWorld {
+  if (amount <= 0n) throw new Error("Withdraw amount must be positive.");
+  const next = cloneWorld(world);
+  const ent = next.enterprises[ownerId];
+  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Enterprise not active.");
+  const unlocked = ent.cash - ent.lockedCash;
+  if (amount > unlocked) {
+    throw new Error("Insufficient unlocked USDC. Unlock funds before withdrawing.");
+  }
+  ent.cash -= amount;
+  next.contractUsdcBalance -= amount;
+  pushLog(next, ownerId, "success", "USDC Withdrawn", `Withdrew ${Number(amount) / 1e7} unlocked USDC to wallet.`);
+  return next;
+}
+
+export function hireUnits(
+  world: GameWorld,
+  ownerId: string,
+  unitType: UnitType,
+  quantity: number
+): GameWorld {
+  if (world.now >= world.roundEnd) throw new Error("Round has ended.");
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error("Quantity must be a positive whole number.");
+
+  const next = cloneWorld(world);
+  const ent = next.enterprises[ownerId];
+  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Enterprise not active.");
+
+  accrueTurns(ent, next.now, next.roundEnd);
+  const spec = UNIT_SPECS[unitType];
+  const turnCost = spec.turnCost * quantity;
+  if (ent.turns < turnCost) {
+    throw new Error(`Not enough turns. Need ${turnCost}, have ${ent.turns}.`);
+  }
+
+  const usdcCost = next.hireUsdcCost * BigInt(quantity);
+  if (ent.cash < usdcCost) {
+    throw new Error("Insufficient USDC in vault to hire these units.");
+  }
+
+  ent.turns -= turnCost;
+  ent.cash -= usdcCost;
+  if (ent.lockedCash > ent.cash) ent.lockedCash = ent.cash;
+
+  if (unitType === "hitman") ent.hitmen += quantity;
+  else if (unitType === "thug") ent.thugs += quantity;
+  else ent.bodyguards += quantity;
+
+  routeSpendWithBotThiefSiphon(next, usdcCost);
+
+  pushLog(
+    next,
+    ownerId,
+    "info",
+    `Hired ${quantity} ${quantity === 1 ? spec.label : spec.plural}`,
+    `Spent ${turnCost} turns & ${(Number(usdcCost) / 1e7).toFixed(2)} USDC (3% city siphon active).`
+  );
+  return next;
+}
+
+export function claimBounty(world: GameWorld, ownerId: string, reward: BountyReward): GameWorld {
+  if (world.now >= world.roundEnd) throw new Error("Round has ended.");
+  const next = cloneWorld(world);
+  const ent = next.enterprises[ownerId];
+  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Enterprise not active.");
+
+  accrueTurns(ent, next.now, next.roundEnd);
+  if (ent.turns < BOUNTY_COST_TURNS) {
+    throw new Error(`Need ${BOUNTY_COST_TURNS} turns to run a bounty.`);
+  }
+
+  const usdcCost = next.bountyUsdcCost;
+  if (ent.cash < usdcCost) {
+    throw new Error("Insufficient USDC for bounty mission fee.");
+  }
+
+  // Deduct turn & USDC fee, route 3% siphon / 97% bountyPool first (matches src/lib.rs).
+  ent.turns -= BOUNTY_COST_TURNS;
+  ent.cash -= usdcCost;
+  if (ent.lockedCash > ent.cash) ent.lockedCash = ent.cash;
+  routeSpendWithBotThiefSiphon(next, usdcCost);
+
+  if (reward === "bonus_turns") {
+    ent.pendingBonusTurns = Math.min(MAX_PENDING_BONUS_TURNS, ent.pendingBonusTurns + BOUNTY_BONUS_TURNS);
+    pushLog(
+      next,
+      ownerId,
+      "success",
+      "Bounty Complete (+3 Turns)",
+      "Queued +3 bonus turns for your next 10-minute cycle."
+    );
+  } else {
+    if (next.bountyPool < BOUNTY_USDC_REWARD) {
+      throw new Error("Segregated USDC bounty pool does not have enough funds for a 2 USDC payout.");
+    }
+    next.bountyPool -= BOUNTY_USDC_REWARD;
+    ent.cash += BOUNTY_USDC_REWARD;
+    pushLog(
+      next,
+      ownerId,
+      "gold",
+      "Bounty Complete (+2.00 USDC)",
+      "Collected 2.00 USDC from the segregated bounty pool."
+    );
+  }
+
+  return next;
+}
+
+export function scoutEnterprise(
+  world: GameWorld,
+  buyerId: string,
+  targetId: string,
+  feeUsdc: bigint,
+  forcedRollBps?: number
+): { world: GameWorld; outcome: ScoutOutcome } {
+  if (world.now >= world.roundEnd) throw new Error("Round has ended.");
+  if (buyerId === targetId) throw new Error("You cannot scout your own syndicate.");
+
+  const chanceBps = computeScoutChanceBps(feeUsdc, world.minScoutFee);
+  const next = cloneWorld(world);
+  const buyer = next.enterprises[buyerId];
+  const target = next.enterprises[targetId];
+  if (!buyer || !buyer.isPlayable || buyer.settled) throw new Error("Buyer syndicate not active.");
+  if (!target || target.settled) throw new Error("Target syndicate not active.");
+  if (buyer.cash < feeUsdc) throw new Error("Insufficient USDC in vault for scout fee.");
+
+  buyer.cash -= feeUsdc;
+  if (buyer.lockedCash > buyer.cash) buyer.lockedCash = buyer.cash;
+
+  const rollBps =
+    forcedRollBps !== undefined
+      ? forcedRollBps
+      : computeScoutRollBps(next.now, next.scoutNonce, feeUsdc);
+  next.scoutNonce += 1;
+
+  const succeeded = rollBps < chanceBps;
+  let intel: ScoutIntel | null = null;
+
+  if (succeeded) {
+    // Successful scout fee routes into bountyPool (exact conservation).
+    next.bountyPool += feeUsdc;
+    intel = {
+      targetId,
+      defensePower: computeDefensePower(target),
+      cash: target.cash,
+      revealedAt: next.now,
+      source: "scout",
+    };
+    if (!next.intelByViewer[buyerId]) next.intelByViewer[buyerId] = {};
+    next.intelByViewer[buyerId][targetId] = intel;
+
+    pushLog(
+      next,
+      buyerId,
+      "success",
+      `Scout Infiltrated ${target.name}`,
+      `Intel recovered: DEF ${intel.defensePower} · Vault $${(Number(intel.cash) / 1e7).toFixed(2)} USDC. Scout survived.`
+    );
+  } else {
+    // Failure: scout killed, 100% of scout fee goes to target!
+    target.cash += feeUsdc;
+    pushLog(
+      next,
+      buyerId,
+      "danger",
+      `Scout Caught by ${target.name}`,
+      `Scout eliminated. Your full $${(Number(feeUsdc) / 1e7).toFixed(2)} USDC fee was seized by ${target.name}.`
+    );
+    if (target.isPlayable) {
+      pushLog(
+        next,
+        targetId,
+        "gold",
+        "Enemy Scout Captured",
+        `Your guards caught an infiltrator and seized $${(Number(feeUsdc) / 1e7).toFixed(2)} USDC.`
+      );
+    }
+  }
+
+  return {
+    world: next,
+    outcome: { succeeded, chanceBps, rollBps, feePaid: feeUsdc, intel },
+  };
+}
+
+export function attackEnterprise(
+  world: GameWorld,
+  attackerId: string,
+  defenderId: string,
+  method: AttackMethod,
+  sent: UnitForce
+): { world: GameWorld; outcome: AttackOutcome } {
+  if (world.now >= world.roundEnd) throw new Error("Round has ended.");
+  if (attackerId === defenderId) throw new Error("You cannot attack your own syndicate.");
+
+  const next = cloneWorld(world);
+  const attacker = next.enterprises[attackerId];
+  const defender = next.enterprises[defenderId];
+  if (!attacker || !attacker.isPlayable || attacker.settled) {
+    throw new Error("Attacker syndicate not active.");
+  }
+  if (!defender || defender.settled) {
+    throw new Error("Target syndicate not active.");
+  }
+  if (next.now < defender.protectionUntil) {
+    throw new Error(`${defender.name} is under 24-hour protection.`);
+  }
+
+  const totalSent = sent.hitmen + sent.thugs + sent.bodyguards;
+  if (totalSent <= 0) throw new Error("Commit at least 1 unit to attack.");
+
+  if (method === "drive_by" && (sent.hitmen > 0 || sent.bodyguards > 0 || sent.thugs === 0)) {
+    throw new Error("Drive-by requires Thugs only.");
+  }
+  if (method === "hack" && (sent.hitmen > 0 || sent.thugs > 0 || sent.bodyguards === 0)) {
+    throw new Error("Hack requires Bodyguards only.");
+  }
+  if (
+    sent.hitmen > attacker.hitmen ||
+    sent.thugs > attacker.thugs ||
+    sent.bodyguards > attacker.bodyguards
+  ) {
+    throw new Error("You cannot send more units than you own.");
+  }
+
+  // Attacking during own 24h protection forfeits protection immediately.
+  let protectionForfeited = false;
+  if (next.now < attacker.protectionUntil) {
+    attacker.protectionUntil = next.now;
+    protectionForfeited = true;
+  }
+
+  const spec = ATTACK_METHOD_SPECS[method];
+  const attackPower = computeAttackPower(sent);
+  const defensePower = computeDefensePower(defender);
+  const attackerWon = attackPower > defensePower;
+
+  const cashStolen =
+    attackerWon && defender.cash > 0n ? (defender.cash * spec.lootPct) / 100n : 0n;
+
+  const attackerLosses: UnitForce = {
+    hitmen: calcUnitLoss(sent.hitmen, spec.attackerLossPct),
+    thugs: calcUnitLoss(sent.thugs, spec.attackerLossPct),
+    bodyguards: calcUnitLoss(sent.bodyguards, spec.attackerLossPct),
+  };
+  const defenderLosses: UnitForce = {
+    hitmen: calcUnitLoss(defender.hitmen, spec.defenderLossPct),
+    thugs: calcUnitLoss(defender.thugs, spec.defenderLossPct),
+    bodyguards: calcUnitLoss(defender.bodyguards, spec.defenderLossPct),
+  };
+
+  if (cashStolen > 0n) {
+    defender.cash -= cashStolen;
+    if (defender.lockedCash > defender.cash) defender.lockedCash = defender.cash;
+    attacker.cash += cashStolen;
+  }
+
+  attacker.hitmen -= attackerLosses.hitmen;
+  attacker.thugs -= attackerLosses.thugs;
+  attacker.bodyguards -= attackerLosses.bodyguards;
+
+  defender.hitmen -= defenderLosses.hitmen;
+  defender.thugs -= defenderLosses.thugs;
+  defender.bodyguards -= defenderLosses.bodyguards;
+
+  // Bot Thief 0-unit wipeout jackpot payout!
+  let jackpotPayout = 0n;
+  const defenderIsBotThief = defenderId === next.botThiefId;
+  if (defenderIsBotThief && totalUnits(defender) === 0 && defender.cash > 0n) {
+    jackpotPayout = defender.cash;
+    defender.cash = 0n;
+    defender.lockedCash = 0n;
+    attacker.cash += jackpotPayout;
+  }
+
+  if (attackerWon) {
+    attacker.wins += 1;
+    defender.losses += 1;
+  } else {
+    attacker.losses += 1;
+    defender.wins += 1;
+  }
+
+  // Fog-of-war: reveal post-combat defense & exact USDC ONLY if attacker won.
+  let revealedDefensePower: number | null = null;
+  let revealedDefenderCash: bigint | null = null;
+  if (attackerWon) {
+    revealedDefensePower = computeDefensePower(defender);
+    revealedDefenderCash = defender.cash;
+    if (!next.intelByViewer[attackerId]) next.intelByViewer[attackerId] = {};
+    next.intelByViewer[attackerId][defenderId] = {
+      targetId: defenderId,
+      defensePower: revealedDefensePower,
+      cash: revealedDefenderCash,
+      revealedAt: next.now,
+      source: "attack",
+    };
+  }
+
+  if (jackpotPayout > 0n) {
+    pushLog(
+      next,
+      attackerId,
+      "gold",
+      `BOT THIEF CRACKED! +$${(Number(jackpotPayout) / 1e7).toFixed(2)} JACKPOT`,
+      `Wiped ${defender.name} to 0 units via ${spec.label}! Looted $${(Number(cashStolen) / 1e7).toFixed(2)} + $${(Number(jackpotPayout) / 1e7).toFixed(2)} bonus jackpot.`
+    );
+  } else if (attackerWon) {
+    pushLog(
+      next,
+      attackerId,
+      "success",
+      `${spec.label} Won vs ${defender.name}`,
+      `Stole $${(Number(cashStolen) / 1e7).toFixed(2)} USDC. Intel updated.${protectionForfeited ? " Your 24h shield dropped." : ""}`
+    );
+  } else {
+    pushLog(
+      next,
+      attackerId,
+      "danger",
+      `${spec.label} Repelled by ${defender.name}`,
+      `Defender held the line. Took casualties and gained no intel.${protectionForfeited ? " Your 24h shield dropped." : ""}`
+    );
+  }
+
+  return {
+    world: next,
+    outcome: {
+      attackerWon,
+      attackPower,
+      revealedDefensePower,
+      revealedDefenderCash,
+      cashStolen,
+      jackpotPayout,
+      attackerLosses,
+      defenderLosses,
+      protectionForfeited,
+    },
+  };
+}
+
+export function advanceTime(world: GameWorld, deltaSecs: number): GameWorld {
+  if (deltaSecs <= 0) return world;
+  const next = cloneWorld(world);
+  next.now += deltaSecs;
+  for (const id of next.enterpriseOrder) {
+    const ent = next.enterprises[id];
+    if (ent && ent.isPlayable && !ent.settled) {
+      accrueTurns(ent, next.now, next.roundEnd);
+    }
+  }
+  return next;
+}
+
+export function settleProfile(world: GameWorld, ownerId: string): { world: GameWorld; payout: bigint } {
+  if (world.now < world.roundEnd) {
+    throw new Error("Round is still active. Wait until the 72-hour clock finishes to settle.");
+  }
+  const next = cloneWorld(world);
+  const ent = next.enterprises[ownerId];
+  if (!ent || ent.settled) throw new Error("Enterprise already settled.");
+
+  const payout = ent.cash;
+  ent.cash = 0n;
+  ent.lockedCash = 0n;
+  ent.settled = true;
+  next.contractUsdcBalance -= payout;
+
+  pushLog(
+    next,
+    ownerId,
+    "gold",
+    "Round Settled",
+    `Settled final vault balance of $${(Number(payout) / 1e7).toFixed(2)} USDC to wallet.`
+  );
+  return { world: next, payout };
+}
+
+export function startNewRound(world: GameWorld): GameWorld {
+  return createInitialWorld(world.now);
+}
+
+/**
+ * Produces the strict fog-of-war view for `viewerId`.
+ * Never exposes hidden defense power, exact rival USDC, or Bot Thief identity.
+ */
+export function getFogOfWarView(world: GameWorld, viewerId: string = world.activeProfileId): FogOfWarView {
+  const raw = world.enterprises[viewerId];
+  if (!raw || !raw.isPlayable) {
+    throw new Error("Invalid viewer profile.");
+  }
+  const myEnterprise: Enterprise = { ...raw };
+  accrueTurns(myEnterprise, world.now, world.roundEnd);
+
+  const effectiveNow = Math.min(world.now, world.roundEnd);
+  const elapsedSinceCycle = Math.max(0, effectiveNow - myEnterprise.lastTurnTs);
+  const myNextTurnInSecs =
+    world.now >= world.roundEnd || myEnterprise.turns >= MAX_TURNS
+      ? 0
+      : Math.max(0, TURN_CYCLE_SECS - (elapsedSinceCycle % TURN_CYCLE_SECS));
+
+  const viewerIntel = world.intelByViewer[viewerId] ?? {};
+
+  const directory = world.enterpriseOrder
+    .map((id) => world.enterprises[id])
+    .filter((ent): ent is Enterprise => Boolean(ent))
+    .map((ent) => {
+      const publicInfo: PublicEnterprise = {
+        id: ent.id,
+        name: ent.name,
+        roundId: ent.roundId,
+        protectionUntil: ent.protectionUntil,
+        settled: ent.settled,
+        wins: ent.wins,
+        losses: ent.losses,
+      };
+      const isSelf = ent.id === viewerId;
+      const intel = isSelf ? null : viewerIntel[ent.id] ? { ...viewerIntel[ent.id] } : null;
+      return {
+        publicInfo,
+        isSelf,
+        protectionActive: world.now < ent.protectionUntil,
+        intel,
+      };
+    });
+
+  const visibleLogs = world.logs.filter(
+    (entry) => entry.viewerId === "global" || entry.viewerId === viewerId
+  );
+
+  return {
+    roundId: world.roundId,
+    roundStart: world.roundStart,
+    roundEnd: world.roundEnd,
+    now: world.now,
+    bountyPool: world.bountyPool,
+    myEnterprise,
+    myAttackPower: computeAttackPower(myEnterprise),
+    myDefensePower: computeDefensePower(myEnterprise),
+    myUnlockedCash: myEnterprise.cash - myEnterprise.lockedCash,
+    myNextTurnInSecs,
+    myProtectionActive: world.now < myEnterprise.protectionUntil,
+    directory,
+    visibleLogs,
+    solvency: checkSolvency(world),
+  };
+}
