@@ -1,6 +1,13 @@
 import { checkSolvency, createInitialWorld, type GameWorld } from "./gameEngine";
 
 export const STORAGE_KEY = "mobsters_enterpise_world_v1";
+export const TERMS_ACK_KEY = "mobsters_enterpise_terms_v1";
+export const NEXT_MOVE_DISMISSED_KEY = "mobsters_enterpise_next_move_dismissed_v1";
+
+export interface TermsAckRecord {
+  version: 1;
+  acceptedAt: number;
+}
 
 function serializeBigInt(_key: string, value: unknown): unknown {
   return typeof value === "bigint" ? `__bi:${value.toString()}` : value;
@@ -53,4 +60,56 @@ export function loadWorld(storage?: Pick<Storage, "getItem">): GameWorld {
     // Corrupted JSON or invalid schema falls back safely to a fresh world.
   }
   return createInitialWorld();
+}
+
+export function hasAcceptedTerms(storage?: Pick<Storage, "getItem">): boolean {
+  try {
+    const store = storage ?? (typeof window !== "undefined" ? window.localStorage : undefined);
+    const raw = store?.getItem(TERMS_ACK_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<TermsAckRecord>;
+    return parsed?.version === 1 && typeof parsed.acceptedAt === "number" && Number.isFinite(parsed.acceptedAt);
+  } catch {
+    return false;
+  }
+}
+
+export function acceptTerms(
+  storage?: Pick<Storage, "setItem">,
+  nowMs: number = Date.now()
+): TermsAckRecord {
+  const record: TermsAckRecord = { version: 1, acceptedAt: nowMs };
+  try {
+    const store = storage ?? (typeof window !== "undefined" ? window.localStorage : undefined);
+    store?.setItem(TERMS_ACK_KEY, JSON.stringify(record));
+  } catch {
+    // Ignore quota/private-browsing errors cleanly.
+  }
+  return record;
+}
+
+export function isNextMoveDismissed(storage?: Pick<Storage, "getItem">): boolean {
+  try {
+    const store = storage ?? (typeof window !== "undefined" ? window.localStorage : undefined);
+    return store?.getItem(NEXT_MOVE_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setNextMoveDismissed(
+  dismissed: boolean,
+  storage?: Pick<Storage, "setItem" | "removeItem">
+): void {
+  try {
+    const store = storage ?? (typeof window !== "undefined" ? window.localStorage : undefined);
+    if (!store) return;
+    if (dismissed) {
+      store.setItem(NEXT_MOVE_DISMISSED_KEY, "1");
+    } else {
+      store.removeItem(NEXT_MOVE_DISMISSED_KEY);
+    }
+  } catch {
+    // Ignore quota/private-browsing errors cleanly.
+  }
 }

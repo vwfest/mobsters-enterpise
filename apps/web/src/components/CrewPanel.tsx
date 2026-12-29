@@ -15,6 +15,14 @@ interface CrewPanelProps {
 
 const QTY_PRESETS = [1, 5, 10] as const;
 
+const UNIT_ORDER: readonly UnitType[] = ["thug", "hitman", "bodyguard"] as const;
+
+const PLAIN_ROLES: Record<UnitType, string> = {
+  thug: "All-around muscle & Drive-by specialist",
+  hitman: "Heavy raider for Invade HQ",
+  bodyguard: "Vault defender & Hack specialist",
+};
+
 export const CrewPanel: React.FC<CrewPanelProps> = ({ view, onHire }) => {
   const [selectedQty, setSelectedQty] = useState<number>(5);
   const ent = view.myEnterprise;
@@ -34,9 +42,9 @@ export const CrewPanel: React.FC<CrewPanelProps> = ({ view, onHire }) => {
       <section className="card gold-border span-12">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Hire Syndicate Crew</h2>
+            <h2 className="card-title">Hire Your Crew</h2>
             <div className="card-sub">
-              25 turns regenerate every 10 minutes (max 1,500 turns). Each unit costs {formatUsdc(DEFAULT_HIRE_USDC_COST)} USDC (3% city siphon · 97% bounty pool).
+              25 turns regenerate every 10 minutes (cap 1,500). Each unit costs {formatUsdc(DEFAULT_HIRE_USDC_COST)} USDC plus turns.
             </div>
           </div>
           <div className="preset-row" aria-label="Hire quantity presets">
@@ -54,7 +62,7 @@ export const CrewPanel: React.FC<CrewPanelProps> = ({ view, onHire }) => {
         </div>
 
         <div className="unit-grid">
-          {(["hitman", "thug", "bodyguard"] as UnitType[]).map((unitId) => {
+          {UNIT_ORDER.map((unitId) => {
             const spec = UNIT_SPECS[unitId];
             const owned = ownedCount(unitId);
             const maxByTurns = Math.floor(ent.turns / spec.turnCost);
@@ -71,19 +79,20 @@ export const CrewPanel: React.FC<CrewPanelProps> = ({ view, onHire }) => {
                   {renderArt(unitId)}
                   <div className="unit-meta">
                     <h3>{spec.label}</h3>
-                    <p className="unit-role">{spec.role}</p>
+                    <p className="unit-role">{PLAIN_ROLES[unitId]}</p>
                   </div>
                 </div>
 
                 <div className="unit-stats">
+                  <span className="tag gold">{spec.turnCost} {spec.turnCost === 1 ? "Turn" : "Turns"}</span>
                   <span className="tag crimson">ATK {spec.attack}</span>
                   <span className="tag emerald">DEF {spec.defense}</span>
-                  <span className="tag gold">{spec.turnCost} {spec.turnCost === 1 ? "Turn" : "Turns"}</span>
                   <span className="tag">Owned: {owned}</span>
                 </div>
 
-                <div className="card-sub">
-                  Hiring x{selectedQty}: <strong>{turnCost} turns</strong> · <strong>{formatUsdc(usdcCost)}</strong>
+                <div className="cost-preview">
+                  <span>Hire x{selectedQty} cost:</span>
+                  <strong>{turnCost} turns · {formatUsdc(usdcCost)}</strong>
                 </div>
 
                 <div style={{ display: "flex", gap: 8, marginTop: "auto" }}>
