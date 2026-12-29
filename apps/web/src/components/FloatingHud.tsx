@@ -1,5 +1,6 @@
 import React from "react";
-import { formatDuration, formatUsdc, MAX_TURNS, PROJECT_NAME } from "../engine/constants";
+import { formatDuration, formatUsdc, PROJECT_NAME } from "../engine/constants";
+import { HudTurns } from "./TurnRegen";
 import type { FogOfWarView } from "../engine/gameEngine";
 import { ClockArt, ShieldArt, SyndicateCrest, VaultArt } from "./Icons";
 
@@ -53,12 +54,10 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           <span>{formatUsdc(view.myEnterprise.cash)}</span>
         </div>
 
-        <div className="hud-pill gold" title="Turns (25 every 10m, max 1,500)">
-          <span>⚡ {view.myEnterprise.turns}/{MAX_TURNS.toLocaleString()}</span>
-        </div>
+        <HudTurns view={view} />
 
         <div
-          className={`hud-pill ${view.myProtectionActive ? "emerald" : "crimson"}`}
+          className={`hud-pill hud-shield-pill ${view.myProtectionActive ? "emerald" : "crimson"}`}
           title="24-hour New Syndicate Protection"
         >
           <ShieldArt size={14} />

@@ -42,6 +42,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 button,
@@ -82,7 +83,7 @@ a:hover {
   gap: 12px;
   padding: 10px 16px;
   border-radius: var(--radius-lg);
-  background: var(--bg-glass);
+  background: rgba(14, 17, 26, 0.96);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border-gold);
@@ -1268,4 +1269,150 @@ a:hover {
   .stat-value {
     font-size: 0.98rem;
   }
+}
+
+/* Live turn regeneration countdown */
+.turn-countdown {
+  color: #ff5a6e;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.turn-maxed {
+  color: var(--emerald);
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.hud-turns-pill {
+  padding: 3px 11px;
+  gap: 9px;
+}
+
+.hud-turn-details {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-left: 9px;
+  border-left: 1px solid var(--border-gold);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.hud-turn-max,
+.hud-turn-ended {
+  color: #d5d9e5;
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hq-turn-regen {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 10px;
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(224, 60, 82, 0.07);
+  border: 1px solid rgba(255, 90, 110, 0.22);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.hq-turn-max {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.hq-turn-sep {
+  color: var(--text-secondary);
+}
+
+@media (min-width: 1025px) {
+  .floating-hud {
+    gap: 8px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .hud-metrics {
+    gap: 6px;
+  }
+  .floating-hud .hud-pill {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .floating-hud .profile-switch-btn,
+  .floating-hud .hud-drawer-btn {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}
+
+@media (max-width: 768px) {
+  .hud-turns-pill {
+    justify-content: space-between;
+    width: 100%;
+    padding: 6px 11px;
+    border-radius: var(--radius-md);
+  }
+  .hud-turn-details {
+    flex-direction: row;
+    align-items: center;
+    gap: 9px;
+    padding-left: 0;
+    border-left: 0;
+  }
+  .hud-metrics .hud-pill.gold.hud-turns-pill {
+    order: 3;
+  }
+  .hud-metrics .hud-shield-pill,
+  .hud-metrics .hud-drawer-btn {
+    order: 4;
+  }
+}
+
+/* Use compact wording when the HQ status card is narrow. */
+.hq-short {
+  display: none;
+}
+
+@container crew-status (max-width: 400px) {
+  .hq-long { display: none; }
+  .hq-short { display: inline; }
+}
+
+@container crew-status (max-width: 300px) {
+  .hq-turn-regen {
+    white-space: normal;
+    flex-wrap: wrap;
+  }
+  .hq-turn-text {
+    flex: 1;
+    min-width: 0;
+    white-space: normal;
+  }
+  .hq-turn-sep { display: none; }
+  .hq-turn-text > .hq-turn-max { display: block; }
+}
+
+.hq-turn-regen > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hq-crew-status-card {
+  container-type: inline-size;
+  container-name: crew-status;
+}
+
+@container crew-status (max-width: 435px) {
+  .hq-turn-regen.other-day .hq-long { display: none; }
+  .hq-turn-regen.other-day .hq-short { display: inline; }
 }

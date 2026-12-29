@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BountiesPanel } from "./components/BountiesPanel";
 import { CrewPanel } from "./components/CrewPanel";
 import { DemoProofDrawer } from "./components/DemoProofDrawer";
@@ -33,6 +33,7 @@ import {
   settleProfile,
   startNewRound,
   switchProfile,
+  syncRealTime,
   withdrawCash,
   type GameWorld,
   type UnitForce,
@@ -53,6 +54,8 @@ import {
   setNextMoveDismissed,
 } from "./engine/storage";
 
+const freshRealTimeWorld = (): GameWorld => syncRealTime(createInitialWorld(), Date.now());
+
 const DESKTOP_TABS: Array<{ id: GameplayPageKey; label: string }> = [
   { id: "hq", label: "🏛 HQ" },
   { id: "crew", label: "🎯 Crew" },
@@ -62,7 +65,9 @@ const DESKTOP_TABS: Array<{ id: GameplayPageKey; label: string }> = [
 ];
 
 export const App: React.FC = () => {
-  const [world, setWorld] = useState<GameWorld>(() => loadWorld());
+  const [world, setWorld] = useState<GameWorld>(() => syncRealTime(loadWorld(), Date.now()));
+  const worldRef = useRef(world);
+  worldRef.current = world;
   const [activePage, setActivePage] = useState<PageKey>(() =>
     typeof window !== "undefined" ? parseHash(window.location.hash) : "hq"
   );
@@ -77,6 +82,26 @@ export const App: React.FC = () => {
   useEffect(() => {
     saveWorld(world);
   }, [world]);
+
+  useEffect(() => {
+    const tick = () => {
+      const realMs = Date.now();
+      setWorld((w) => syncRealTime(w, realMs));
+    };
+    const timer = window.setInterval(tick, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", tick);
+    window.addEventListener("pageshow", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", tick);
+      window.removeEventListener("pageshow", tick);
+    };
+  }, []);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -207,7 +232,9 @@ export const App: React.FC = () => {
             view={view}
             onScout={(targetId: string, fee: bigint) =>
               runAction(() => {
-                const res = scoutEnterprise(world, world.activeProfileId, targetId, fee);
+                const current = syncRealTime(worldRef.current, Date.now());
+                const res = scoutEnterprise(current, current.activeProfileId, targetId, fee);
+                worldRef.current = res.world;
                 setWorld(res.world);
                 if (res.outcome.succeeded && res.outcome.intel) {
                   pushToast(
@@ -226,7 +253,9 @@ export const App: React.FC = () => {
             }
             onAttack={(targetId: string, method: AttackMethod, force: UnitForce) =>
               runAction(() => {
-                const res = attackEnterprise(world, world.activeProfileId, targetId, method, force);
+                const current = syncRealTime(worldRef.current, Date.now());
+                const res = attackEnterprise(current, current.activeProfileId, targetId, method, force);
+                worldRef.current = res.world;
                 setWorld(res.world);
                 if (res.outcome.jackpotPayout > 0n) {
                   pushToast(
@@ -334,7 +363,7 @@ export const App: React.FC = () => {
           });
         }}
         onResetWorld={() => {
-          setWorld(createInitialWorld());
+          setWorld(freshRealTimeWorld());
           pushToast("gold", "Sandbox Reset", "Fresh Round #1 world initialized.");
           setProfileModalOpen(false);
         }}
@@ -358,12 +387,13 @@ export const App: React.FC = () => {
         }
         onNewRound={() =>
           runAction(() => {
-            setWorld((w) => startNewRound(w));
+            const realMs = Date.now();
+            setWorld((w) => syncRealTime(startNewRound(w), realMs));
             pushToast("gold", "New Round Started", "Fresh 72-hour round is live!");
           })
         }
         onResetWorld={() => {
-          setWorld(createInitialWorld());
+          setWorld(freshRealTimeWorld());
           pushToast("gold", "Sandbox Reset", "Fresh Round #1 world initialized.");
         }}
       />

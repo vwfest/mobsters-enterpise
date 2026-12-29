@@ -3,6 +3,7 @@ import { formatDuration, formatUsdc, ONE_USDC } from "../engine/constants";
 import type { FogOfWarView } from "../engine/gameEngine";
 import type { PageKey } from "../engine/router";
 import { ShieldArt, VaultArt } from "./Icons";
+import { HqTurnRegen } from "./TurnRegen";
 
 interface HqPanelProps {
   view: FogOfWarView;
@@ -223,7 +224,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
       </section>
 
       {/* Your Crew & Shield Summary */}
-      <section className="card span-5">
+      <section className="card span-5 hq-crew-status-card">
         <div className="card-header">
           <div>
             <h2 className="card-title">Your Crew &amp; Shield</h2>
@@ -261,6 +262,8 @@ export const HqPanel: React.FC<HqPanelProps> = ({
             <div className="stat-value">{ent.bodyguards}</div>
           </div>
         </div>
+
+        <HqTurnRegen view={view} />
 
         <div className={`shield-banner ${view.myProtectionActive ? "protected" : "exposed"}`}>
           <ShieldArt size={18} />
