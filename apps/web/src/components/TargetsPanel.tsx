@@ -4,6 +4,7 @@ import {
   formatDuration,
   formatUsdc,
   ONE_USDC,
+  RANK_TIER_SPECS,
   type AttackMethod,
 } from "../engine/constants";
 import {
@@ -52,6 +53,8 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
     recommendedForce.hitmen + recommendedForce.thugs + recommendedForce.bodyguards;
   const scoutChancePct = (computeScoutChanceBps(scoutFee) / 100).toFixed(0);
   const spec = ATTACK_METHOD_SPECS[method];
+  const myRankSpec = RANK_TIER_SPECS[view.myRankTier];
+  const activeTargetRank = activeTarget ? RANK_TIER_SPECS[activeTarget.publicInfo.rankTier] : null;
 
   return (
     <div className="panel-grid">
@@ -84,8 +87,18 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 }}
               >
                 <div>
-                  <div style={{ fontWeight: 800, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <div style={{ fontWeight: 800, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <span>{entry.publicInfo.name}</span>
+                    <span className={`rank-badge t${entry.publicInfo.rankTier}`}>
+                      {RANK_TIER_SPECS[entry.publicInfo.rankTier].shortLabel}
+                    </span>
+                    {entry.rankStatus === "protected" ? (
+                      <span className="tag crimson">Protected by Rank</span>
+                    ) : entry.rankStatus === "punching_up" ? (
+                      <span className="tag gold">Punching Up</span>
+                    ) : (
+                      <span className="tag emerald">In Range</span>
+                    )}
                     {entry.protectionActive && (
                       <span className="tag emerald">
                         <ShieldArt size={12} /> {formatDuration(shieldLeft)}
@@ -125,9 +138,23 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                     : "Vault & Defense are hidden. Send a scout first or raid blind."}
                 </div>
               </div>
-              <span className={`tag ${activeTarget.intel ? "emerald" : ""}`}>
-                {activeTarget.intel ? "Scouted" : "Hidden"}
-              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                {activeTargetRank && (
+                  <span className={`rank-badge t${activeTargetRank.tier}`}>
+                    {activeTargetRank.shortLabel}
+                  </span>
+                )}
+                {activeTarget.rankStatus === "protected" ? (
+                  <span className="tag crimson">Protected by Rank</span>
+                ) : activeTarget.rankStatus === "punching_up" ? (
+                  <span className="tag gold">Punching Up</span>
+                ) : (
+                  <span className="tag emerald">In Range</span>
+                )}
+                <span className={`tag ${activeTarget.intel ? "emerald" : ""}`}>
+                  {activeTarget.intel ? "Scouted" : "Hidden"}
+                </span>
+              </div>
             </div>
 
             {/* 1. Scout Panel */}
@@ -199,7 +226,13 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 <span className="tag">Defender Loss: {spec.defenderLossPct}%</span>
               </div>
 
-              {view.myProtectionActive && (
+              {!activeTarget.canRaidByRank && activeTargetRank && (
+                <div className="rank-protected-banner">
+                  Protected by Syndicate Rank: Your Tier {myRankSpec.tier} ({myRankSpec.name}) crew cannot raid Tier {activeTargetRank.tier} ({activeTargetRank.name}) rivals more than 1 tier below you. Scouting remains open anytime.
+                </div>
+              )}
+
+              {view.myProtectionActive && activeTarget.canRaidByRank && (
                 <div className="shield-warning">
                   ⚠ Warning: Launching a raid will immediately drop your 24-hour new-player shield.
                 </div>
@@ -213,12 +246,15 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                   roundEnded ||
                   ent.settled ||
                   activeTarget.protectionActive ||
+                  !activeTarget.canRaidByRank ||
                   totalCommitted === 0
                 }
                 onClick={() => onAttack(activeTarget.publicInfo.id, method, recommendedForce)}
               >
                 {activeTarget.protectionActive
                   ? "Target Protected (24h Shield Active)"
+                  : !activeTarget.canRaidByRank
+                  ? "Protected by Rank (More Than 1 Tier Below You)"
                   : totalCommitted === 0
                   ? `Hire ${spec.unitRule} to Launch ${spec.label}`
                   : `Launch ${spec.label} (${totalCommitted} units · ATK ${previewAttackPower})`}

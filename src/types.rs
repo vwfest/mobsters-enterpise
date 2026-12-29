@@ -108,9 +108,42 @@ pub const DRIVEBY_LOOT_PCT: i128 = 6;
 pub const DRIVEBY_ATTACKER_LOSS_PCT: u64 = 10;
 pub const DRIVEBY_DEFENDER_LOSS_PCT: u64 = 5;
 
+// Syndicate Rank Tier thresholds (effective power = max(current_power, peak_power / 2))
+pub const RANK_TIER_2_MIN_POWER: u64 = 200;
+pub const RANK_TIER_3_MIN_POWER: u64 = 600;
+pub const RANK_TIER_4_MIN_POWER: u64 = 1_500;
+pub const RANK_TIER_5_MIN_POWER: u64 = 3_500;
+
 // ---------------------------------------------------------------------------
 // Public Contract Types
 // ---------------------------------------------------------------------------
+
+/// Public Syndicate Rank Tier (1..=5) derived from Offense + Defense effective power.
+///
+/// Allows players to see a rival's competitive league without leaking exact defense power,
+/// unit composition, or USDC vault balance.
+#[contracttype]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum RankTier {
+    /// 0 – 199 effective power
+    StreetRunner = 1,
+    /// 200 – 599 effective power
+    Enforcer = 2,
+    /// 600 – 1,499 effective power
+    Capo = 3,
+    /// 1,500 – 3,499 effective power
+    Underboss = 4,
+    /// 3,500+ effective power
+    Don = 5,
+}
+
+impl RankTier {
+    /// Returns the numeric tier value (1..=5).
+    pub const fn as_u32(self) -> u32 {
+        self as u32
+    }
+}
 
 /// Hireable unit types in `mobsters-enterpise`.
 #[contracttype]
@@ -214,6 +247,9 @@ pub struct Enterprise {
     pub wins: u32,
     /// Total offensive or defensive losses recorded this round.
     pub losses: u32,
+    /// Highest Offense + Defense power rating reached by this enterprise in the current round.
+    /// Used for the anti-smurfing rank floor: `effective_power = max(current_power, peak_power / 2)`.
+    pub peak_power: u64,
 }
 
 /// Fog-of-war safe public view of an enterprise shown in listings.
@@ -231,12 +267,15 @@ pub struct PublicEnterprise {
     pub settled: bool,
     pub wins: u32,
     pub losses: u32,
+    /// Public Syndicate Rank Tier (1..=5) without exposing exact defense power or cash.
+    pub rank_tier: u32,
 }
 
 impl Enterprise {
     /// Projects this enterprise into its fog-of-war safe public view.
-    pub fn to_public(&self) -> PublicEnterprise {
-        PublicEnterprise {
+    pub fn to_public(&self) -> Result<PublicEnterprise, crate::errors::Error> {
+        let rank_tier = crate::combat::compute_rank_tier(self)?.as_u32();
+        Ok(PublicEnterprise {
             owner: self.owner.clone(),
             name: self.name.clone(),
             round_id: self.round_id,
@@ -244,7 +283,8 @@ impl Enterprise {
             settled: self.settled,
             wins: self.wins,
             losses: self.losses,
-        }
+            rank_tier,
+        })
     }
 
     /// Total number of defending units currently held by this enterprise.

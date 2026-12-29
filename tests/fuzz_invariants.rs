@@ -172,6 +172,17 @@ fn fuzz_250_scenarios_strict_usdc_conservation_and_game_invariants() {
             }
         }
 
+        // Verify Syndicate Rank & anti-smurf peak_power invariants for every player + Bot Thief
+        for p in &players {
+            let ent = h.client.get_my_enterprise(p);
+            let cur_pow = mobsters_enterpise::combat::compute_power_rating(&ent).unwrap();
+            assert!(ent.peak_power >= cur_pow, "seed {} peak_power < current_power", seed);
+            let pub_ent = h.client.get_public_enterprise(p);
+            assert!((1..=5).contains(&pub_ent.rank_tier), "seed {} invalid rank_tier", seed);
+        }
+        let bot_pub = h.client.get_public_enterprise(&h.bot_thief);
+        assert!((1..=5).contains(&bot_pub.rank_tier), "seed {} invalid bot rank_tier", seed);
+
         // Verify strict solvency mid-round
         h.assert_strict_solvency();
 

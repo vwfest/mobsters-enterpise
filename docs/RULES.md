@@ -122,6 +122,27 @@ chance_bps = 3500 + ((clamped_fee - min_fee) × 5000) / (9 × min_fee)
 
 ---
 
+## 8b. Syndicate Rank Tiers & Fair-Play Protection
+
+To prevent large high-defense accounts from farming new or smaller players while keeping **Fog of War** completely intact, every enterprise has a public **Syndicate Rank Tier (`1..=5`)** derived from its total Offense + Defense power:
+
+- **Power Rating** = `total_attack_power + total_defense_power` (Hitman = 12, Thug = 10, Bodyguard = 12).
+- **Anti-Smurfing Floor**: `effective_power = max(current_power, peak_power / 2)` where `peak_power` tracks the highest power reached in the current round. Whales cannot intentionally shed units to drop into Tier 1 and prey on beginners.
+
+| Tier | Title | Effective Power (ATK + DEF) | Downward Raid Limit | Punching Up |
+| :---: | :--- | :---: | :---: | :--- |
+| **1** | Street Runner | `0 – 199` | Tier 1+ | Allowed (any tier) |
+| **2** | Enforcer | `200 – 599` | Tier 1+ | Allowed (any tier) |
+| **3** | Capo | `600 – 1,499` | Tier 2+ | Allowed (any tier) |
+| **4** | Underboss | `1,500 – 3,499` | Tier 3+ | Allowed (any tier) |
+| **5** | Don | `3,500+` | Tier 4+ | Allowed (any tier) |
+
+- **Downward protection (±1 tier)**: Attacking a human rival more than 1 Rank Tier below you is rejected on-chain with `Error::RankGapTooLarge` (without forfeiting your 24h protection).
+- **Punching UP allowed**: Lower-tier syndicates can always raid higher-tier rivals if they choose to take the risk.
+- **Bot Thief & Scouting**: The disguised Bot Thief displays a normal public `rank_tier` matching its live garrison and remains attackable by all tiers so the entire city can compete for the jackpot. Scouting is unrestricted across all tiers.
+
+---
+
 ## 9. 72-Hour Rounds & Final Settlement
 
 - Every round lasts **exactly 3 days (72 hours = 259,200 seconds)**.

@@ -1,4 +1,5 @@
 import React from "react";
+import { RANK_TIER_LIST } from "../engine/constants";
 import { PROJECT_NAME } from "../engine/constants";
 import type { PageKey } from "../engine/router";
 import {
@@ -212,6 +213,64 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
             </tbody>
           </table>
         </div>
+      </section>
+
+      {/* Syndicate Rank & Fair Play */}
+      <section className="card gold-border span-12">
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">Syndicate Rank &amp; Fair Play</h3>
+            <div className="card-sub">
+              Every syndicate earns a public Rank Tier from its total Offense + Defense power — keeping new players safe from whales without breaking Fog of War.
+            </div>
+          </div>
+          <span className="tag emerald">±1 Tier Fair Play</span>
+        </div>
+
+        <div className="guide-table-wrap" style={{ marginBottom: 14 }}>
+          <table className="guide-table">
+            <thead>
+              <tr>
+                <th>Rank Tier</th>
+                <th>Effective Power (ATK + DEF)</th>
+                <th>Can Raid Down To</th>
+                <th>Punching Up</th>
+              </tr>
+            </thead>
+            <tbody>
+              {RANK_TIER_LIST.map((r) => (
+                <tr key={r.tier}>
+                  <td>
+                    <span className={`rank-badge t${r.tier}`}>
+                      Tier {r.tier} · {r.name}
+                    </span>
+                  </td>
+                  <td className="mono">{r.rangeLabel}</td>
+                  <td>{r.tier === 1 ? "Tier 1+" : `Tier ${r.tier - 1}+`}</td>
+                  <td className="emerald">Any higher tier</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <ul className="guide-list">
+          <li>
+            <strong>Power Rating:</strong> Total Attack + Defense across your crew (Hitman = 12, Thug = 10, Bodyguard = 12). Only your public Rank Tier badge is shown to rivals — never your exact defense or USDC vault.
+          </li>
+          <li>
+            <strong>±1 Tier Downward Protection:</strong> Big syndicates cannot raid players more than 1 Rank Tier below them (a Tier 5 Don can only hit Tier 4–5, never Tier 1–3).
+          </li>
+          <li>
+            <strong>Punching Up Is Always Allowed:</strong> Smaller crews can always raid higher-tier rivals if they choose to take the risk.
+          </li>
+          <li>
+            <strong>Anti-Smurfing Floor:</strong> Your rank uses <code>max(current power, 50% of round peak power)</code>, so whales cannot dump units to drop into Tier 1 and farm beginners.
+          </li>
+          <li>
+            <strong>Open Scouting &amp; Bot Thief:</strong> Scouting works across all tiers, and the disguised Bot Thief stays open to every tier so the whole city can hunt the jackpot.
+          </li>
+        </ul>
       </section>
 
       {/* Bounties + Bot Thief Jackpot */}

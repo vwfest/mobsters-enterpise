@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { formatDuration, formatUsdc, ONE_USDC } from "../engine/constants";
+import { formatDuration, formatUsdc, ONE_USDC, RANK_TIER_SPECS } from "../engine/constants";
 import type { FogOfWarView } from "../engine/gameEngine";
 import type { PageKey } from "../engine/router";
 import { ShieldArt, VaultArt } from "./Icons";
@@ -34,6 +34,8 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   const ent = view.myEnterprise;
   const roundEnded = view.now >= view.roundEnd;
   const shieldLeft = Math.max(0, ent.protectionUntil - view.now);
+  const myRank = RANK_TIER_SPECS[view.myRankTier];
+  const floorActive = view.myEffectivePower > view.myPowerRating;
 
   const totalUnits = ent.hitmen + ent.thugs + ent.bodyguards;
   const hasHired = totalUnits > 0;
@@ -235,6 +237,21 @@ export const HqPanel: React.FC<HqPanelProps> = ({
           <button type="button" className="btn btn-ghost" onClick={() => onNavigate("crew")}>
             Hire →
           </button>
+        </div>
+
+        <div className="hq-rank-strip" aria-label="Syndicate Rank">
+          <div className="hq-rank-left">
+            <span className={`rank-badge t${myRank.tier}`}>
+              Tier {myRank.tier} · {myRank.name}
+            </span>
+            <span className="hq-rank-power">
+              Power {view.myPowerRating.toLocaleString()}
+              {floorActive
+                ? ` · Floor ${view.myEffectivePower.toLocaleString()} (Peak ${view.myPeakPower.toLocaleString()})`
+                : ""}
+            </span>
+          </div>
+          <span className="hq-rank-hint">±1 tier raid range · punch up anytime</span>
         </div>
 
         <div className="stat-row" style={{ marginBottom: 12 }}>

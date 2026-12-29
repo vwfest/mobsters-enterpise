@@ -28,7 +28,10 @@ pub mod types;
 
 use soroban_sdk::{contract, contractimpl, token, Address, Bytes, Env, String, Vec};
 
-use crate::combat::{compute_defense_power, resolve_combat, validate_attack_force};
+use crate::combat::{
+    can_attack_by_rank, compute_defense_power, compute_power_rating, compute_rank_tier,
+    resolve_combat, validate_attack_force,
+};
 use crate::errors::Error;
 use crate::events::{
     AttackResolvedEvent, BotThiefJackpotEvent, BountyClaimedEvent, BountyPoolFundedEvent,
@@ -166,6 +169,7 @@ impl MobstersEnterpiseContract {
                 settled: false,
                 wins: 0,
                 losses: 0,
+                peak_power: 0,
             };
 
             // Effects before interaction (CEI).
@@ -496,6 +500,11 @@ impl MobstersEnterpiseContract {
             }
         }
 
+        let current_power = compute_power_rating(&enterprise)?;
+        if current_power > enterprise.peak_power {
+            enterprise.peak_power = current_power;
+        }
+
         write_enterprise(&env, &enterprise);
 
         // Apply 3% Bot Thief siphon + 97% bounty pool routing, then run gradual Bot Thief defense maintenance.
@@ -701,6 +710,14 @@ impl MobstersEnterpiseContract {
         // Validate unit composition and ownership.
         validate_attack_force(method, &sent_units, &attacker)?;
 
+        let defender_is_bot_thief = defender_addr == config.bot_thief;
+
+        // Enforce Syndicate Rank downward protection (±1 tier) BEFORE forfeiting attacker protection.
+        // Punching UP is always allowed; the disguised Bot Thief is huntable by all tiers.
+        if !can_attack_by_rank(&attacker, &defender, defender_is_bot_thief)? {
+            return Err(Error::RankGapTooLarge);
+        }
+
         // If the attacker initiates combat during their own protection window, forfeit it immediately.
         let mut protection_forfeited = false;
         if now < attacker.protection_until {
@@ -713,8 +730,6 @@ impl MobstersEnterpiseContract {
             }
             .publish(&env);
         }
-
-        let defender_is_bot_thief = defender_addr == config.bot_thief;
 
         // Resolve deterministic combat and apply cash transfer, casualties, and optional jackpot.
         let outcome = resolve_combat(
@@ -1046,7 +1061,14 @@ impl MobstersEnterpiseContract {
     /// Returns the fog-of-war safe public metadata for `target` (hides cash & defense power).
     pub fn get_public_enterprise(env: Env, target: Address) -> Result<PublicEnterprise, Error> {
         let config = read_config(&env)?;
-        Ok(read_enterprise(&env, config.round_id, &target)?.to_public())
+        read_enterprise(&env, config.round_id, &target)?.to_public()
+    }
+
+    /// Returns the public Syndicate Rank Tier (1..=5) for `owner` in the active round.
+    pub fn get_rank_tier(env: Env, owner: Address) -> Result<u32, Error> {
+        let config = read_config(&env)?;
+        let ent = read_enterprise(&env, config.round_id, &owner)?;
+        Ok(compute_rank_tier(&ent)?.as_u32())
     }
 
     /// Lists all active-round enterprises (including the disguised Bot Thief) with fog-of-war
@@ -1057,7 +1079,7 @@ impl MobstersEnterpiseContract {
         let mut out = Vec::new(&env);
         for addr in addrs.iter() {
             if let Ok(ent) = read_enterprise(&env, config.round_id, &addr) {
-                out.push_back(ent.to_public());
+                out.push_back(ent.to_public()?);
             }
         }
         Ok(out)
@@ -1142,7 +1164,7 @@ fn spawn_bot_thief(env: &Env, config: &mut GameConfig, now: u64) -> Result<(), E
         .checked_add(PROTECTION_DURATION_SECS)
         .ok_or(Error::ArithmeticOverflow)?;
 
-    let bot_enterprise = Enterprise {
+    let mut bot_enterprise = Enterprise {
         owner: config.bot_thief.clone(),
         name: config.bot_thief_name.clone(),
         round_id: config.round_id,
@@ -1158,7 +1180,9 @@ fn spawn_bot_thief(env: &Env, config: &mut GameConfig, now: u64) -> Result<(), E
         settled: false,
         wins: 0,
         losses: 0,
+        peak_power: 0,
     };
+    bot_enterprise.peak_power = compute_power_rating(&bot_enterprise)?;
 
     config.active_enterprises = config
         .active_enterprises
@@ -1327,6 +1351,10 @@ fn rebuild_bot_thief_step(env: &Env, config: &mut GameConfig) -> Result<u32, Err
     }
 
     if rebuilt > 0 {
+        let current_power = compute_power_rating(&bot)?;
+        if current_power > bot.peak_power {
+            bot.peak_power = current_power;
+        }
         write_enterprise(env, &bot);
     }
 

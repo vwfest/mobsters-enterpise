@@ -153,3 +153,72 @@ export function formatDuration(seconds: number): string {
   }
   return `${m.toString().padStart(2, "0")}:${sec.toString().padStart(2, "0")}`;
 }
+
+
+// Syndicate Rank Tier thresholds (100% parity with src/types.rs)
+export type RankTier = 1 | 2 | 3 | 4 | 5;
+
+export const RANK_TIER_2_MIN_POWER = 200;
+export const RANK_TIER_3_MIN_POWER = 600;
+export const RANK_TIER_4_MIN_POWER = 1_500;
+export const RANK_TIER_5_MIN_POWER = 3_500;
+
+export interface RankTierSpec {
+  tier: RankTier;
+  name: string;
+  shortLabel: string;
+  minPower: number;
+  maxPower: number | null;
+  rangeLabel: string;
+}
+
+export const RANK_TIER_SPECS: Record<RankTier, RankTierSpec> = {
+  1: {
+    tier: 1,
+    name: "Street Runner",
+    shortLabel: "T1 · Street Runner",
+    minPower: 0,
+    maxPower: 199,
+    rangeLabel: "0 – 199",
+  },
+  2: {
+    tier: 2,
+    name: "Enforcer",
+    shortLabel: "T2 · Enforcer",
+    minPower: 200,
+    maxPower: 599,
+    rangeLabel: "200 – 599",
+  },
+  3: {
+    tier: 3,
+    name: "Capo",
+    shortLabel: "T3 · Capo",
+    minPower: 600,
+    maxPower: 1_499,
+    rangeLabel: "600 – 1,499",
+  },
+  4: {
+    tier: 4,
+    name: "Underboss",
+    shortLabel: "T4 · Underboss",
+    minPower: 1_500,
+    maxPower: 3_499,
+    rangeLabel: "1,500 – 3,499",
+  },
+  5: {
+    tier: 5,
+    name: "Don",
+    shortLabel: "T5 · Don",
+    minPower: 3_500,
+    maxPower: null,
+    rangeLabel: "3,500+",
+  },
+};
+
+export const RANK_TIER_LIST: RankTierSpec[] = [
+  RANK_TIER_SPECS[1],
+  RANK_TIER_SPECS[2],
+  RANK_TIER_SPECS[3],
+  RANK_TIER_SPECS[4],
+  RANK_TIER_SPECS[5],
+];

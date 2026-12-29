@@ -447,3 +447,114 @@ fn test_stress_15_player_high_frequency_round_and_settlement() {
     assert_eq!(cfg.total_player_cash, 0);
     h.assert_strict_solvency();
 }
+
+
+#[test]
+fn test_anti_smurfing_peak_power_floor_blocks_tier_drop_farming() {
+    let h = Harness::new();
+    let whale = h.create_player("Whale Smurf", 1_000 * ONE_USDC);
+    let wall = h.create_player("Fortress", 1_000 * ONE_USDC);
+    let newbie = h.create_player("Newbie", 100 * ONE_USDC);
+
+    h.advance_secs(PROTECTION_DURATION_SECS + 10 * 3600);
+
+    // Whale climbs to Tier 5 (360 Thugs = 3,600 power, peak_power = 3,600 -> floor = 1,800 = Tier 4)
+    h.hire(&whale, UnitType::Thug, 360);
+    // Wall builds a massive Tier 5 fortress (400 Bodyguards = 4,800 power)
+    h.hire(&wall, UnitType::Bodyguard, 400);
+    // Newbie stays at Tier 1 (5 Thugs = 50 power)
+    h.hire(&newbie, UnitType::Thug, 5);
+
+    assert_eq!(h.client.get_rank_tier(&whale), 5);
+    assert_eq!(h.client.get_rank_tier(&newbie), 1);
+
+    // Whale repeatedly suicide-invades Wall (35% attacker casualties each time) to shed units below 200 power
+    for _ in 0..8 {
+        let w = h.client.get_my_enterprise(&whale);
+        if w.thugs <= 15 {
+            break;
+        }
+        let _ = h.client.attack(
+            &whale,
+            &wall,
+            &AttackMethod::InvadeHq,
+            &UnitForce { hitmen: 0, thugs: w.thugs, bodyguards: 0 },
+        );
+    }
+
+    let w_after = h.client.get_my_enterprise(&whale);
+    assert!(w_after.thugs <= 20, "whale should have shed most units: {}", w_after.thugs);
+    assert_eq!(w_after.peak_power, 3_600);
+    // Anti-smurfing floor: max(current_power, 3600 / 2 = 1800) -> STILL Tier 4 (Underboss)!
+    assert_eq!(h.client.get_rank_tier(&whale), 4);
+
+    // Whale STILL cannot drop down to farm Tier 1 Newbie!
+    assert_eq!(
+        h.client
+            .try_attack(
+                &whale,
+                &newbie,
+                &AttackMethod::DriveBy,
+                &UnitForce { hitmen: 0, thugs: w_after.thugs, bodyguards: 0 },
+            )
+            .unwrap_err()
+            .unwrap(),
+        Error::RankGapTooLarge
+    );
+
+    h.assert_strict_solvency();
+}
+
+#[test]
+fn test_bot_thief_huntable_by_all_tiers_and_disguised_rank() {
+    let h = Harness::new();
+    let don = h.create_player("High Roller", 1_000 * ONE_USDC);
+
+    h.advance_secs(PROTECTION_DURATION_SECS + 10 * 3600);
+
+    // Don climbs to Tier 5 (350 Thugs = 3,500 power)
+    h.hire(&don, UnitType::Thug, 350);
+    assert_eq!(h.client.get_rank_tier(&don), 5);
+
+    // Bot Thief is disguised in list_enterprises with a normal rank_tier (Tier 1 at starting garrison: 6*10 + 8*12 = 156)
+    let bot_pub = h.client.get_public_enterprise(&h.bot_thief);
+    assert_eq!(bot_pub.rank_tier, 1);
+
+    // Despite the 4-tier gap (Tier 5 vs Tier 1), Don CAN raid the Bot Thief so all tiers compete for the jackpot!
+    let outcome = h.client.attack(
+        &don,
+        &h.bot_thief,
+        &AttackMethod::DriveBy,
+        &UnitForce { hitmen: 0, thugs: 100, bodyguards: 0 },
+    );
+    assert!(outcome.attacker_won);
+
+    // Also verify a protected attacker blocked by RankGapTooLarge does NOT forfeit their 24h protection
+    let victim = h.create_player("Unshielded Runner", 100 * ONE_USDC);
+    h.advance_secs(PROTECTION_DURATION_SECS + 60); // Victim protection expired
+    let shielded_capo = h.create_player("Shielded Capo", 500 * ONE_USDC);
+    // Advance 6 hours (shielded_capo still has 18h protection left and accrues 900 turns)
+    h.advance_secs(6 * 3600);
+    h.hire(&shielded_capo, UnitType::Thug, 60); // 600 power = Tier 3 Capo vs Tier 1 Victim
+    let before_prot = h.client.get_my_enterprise(&shielded_capo).protection_until;
+    assert!(before_prot > h.env.ledger().timestamp());
+    assert_eq!(
+        h.client
+            .try_attack(
+                &shielded_capo,
+                &victim,
+                &AttackMethod::DriveBy,
+                &UnitForce { hitmen: 0, thugs: 10, bodyguards: 0 },
+            )
+            .unwrap_err()
+            .unwrap(),
+        Error::RankGapTooLarge
+    );
+    assert_eq!(
+        h.client.get_my_enterprise(&shielded_capo).protection_until,
+        before_prot,
+        "blocked rank attack must NOT forfeit attacker 24h protection"
+    );
+
+    h.assert_strict_solvency();
+}

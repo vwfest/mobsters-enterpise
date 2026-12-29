@@ -1,4 +1,4 @@
-import { checkSolvency, createInitialWorld, type GameWorld } from "./gameEngine";
+import { checkSolvency, computePowerRating, createInitialWorld, type GameWorld } from "./gameEngine";
 
 export const STORAGE_KEY = "mobsters_enterpise_world_v1";
 export const TERMS_ACK_KEY = "mobsters_enterpise_terms_v1";
@@ -54,6 +54,11 @@ export function loadWorld(storage?: Pick<Storage, "getItem">): GameWorld {
     if (!raw) return createInitialWorld();
     const parsed: unknown = JSON.parse(raw, deserializeBigInt);
     if (isValidWorld(parsed)) {
+      for (const ent of Object.values(parsed.enterprises)) {
+        if (typeof ent.peakPower !== "number" || !Number.isFinite(ent.peakPower)) {
+          ent.peakPower = computePowerRating(ent);
+        }
+      }
       return parsed;
     }
   } catch {

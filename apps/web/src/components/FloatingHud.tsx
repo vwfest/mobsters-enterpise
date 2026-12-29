@@ -1,5 +1,5 @@
 import React from "react";
-import { formatDuration, formatUsdc, PROJECT_NAME } from "../engine/constants";
+import { formatDuration, formatUsdc, PROJECT_NAME, RANK_TIER_SPECS } from "../engine/constants";
 import { HudTurns } from "./TurnRegen";
 import type { FogOfWarView } from "../engine/gameEngine";
 import { ClockArt, ShieldArt, SyndicateCrest, VaultArt } from "./Icons";
@@ -20,6 +20,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   onGoHome,
 }) => {
   const roundRemaining = Math.max(0, view.roundEnd - view.now);
+  const myRank = RANK_TIER_SPECS[view.myRankTier];
   const shieldRemaining = Math.max(0, view.myEnterprise.protectionUntil - view.now);
 
   return (
@@ -46,6 +47,12 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         >
           <span className="profile-dot" />
           <span>{view.myEnterprise.name}</span>
+          <span
+            className={`hud-rank-chip t${myRank.tier}`}
+            title={`Tier ${myRank.tier} · ${myRank.name} (Effective Power: ${view.myEffectivePower})`}
+          >
+            T{myRank.tier}
+          </span>
           <span style={{ opacity: 0.72, fontSize: "0.72rem" }}>({profileCount}) ▾</span>
         </button>
 

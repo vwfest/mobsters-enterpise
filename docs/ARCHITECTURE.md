@@ -67,7 +67,12 @@ This was caught and verified directly against live Stellar Testnet!
 3. **Checked Arithmetic Everywhere**:
    - All cash, turn, unit, percentage, and timestamp calculations use `checked_add`, `checked_sub`, `checked_mul`, or bounded saturating conversions. Zero `unwrap()` on user-controlled arithmetic.
 
-4. **Permissionless Round Settlement**:
+4. **Syndicate Rank Anti-Smurf & Fog-of-War Invariant**:
+   - `Enterprise.peak_power` is monotonically non-decreasing within a round (`peak_power >= compute_power_rating(enterprise)`), enforcing `effective_power = max(current_power, peak_power / 2)`.
+   - `PublicEnterprise` exposes only `rank_tier: u32` (`1..=5`), preserving strict Fog of War (zero exact defense power, unit mix, or USDC balance leaked).
+   - `attack()` enforces `can_attack_by_rank()` before protection forfeiture so rejected rank-gap calls never mutate state.
+
+5. **Permissionless Round Settlement**:
    - After `round_end`, anyone can trigger `settle_player(player)` and funds always transfer strictly to `enterprise.owner`. Even if the admin disappears, 100% of player USDC is recoverable with zero bottleneck.
 
 ---

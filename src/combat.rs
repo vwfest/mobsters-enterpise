@@ -1,9 +1,10 @@
 use crate::errors::Error;
 use crate::types::{
-    AttackMethod, AttackOutcome, Enterprise, UnitForce, BODYGUARD_ATTACK, BODYGUARD_DEFENSE,
-    DRIVEBY_ATTACKER_LOSS_PCT, DRIVEBY_DEFENDER_LOSS_PCT, DRIVEBY_LOOT_PCT, HACK_ATTACKER_LOSS_PCT,
-    HACK_DEFENDER_LOSS_PCT, HACK_LOOT_PCT, HITMAN_ATTACK, HITMAN_DEFENSE,
-    INVADE_ATTACKER_LOSS_PCT, INVADE_DEFENDER_LOSS_PCT, INVADE_LOOT_PCT, THUG_ATTACK, THUG_DEFENSE,
+    AttackMethod, AttackOutcome, Enterprise, RankTier, UnitForce, BODYGUARD_ATTACK,
+    BODYGUARD_DEFENSE, DRIVEBY_ATTACKER_LOSS_PCT, DRIVEBY_DEFENDER_LOSS_PCT, DRIVEBY_LOOT_PCT,
+    HACK_ATTACKER_LOSS_PCT, HACK_DEFENDER_LOSS_PCT, HACK_LOOT_PCT, HITMAN_ATTACK, HITMAN_DEFENSE,
+    INVADE_ATTACKER_LOSS_PCT, INVADE_DEFENDER_LOSS_PCT, INVADE_LOOT_PCT, RANK_TIER_2_MIN_POWER,
+    RANK_TIER_3_MIN_POWER, RANK_TIER_4_MIN_POWER, RANK_TIER_5_MIN_POWER, THUG_ATTACK, THUG_DEFENSE,
 };
 
 /// Parameters defining a single attack method's risk/reward profile.
@@ -110,6 +111,67 @@ pub fn compute_defense_power(defender: &Enterprise) -> Result<u64, Error> {
     h.checked_add(t)
         .and_then(|v| v.checked_add(b))
         .ok_or(Error::ArithmeticOverflow)
+}
+
+/// Computes total Offense + Defense power rating for an enterprise using checked `u64` math:
+/// - Hitman: `10 + 2 = 12`
+/// - Thug: `5 + 5 = 10`
+/// - Bodyguard: `2 + 10 = 12`
+pub fn compute_power_rating(enterprise: &Enterprise) -> Result<u64, Error> {
+    let full_force = UnitForce {
+        hitmen: enterprise.hitmen,
+        thugs: enterprise.thugs,
+        bodyguards: enterprise.bodyguards,
+    };
+    let attack = compute_attack_power(&full_force)?;
+    let defense = compute_defense_power(enterprise)?;
+    attack.checked_add(defense).ok_or(Error::ArithmeticOverflow)
+}
+
+/// Computes anti-smurfing effective power: `max(current_power, peak_power / 2)`.
+pub fn compute_effective_power(enterprise: &Enterprise) -> Result<u64, Error> {
+    let current = compute_power_rating(enterprise)?;
+    let floor = enterprise.peak_power / 2;
+    Ok(current.max(floor))
+}
+
+/// Maps an effective power rating to one of the 5 public Syndicate Rank Tiers.
+pub const fn rank_tier_from_power(effective_power: u64) -> RankTier {
+    if effective_power >= RANK_TIER_5_MIN_POWER {
+        RankTier::Don
+    } else if effective_power >= RANK_TIER_4_MIN_POWER {
+        RankTier::Underboss
+    } else if effective_power >= RANK_TIER_3_MIN_POWER {
+        RankTier::Capo
+    } else if effective_power >= RANK_TIER_2_MIN_POWER {
+        RankTier::Enforcer
+    } else {
+        RankTier::StreetRunner
+    }
+}
+
+/// Computes an enterprise's public Syndicate Rank Tier (1..=5).
+pub fn compute_rank_tier(enterprise: &Enterprise) -> Result<RankTier, Error> {
+    let effective = compute_effective_power(enterprise)?;
+    Ok(rank_tier_from_power(effective))
+}
+
+/// Checks whether `attacker` is permitted to raid `defender` under Syndicate Rank fair-play rules:
+/// - Downward protection: attacker cannot raid a player more than 1 Rank Tier below them
+///   (`attacker_tier <= defender_tier + 1`).
+/// - Punching UP is always allowed (`attacker_tier < defender_tier`).
+/// - The disguised Bot Thief is exempt so every active tier can compete for the jackpot.
+pub fn can_attack_by_rank(
+    attacker: &Enterprise,
+    defender: &Enterprise,
+    defender_is_bot_thief: bool,
+) -> Result<bool, Error> {
+    if defender_is_bot_thief {
+        return Ok(true);
+    }
+    let attacker_tier = compute_rank_tier(attacker)?.as_u32();
+    let defender_tier = compute_rank_tier(defender)?.as_u32();
+    Ok(attacker_tier <= defender_tier.saturating_add(1))
 }
 
 /// Computes exact integer casualty count for a single unit stack using ceiling division:
