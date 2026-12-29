@@ -1,27 +1,19 @@
 import React, { useState } from "react";
 import {
-  connectFreighter,
   detectFreighter,
   TESTNET_MANIFEST,
   verifyTestnetTxOnHorizon,
-  type FreighterStatus,
 } from "../engine/testnet";
+import { shortenAddress, walletModeLabel, type WalletSession } from "../engine/wallet";
 
-export const ChainProofPanel: React.FC = () => {
-  const [wallet, setWallet] = useState<FreighterStatus>({
-    detected: detectFreighter(),
-    connected: false,
-    publicKey: null,
-    network: null,
-    error: null,
-  });
+interface ChainProofPanelProps {
+  wallet: WalletSession;
+  onOpenWallet: () => void;
+}
+
+export const ChainProofPanel: React.FC<ChainProofPanelProps> = ({ wallet, onOpenWallet }) => {
   const [verifying, setVerifying] = useState(false);
   const [txResults, setTxResults] = useState<Record<string, { ok: boolean; ledger?: number; error?: string }>>({});
-
-  const handleConnect = async () => {
-    const status = await connectFreighter();
-    setWallet(status);
-  };
 
   const handleVerifyAll = async () => {
     setVerifying(true);
@@ -45,12 +37,14 @@ export const ChainProofPanel: React.FC = () => {
             </div>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <button type="button" className="btn btn-gold" onClick={handleConnect}>
+            <button type="button" className="btn btn-gold" onClick={onOpenWallet}
+              data-testid="proof-wallet-btn"
+              title={wallet.connected ? walletModeLabel(wallet) : "Connect your Stellar wallet"}>
               {wallet.connected && wallet.publicKey
-                ? `Freighter: ${wallet.publicKey.slice(0, 5)}…${wallet.publicKey.slice(-4)}`
-                : wallet.detected
+                ? `${wallet.mode === "freighter" ? "Freighter" : "Wallet"}: ${shortenAddress(wallet.publicKey)}`
+                : detectFreighter()
                 ? "Connect Freighter"
-                : "Freighter Wallet"}
+                : "Connect Wallet"}
             </button>
             <button
               type="button"
@@ -67,12 +61,7 @@ export const ChainProofPanel: React.FC = () => {
           </div>
         </div>
 
-        {wallet.error && (
-          <div className="card-sub" style={{ color: "var(--gold-bright)", marginBottom: 12 }}>
-            {wallet.error}
-          </div>
-        )}
-
+        
         <div className="stat-row" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginBottom: 14 }}>
           <div className="stat-box">
             <div className="stat-label">Soroban Contract ID</div>

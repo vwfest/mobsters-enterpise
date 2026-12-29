@@ -4,6 +4,7 @@ import type { FogOfWarView } from "../engine/gameEngine";
 import type { PageKey } from "../engine/router";
 import { ShieldArt, VaultArt } from "./Icons";
 import { HqTurnRegen } from "./TurnRegen";
+import { shortenAddress, walletModeLabel, type WalletSession } from "../engine/wallet";
 
 interface HqPanelProps {
   view: FogOfWarView;
@@ -13,6 +14,8 @@ interface HqPanelProps {
   onWithdraw: (amount: bigint) => void;
   onLock: (amount: bigint) => void;
   onNavigate: (page: PageKey) => void;
+  wallet: WalletSession;
+  onOpenWallet: () => void;
 }
 
 const VAULT_PRESETS = [
@@ -29,6 +32,8 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   onWithdraw,
   onLock,
   onNavigate,
+  wallet,
+  onOpenWallet,
 }) => {
   const [selectedAmt, setSelectedAmt] = useState<bigint>(25n * ONE_USDC);
   const ent = view.myEnterprise;
@@ -113,6 +118,22 @@ export const HqPanel: React.FC<HqPanelProps> = ({
             <span className="hq-hero-chip emerald">
               Vault {formatUsdc(ent.cash)}
             </span>
+            <button
+              type="button"
+              className={`hq-hero-chip hq-wallet-chip ${wallet.connected ? "emerald" : ""}`}
+              onClick={onOpenWallet}
+              data-testid="hq-wallet-badge"
+              title={wallet.connected ? `${walletModeLabel(wallet)} · linked to Live Sync` : "Connect your Stellar wallet"}
+            >
+              {wallet.connected && wallet.publicKey ? (
+                <>
+                  <span className="presence-dot online" aria-hidden="true" /> Wallet{" "}
+                  <span className="mono">{shortenAddress(wallet.publicKey)}</span>
+                </>
+              ) : (
+                "Connect Wallet"
+              )}
+            </button>
             <span className={`hq-hero-chip ${view.myProtectionActive ? "emerald" : "crimson"}`}>
               {view.myProtectionActive ? `Shield ${formatDuration(shieldLeft)}` : "Exposed"}
             </span>

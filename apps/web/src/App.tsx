@@ -12,6 +12,7 @@ import { MobileDock } from "./components/MobileDock";
 import { ProfileModal } from "./components/ProfileModal";
 import { TargetsPanel } from "./components/TargetsPanel";
 import { TermsBanner } from "./components/TermsBanner";
+import { WalletModal } from "./components/WalletModal";
 import {
   formatUsdc,
   PROJECT_NAME,
@@ -80,6 +81,20 @@ import {
   type PresenceBeats,
   type PresenceStatus,
 } from "./engine/presence";
+import { connectFreighter } from "./engine/testnet";
+import {
+  aliasWalletSelf,
+  bindAttackIdsToWallet,
+  clearWalletSession,
+  linkPublicAddress,
+  liveSyncPlayerId,
+  loadWalletSession,
+  saveWalletSession,
+  sessionFromFreighter,
+  shortenAddress,
+  DISCONNECTED_WALLET,
+  type WalletSession,
+} from "./engine/wallet";
 
 const freshRealTimeWorld = (): GameWorld => syncRealTime(createInitialWorld(), Date.now());
 
@@ -111,6 +126,12 @@ export const App: React.FC = () => {
   const [remotePlayers, setRemotePlayers] = useState<RemotePresencePlayer[]>([]);
   const [remoteAttacks, setRemoteAttacks] = useState<AttackHistoryEntry[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
+  const [wallet, setWallet] = useState<WalletSession>(() => loadWalletSession());
+  const walletRef = useRef(wallet);
+  walletRef.current = wallet;
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const [freighterBusy, setFreighterBusy] = useState(false);
+  const [freighterError, setFreighterError] = useState<string | null>(null);
 
   useEffect(() => {
     saveWorld(world);
@@ -197,7 +218,7 @@ export const App: React.FC = () => {
       const [hbRes, presRes, atkRes] = await Promise.all([
         activeEnt
           ? postPresenceHeartbeat({
-              player_id: activeEnt.id,
+              player_id: liveSyncPlayerId(activeEnt.id, walletRef.current),
               enterprise_name: activeEnt.name,
               rank_tier: computeRankTier(activeEnt),
               network_mode: networkMode,
@@ -228,7 +249,7 @@ export const App: React.FC = () => {
       cancelled = true;
       window.clearInterval(remoteTimer);
     };
-  }, [world.activeProfileId]);
+  }, [world.activeProfileId, wallet.connected, wallet.publicKey]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -262,8 +283,13 @@ export const App: React.FC = () => {
   const view = useMemo(() => getFogOfWarView(world), [world]);
   const presence = useMemo(() => {
     const localView = buildPresenceView(world, prunePresence(presenceBeats, world), presenceNowMs);
-    return mergeRemotePresenceIntoView(localView, remotePlayers, presenceNowMs, world.activeProfileId);
-  }, [world, presenceBeats, presenceNowMs, remotePlayers]);
+    return mergeRemotePresenceIntoView(
+      localView,
+      aliasWalletSelf(remotePlayers, world.activeProfileId, wallet),
+      presenceNowMs,
+      world.activeProfileId
+    );
+  }, [world, presenceBeats, presenceNowMs, remotePlayers, wallet]);
 
   const mergedAttackHistory = useMemo(
     () => mergeAttackHistory(world.attackHistory ?? [], remoteAttacks),
@@ -309,6 +335,51 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleConnectFreighter = async () => {
+    setFreighterBusy(true);
+    setFreighterError(null);
+    try {
+      const result = await connectFreighter();
+      const session = sessionFromFreighter(result);
+      if (!session) {
+        setFreighterError(
+          result.error && !/secret/i.test(result.error)
+            ? result.error
+            : "Freighter did not return a valid public Stellar address (G…)."
+        );
+        return;
+      }
+      saveWalletSession(session);
+      setWallet(session);
+      pushToast("success", "Wallet Connected", `${shortenAddress(session.publicKey)} linked to Live Sync.`);
+    } finally {
+      setFreighterBusy(false);
+    }
+  };
+
+  const handleLinkPublicAddress = (raw: string): { ok: boolean; error?: string } => {
+    const { session, check } = linkPublicAddress(raw);
+    if (!session || !check.ok) {
+      return { ok: false, error: check.ok ? "Could not link that address." : check.error };
+    }
+    setWallet(session);
+    setFreighterError(null);
+    pushToast("success", "Wallet Linked", `${shortenAddress(session.publicKey)} linked to Live Sync.`);
+    return { ok: true };
+  };
+
+  const handleDisconnectWallet = () => {
+    clearWalletSession();
+    setWallet(DISCONNECTED_WALLET);
+    setFreighterError(null);
+    pushToast("gold", "Wallet Disconnected", "Live Sync now uses this browser's local syndicate id.");
+  };
+
+  const openWalletModal = () => {
+    setFreighterError(null);
+    setWalletModalOpen(true);
+  };
+
   return (
     <div className="app-shell">
       <FloatingHud
@@ -319,6 +390,8 @@ export const App: React.FC = () => {
         onGoHome={() => navigate("hq")}
         onlineCount={presence.onlineCount}
         onOpenLive={() => navigate("live")}
+        wallet={wallet}
+        onOpenWallet={openWalletModal}
       />
 
       <FloatingToasts toasts={toasts} onDismiss={dismissToast} />
@@ -347,6 +420,8 @@ export const App: React.FC = () => {
             nextMoveDismissed={nextMoveDismissed}
             onDismissNextMove={handleDismissNextMove}
             onNavigate={navigate}
+            wallet={wallet}
+            onOpenWallet={openWalletModal}
             onDeposit={(amt) =>
               runAction(() => {
                 setWorld((w) => depositCash(w, w.activeProfileId, amt));
@@ -413,7 +488,11 @@ export const App: React.FC = () => {
                 setWorld(res.world);
                 const newestAttack = res.world.attackHistory?.[0];
                 if (newestAttack) {
-                  void postAttackRecord(newestAttack, "sandbox", res.world.now - Math.floor(Date.now() / 1000)).then((syncRes) => {
+                  void postAttackRecord(
+                    bindAttackIdsToWallet(newestAttack, current.activeProfileId, walletRef.current),
+                    "sandbox",
+                    res.world.now - Math.floor(Date.now() / 1000)
+                  ).then((syncRes) => {
                     if (syncRes.mode === "live") setSyncStatus("live");
                   });
                 }
@@ -565,6 +644,22 @@ export const App: React.FC = () => {
           setWorld(freshRealTimeWorld());
           pushToast("gold", "Sandbox Reset", "Fresh Round #1 world initialized.");
         }}
+        wallet={wallet}
+        onOpenWallet={openWalletModal}
+      />
+
+      <WalletModal
+        open={walletModalOpen}
+        wallet={wallet}
+        syndicateName={view.myEnterprise.name}
+        freighterBusy={freighterBusy}
+        freighterError={freighterError}
+        onClose={() => setWalletModalOpen(false)}
+        onConnectFreighter={() => {
+          void handleConnectFreighter();
+        }}
+        onLinkPublicAddress={handleLinkPublicAddress}
+        onDisconnect={handleDisconnectWallet}
       />
     </div>
   );

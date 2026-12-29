@@ -3,6 +3,7 @@ import { formatUsdc, formatUsdcExact } from "../engine/constants";
 import type { FogOfWarView } from "../engine/gameEngine";
 import { ChainProofPanel } from "./ChainProofPanel";
 import { ClockArt } from "./Icons";
+import type { WalletSession } from "../engine/wallet";
 
 interface DemoProofDrawerProps {
   open: boolean;
@@ -12,6 +13,8 @@ interface DemoProofDrawerProps {
   onSettle: () => void;
   onNewRound: () => void;
   onResetWorld: () => void;
+  wallet: WalletSession;
+  onOpenWallet: () => void;
 }
 
 export const DemoProofDrawer: React.FC<DemoProofDrawerProps> = ({
@@ -22,6 +25,8 @@ export const DemoProofDrawer: React.FC<DemoProofDrawerProps> = ({
   onSettle,
   onNewRound,
   onResetWorld,
+  wallet,
+  onOpenWallet,
 }) => {
   useEffect(() => {
     if (!open) return;
@@ -129,7 +134,7 @@ export const DemoProofDrawer: React.FC<DemoProofDrawerProps> = ({
           </section>
 
           {/* Live Stellar Testnet Proof & Freighter */}
-          <ChainProofPanel />
+          <ChainProofPanel wallet={wallet} onOpenWallet={onOpenWallet} />
         </div>
       </div>
     </div>

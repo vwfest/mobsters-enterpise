@@ -1903,3 +1903,193 @@ body::before {
     font-size: 0.72rem;
   }
 }
+
+/* Top-bar Stellar wallet connect */
+.hud-wallet-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-gold-strong, var(--border-gold));
+  background: linear-gradient(180deg, rgba(226, 182, 89, 0.95), rgba(184, 138, 48, 0.95));
+  color: #1a1206;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(226, 182, 89, 0.25), 0 6px 18px rgba(226, 182, 89, 0.18);
+  transition: filter 0.18s ease, transform 0.18s ease;
+}
+.hud-wallet-btn:hover {
+  filter: brightness(1.08);
+}
+.hud-wallet-btn:focus-visible {
+  outline: 2px solid #fff3cf;
+  outline-offset: 2px;
+}
+.hud-wallet-btn.connected {
+  background: rgba(52, 211, 153, 0.1);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #b8f5dc;
+  box-shadow: none;
+  font-weight: 700;
+}
+.hud-wallet-btn .mono {
+  font-size: 0.78rem;
+}
+.hq-wallet-chip {
+  cursor: pointer;
+  color: var(--text-primary);
+  border: 1px solid var(--border-gold);
+  font-family: inherit;
+}
+.hq-wallet-chip.emerald {
+  border-color: rgba(52, 211, 153, 0.5);
+}
+
+.wallet-sheet {
+  max-width: 500px;
+}
+.wallet-primary-btn {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  text-decoration: none;
+  padding: 11px 14px;
+  font-size: 0.92rem;
+}
+.wallet-hint {
+  margin-top: 8px;
+}
+.wallet-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 12px;
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.wallet-divider::before,
+.wallet-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}
+.wallet-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+  color: var(--gold-bright);
+}
+.wallet-link-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.wallet-link-row .input-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+.wallet-link-row .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.wallet-format {
+  margin-top: 6px;
+  font-size: 0.76rem;
+}
+.wallet-format.ok {
+  color: #6ee7b7;
+}
+.wallet-format.bad {
+  color: #ffb4be;
+}
+.wallet-error {
+  margin-top: 8px;
+  font-size: 0.78rem;
+  color: #ffb4be;
+}
+.wallet-secret-warning {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(224, 60, 82, 0.6);
+  background: rgba(224, 60, 82, 0.14);
+  color: #ff5a6e;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.wallet-note {
+  margin: 14px 0 0;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+.wallet-connected-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  background: rgba(52, 211, 153, 0.1);
+  color: #b8f5dc;
+  margin-bottom: 12px;
+}
+.wallet-details {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wallet-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+}
+.wallet-detail dt {
+  grid-column: 1 / -1;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}
+.wallet-detail dd {
+  margin: 0;
+  font-size: 0.84rem;
+  min-width: 0;
+}
+.wallet-full-address {
+  word-break: break-all;
+}
+.wallet-copy-btn {
+  padding: 3px 10px;
+  font-size: 0.74rem;
+}
+.wallet-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+@media (max-width: 768px) {
+  .hud-wallet-btn {
+    padding: 5px 11px;
+    font-size: 0.74rem;
+  }
+  .wallet-link-row {
+    flex-direction: column;
+  }
+}

@@ -3,6 +3,7 @@ import { formatDuration, formatUsdc, PROJECT_NAME, RANK_TIER_SPECS } from "../en
 import { HudTurns } from "./TurnRegen";
 import type { FogOfWarView } from "../engine/gameEngine";
 import { ClockArt, ShieldArt, VaultArt } from "./Icons";
+import { shortenAddress, type WalletSession } from "../engine/wallet";
 
 interface FloatingHudProps {
   view: FogOfWarView;
@@ -12,6 +13,8 @@ interface FloatingHudProps {
   onGoHome: () => void;
   onlineCount: number;
   onOpenLive: () => void;
+  wallet: WalletSession;
+  onOpenWallet: () => void;
 }
 
 export const FloatingHud: React.FC<FloatingHudProps> = ({
@@ -22,6 +25,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   onGoHome,
   onlineCount,
   onOpenLive,
+  wallet,
+  onOpenWallet,
 }) => {
   const roundRemaining = Math.max(0, view.roundEnd - view.now);
   const myRank = RANK_TIER_SPECS[view.myRankTier];
@@ -92,6 +97,30 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           <ClockArt size={14} />
           <span>{roundRemaining > 0 ? formatDuration(roundRemaining) : "Ended"}</span>
         </div>
+
+        {wallet.connected && wallet.publicKey ? (
+          <button
+            type="button"
+            className="hud-wallet-btn connected"
+            onClick={onOpenWallet}
+            title="Stellar wallet connected — view or disconnect"
+            data-testid="hud-wallet-btn"
+          >
+            <span className="presence-dot online" aria-hidden="true" />
+            <span className="mono">{shortenAddress(wallet.publicKey)}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="hud-wallet-btn"
+            onClick={onOpenWallet}
+            title="Connect your Stellar wallet"
+            data-testid="hud-wallet-btn"
+          >
+            <span aria-hidden="true">◈</span>
+            <span>Connect Wallet</span>
+          </button>
+        )}
 
         <button
           type="button"
