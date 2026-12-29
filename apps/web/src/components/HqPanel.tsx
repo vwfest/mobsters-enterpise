@@ -87,6 +87,39 @@ export const HqPanel: React.FC<HqPanelProps> = ({
 
   return (
     <div className="panel-grid">
+      {/* Classic Noir Remastered Hero Banner */}
+      <section className="hq-hero-banner span-12" aria-label="mobsters-enterpise Syndicate Banner">
+        <img
+          src="/art/hero-banner.jpg"
+          alt="mobsters-enterpise — classic noir syndicate artwork"
+          className="hq-hero-img"
+        />
+        <div className="hq-hero-scrim" aria-hidden="true" />
+        <div className="hq-hero-content">
+          <div className="hq-hero-brand">
+            <span className="hq-hero-eyebrow">STELLAR SOROBAN · REAL 1:1 USDC</span>
+            <h1 className="hq-hero-wordmark">
+              <span className="wordmark-silver">mobsters-</span>
+              <span className="wordmark-crimson">enterpise</span>
+            </h1>
+            <p className="hq-hero-tagline">
+              Commanding <strong>{ent.name}</strong> · Fog-of-War Raids &amp; Disguised Bot Thief Jackpot
+            </p>
+          </div>
+          <div className="hq-hero-status">
+            <span className={`hq-hero-chip rank t${myRank.tier}`}>
+              Tier {myRank.tier} · {myRank.name}
+            </span>
+            <span className="hq-hero-chip emerald">
+              Vault {formatUsdc(ent.cash)}
+            </span>
+            <span className={`hq-hero-chip ${view.myProtectionActive ? "emerald" : "crimson"}`}>
+              {view.myProtectionActive ? `Shield ${formatDuration(shieldLeft)}` : "Exposed"}
+            </span>
+          </div>
+        </div>
+      </section>
+
       {/* Guided Next Move Banner */}
       {!nextMoveDismissed && (
         <section className="card gold-border span-12 next-move-card" aria-label="Next Move Guide">

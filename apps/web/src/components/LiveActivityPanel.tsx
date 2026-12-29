@@ -13,6 +13,7 @@ import {
   type PresenceStatus,
   type PresenceView,
 } from "../engine/presence";
+import type { SyncStatus } from "../engine/liveSync";
 
 export const PresenceDot: React.FC<{ status: PresenceStatus; label?: boolean }> = ({
   status,
@@ -57,9 +58,15 @@ interface LiveActivityPanelProps {
   view: FogOfWarView;
   history: AttackHistoryEntry[];
   presence: PresenceView;
+  syncStatus?: SyncStatus;
 }
 
-export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({ view, history, presence }) => {
+export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
+  view,
+  history,
+  presence,
+  syncStatus = "local",
+}) => {
   const [filter, setFilter] = useState<AttackFilter>("all");
   const me = view.myEnterprise.id;
   const rows = useMemo(() => filterAttackHistory(history, filter, me), [history, filter, me]);
@@ -76,9 +83,23 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({ view, hist
               Active syndicates right now. Vaults and defenses stay hidden under Fog of War.
             </div>
           </div>
-          <span className="online-count-chip" data-testid="online-count">
-            {presence.onlineCount} Online · {presence.idleCount} Idle
-          </span>
+          <div className="live-header-chips">
+            <span
+              className={`sync-badge ${syncStatus}`}
+              data-testid="sync-status-badge"
+              title={
+                syncStatus === "live"
+                  ? "Synced across devices via Supabase backend"
+                  : "Running in local browser sandbox mode"
+              }
+            >
+              <span className="sync-dot" aria-hidden="true" />
+              {syncStatus === "live" ? "Live Sync" : "Local Sandbox"}
+            </span>
+            <span className="online-count-chip" data-testid="online-count">
+              {presence.onlineCount} Online · {presence.idleCount} Idle
+            </span>
+          </div>
         </div>
 
         <ul className="presence-list" data-testid="presence-list">

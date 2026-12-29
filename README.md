@@ -3,7 +3,7 @@
 > **A real-USDC Soroban strategy game with fog-of-war scouting and a disguised autonomous Bot Thief jackpot — built for the Stellar Hacks: Full Orbit hackathon.**
 
 [![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP)
-[![Tests](https://img.shields.io/badge/Tests-25%2F25%20Passing%20%2B%20250%20Fuzz%20Scenarios-brightgreen)](#security--testing-spotlight)
+[![Tests](https://img.shields.io/badge/Tests-25%20Rust%20%2B%2056%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
@@ -65,7 +65,7 @@ mobsters-enterpise/
 ├── rustfmt.toml                  # Formatting rules
 ├── LICENSE                       # MIT License (© 2026 mobsters-enterpise)
 ├── testnet-deployment.json       # Live Stellar Testnet deployment manifest & verified tx hashes
-├── .github/workflows/ci.yml      # Automated CI: fmt, clippy, tests, WASM build
+├── ci/ci.yml                     # Automated CI: fmt, clippy, tests, WASM build
 ├── docs/
 │   ├── RULES.md                  # Full game rules, tables, fairness & risk/reward guide
 │   └── ARCHITECTURE.md           # Storage, footprint symmetry, CEI/reentrancy, solvency invariants
@@ -78,8 +78,8 @@ mobsters-enterpise/
 │   └── events.rs                 # Fog-of-war safe #[contractevent] definitions
 ├── tests/
 │   ├── common/mod.rs             # Shared test harness + strict 1:1 solvency assertions
-│   ├── unit_tests.rs             # 10 unit tests covering every game rule, Bot Thief & Scout
-│   ├── security_edge_tests.rs    # 9 adversarial exploit-regression, boundary & stress tests
+│   ├── unit_tests.rs             # 12 unit tests covering every game rule, Syndicate Rank, Bot Thief & Scout
+│   ├── security_edge_tests.rs    # 11 adversarial exploit-regression, rank-gap, boundary & stress tests
 │   └── fuzz_invariants.rs        # 250 randomized multi-player scenarios + 1,000-step formula fuzz
 └── scripts/
     ├── test.sh                   # Format check + full unit/security/fuzz test run
@@ -118,11 +118,12 @@ mobsters-enterpise/
 
 `mobsters-enterpise` was engineered and audited with Mainnet real-USDC safety as the top priority:
 
-- **10 Unit Tests** (`tests/unit_tests.rs`): Initialization & disguised Bot Thief listing, USDC deposit/lock/withdraw, 25 turns/10 min + exact 1,500-turn (10h) cap, hiring + 3% siphon, BonusTurns & 2 USDC bounties, all 3 attack methods, protection forfeit-on-attack, Bot Thief 40% scaling + gradual rebuild + 0-unit wipeout jackpot, Scout fog-of-war (both success & failure paths + chance curve), and 72h round settlement + Round 2 lifecycle.
-- **9 Adversarial Security, Boundary & Stress Tests** (`tests/security_edge_tests.rs`): Double-init rejection, missing-auth panic verification (without `mock_all_auths`), zero/negative & over-withdrawal rejection, bounty-pool insolvency isolation (proving player deposits are never touched), exact 24h (`86,399s` vs `86,400s`) and 72h (`259,199s` vs `259,200s`) boundaries, invalid unit mixes / self-attack / Bot Thief cannot attack, scout edge cases, 1-stroop dust & 100-year timestamp jump overflow safety, and a 15-player high-frequency round stress test.
+- **12 Unit Tests** (`tests/unit_tests.rs`): Initialization & disguised Bot Thief listing, USDC deposit/lock/withdraw, 25 turns/10 min + exact 1,500-turn (10h) cap, hiring + 3% siphon, BonusTurns & 2 USDC bounties, all 3 attack methods, Syndicate Rank tier progression & punching up, protection forfeit-on-attack, Bot Thief 40% scaling + gradual rebuild + 0-unit wipeout jackpot, Scout fog-of-war (both success & failure paths + chance curve), and 72h round settlement + Round 2 lifecycle.
+- **11 Adversarial Security, Boundary & Stress Tests** (`tests/security_edge_tests.rs`): Double-init rejection, missing-auth panic verification (without `mock_all_auths`), zero/negative & over-withdrawal rejection, bounty-pool insolvency isolation (proving player deposits are never touched), exact 24h (`86,399s` vs `86,400s`) and 72h (`259,199s` vs `259,200s`) boundaries, ±1 tier downward protection (`Error::RankGapTooLarge`) & anti-smurf `peak_power / 2` floor checks, invalid unit mixes / self-attack / Bot Thief cannot attack, scout edge cases, 1-stroop dust & 100-year timestamp jump overflow safety, and a 15-player high-frequency round stress test.
 - **2 Fuzz / Invariant Suites** (`tests/fuzz_invariants.rs`):
   - **250 randomized multi-player scenarios** executing arbitrary sequences of deposits, locks, withdrawals, hires, bounties, scouts, attacks (including Bot Thief wipeouts), and settlements — asserting **exact 1:1 USDC conservation down to the single stroop** at every checkpoint and after full round settlement.
   - **1,000-step monotonic probability fuzz test** on `calculate_scout_chance_bps`.
+- **56 Web Engine, UI & Live Backend Tests** (`apps/web/tests/`): Covers game engine parity + 250-scenario USDC stroop conservation fuzzing, Syndicate Rank tiers, live turn regen countdowns, Who's Online & Past Attacks, and adversarial API security tests (XSS rejection, self-attack blocking, oversized JSON > 2 KB rejection, per-IP rate limiting, Fog-of-War field stripping, offline graceful fallback, and 100 randomized API fuzz inputs).
 
 ---
 
@@ -140,8 +141,8 @@ mobsters-enterpise/
 Expected output:
 ```text
 running 2 tests   (tests/fuzz_invariants.rs)      -> 2 passed; 0 failed
-running 9 tests   (tests/security_edge_tests.rs)  -> 9 passed; 0 failed
-running 10 tests  (tests/unit_tests.rs)           -> 10 passed; 0 failed
+running 11 tests  (tests/security_edge_tests.rs)  -> 11 passed; 0 failed
+running 12 tests  (tests/unit_tests.rs)           -> 12 passed; 0 failed
 === [3/3] All mobsters-enterpise tests passed ===
 ```
 
@@ -170,7 +171,20 @@ Verification Summary: 10/10 Testnet transactions verified live.
 Recorded On-Chain Solvency: is_solvent=true | contract_usdc_balance=2400000000 | required_balance=2400000000
 ```
 
-### 4. Deploy Your Own Fresh Testnet Instance (Optional)
+### 4. Web UI & Live Backend Quick-Start
+```bash
+cd apps/web
+npm install
+npm test      # 56/56 Vitest unit, security, edge-case & fuzz tests
+npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallback if Supabase env vars are unset)
+```
+
+#### Honest Architecture Note (On-Chain Proof + Sandbox + Live Sync)
+- **Stellar Testnet Soroban Contract (`CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP`)**: Authoritative on-chain game rules, 1:1 USDC solvency, Syndicate Rank enforcement, Fog-of-War scouting, and Bot Thief jackpot — verified live via `node scripts/verify-testnet.mjs`.
+- **Playable Web UI (`apps/web`)**: Runs a deterministic local **Sandbox** mirroring the exact Soroban rules in browser storage so judges and players can test every loop immediately with zero wallet friction or real-money risk.
+- **Cross-Device Live Presence & Past Attacks Backend (`apps/web/api/` + Supabase)**: Vercel Serverless API routes (`/api/presence` and `/api/attacks`) sync active player presence (`me_presence`) and battle logs (`me_attacks`) across devices via a dedicated Supabase Postgres database with forced Row-Level Security (public `SELECT`, writes strictly via server-side `SUPABASE_SERVICE_ROLE_KEY`, zero Fog-of-War leakage). If Supabase env vars are omitted in local dev or offline testing, the API routes cleanly return `{ configured: false, mode: "local" }` and the UI falls back to local browser presence without errors.
+
+### 5. Deploy Your Own Fresh Testnet Instance (Optional)
 ```bash
 ./scripts/deploy-testnet.sh
 ```

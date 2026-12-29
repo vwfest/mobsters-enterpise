@@ -36,9 +36,22 @@ import {
   switchProfile,
   syncRealTime,
   withdrawCash,
+  computeRankTier,
   type GameWorld,
   type UnitForce,
 } from "./engine/gameEngine";
+import {
+  fetchRemoteAttacks,
+  fetchRemotePresence,
+  mergeAttackHistory,
+  mergeRemotePresenceIntoView,
+  postAttackRecord,
+  postPresenceHeartbeat,
+  REMOTE_SYNC_INTERVAL_MS,
+  type RemotePresencePlayer,
+  type SyncStatus,
+} from "./engine/liveSync";
+import type { AttackHistoryEntry } from "./engine/attackHistory";
 import {
   formatHash,
   isLegalPage,
@@ -95,6 +108,9 @@ export const App: React.FC = () => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [presenceBeats, setPresenceBeats] = useState<PresenceBeats>(() => loadPresence());
   const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
+  const [remotePlayers, setRemotePlayers] = useState<RemotePresencePlayer[]>([]);
+  const [remoteAttacks, setRemoteAttacks] = useState<AttackHistoryEntry[]>([]);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
 
   useEffect(() => {
     saveWorld(world);
@@ -170,6 +186,50 @@ export const App: React.FC = () => {
     };
   }, [world.activeProfileId]);
 
+  // Cross-device Supabase live sync: heartbeat + poll presence & past attacks every 30s.
+  useEffect(() => {
+    let cancelled = false;
+    const syncRemote = async () => {
+      const currentWorld = worldRef.current;
+      const activeEnt = currentWorld.enterprises[currentWorld.activeProfileId];
+      const networkMode = "sandbox" as const;
+
+      const [hbRes, presRes, atkRes] = await Promise.all([
+        activeEnt
+          ? postPresenceHeartbeat({
+              player_id: activeEnt.id,
+              enterprise_name: activeEnt.name,
+              rank_tier: computeRankTier(activeEnt),
+              network_mode: networkMode,
+            })
+          : Promise.resolve({ ok: false, mode: "local" as SyncStatus }),
+        fetchRemotePresence(),
+        fetchRemoteAttacks(currentWorld.now - Math.floor(Date.now() / 1000)),
+      ]);
+
+      if (cancelled) return;
+      const isLive = hbRes.mode === "live" || presRes.mode === "live" || atkRes.mode === "live";
+      setSyncStatus(isLive ? "live" : "local");
+      if (presRes.players.length > 0 || isLive) {
+        setRemotePlayers(presRes.players);
+      }
+      if (atkRes.attacks.length > 0 || isLive) {
+        setRemoteAttacks(atkRes.attacks);
+      }
+    };
+
+    void syncRemote();
+    const remoteTimer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void syncRemote();
+    }, REMOTE_SYNC_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(remoteTimer);
+    };
+  }, [world.activeProfileId]);
+
   useEffect(() => {
     const onHashChange = () => {
       setActivePage(parseHash(window.location.hash));
@@ -200,9 +260,14 @@ export const App: React.FC = () => {
   };
 
   const view = useMemo(() => getFogOfWarView(world), [world]);
-  const presence = useMemo(
-    () => buildPresenceView(world, prunePresence(presenceBeats, world), presenceNowMs),
-    [world, presenceBeats, presenceNowMs]
+  const presence = useMemo(() => {
+    const localView = buildPresenceView(world, prunePresence(presenceBeats, world), presenceNowMs);
+    return mergeRemotePresenceIntoView(localView, remotePlayers, presenceNowMs, world.activeProfileId);
+  }, [world, presenceBeats, presenceNowMs, remotePlayers]);
+
+  const mergedAttackHistory = useMemo(
+    () => mergeAttackHistory(world.attackHistory ?? [], remoteAttacks),
+    [world.attackHistory, remoteAttacks]
   );
   const presenceById = useMemo(() => {
     const map: Record<string, PresenceStatus> = {};
@@ -346,6 +411,12 @@ export const App: React.FC = () => {
                 const res = attackEnterprise(current, current.activeProfileId, targetId, method, force);
                 worldRef.current = res.world;
                 setWorld(res.world);
+                const newestAttack = res.world.attackHistory?.[0];
+                if (newestAttack) {
+                  void postAttackRecord(newestAttack, "sandbox", res.world.now - Math.floor(Date.now() / 1000)).then((syncRes) => {
+                    if (syncRes.mode === "live") setSyncStatus("live");
+                  });
+                }
                 if (res.outcome.jackpotPayout > 0n) {
                   pushToast(
                     "gold",
@@ -391,8 +462,9 @@ export const App: React.FC = () => {
         {activePage === "live" && (
           <LiveActivityPanel
             view={view}
-            history={world.attackHistory ?? []}
+            history={mergedAttackHistory}
             presence={presence}
+            syncStatus={syncStatus}
           />
         )}
 

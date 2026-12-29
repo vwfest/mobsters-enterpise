@@ -1691,3 +1691,215 @@ a:hover {
   }
   .battle-time { margin-left: 0; }
 }
+
+/* === Remastered Classic Noir Atmosphere & Artwork === */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse at 50% 25%, rgba(8, 9, 13, 0.35) 0%, rgba(7, 8, 12, 0.88) 78%),
+    url("/art/skull-backdrop.jpg");
+  background-size: cover, 420px 420px;
+  background-repeat: no-repeat, repeat;
+  background-position: center, center top;
+  opacity: 0.16;
+}
+
+.app-shell {
+  position: relative;
+  z-index: 1;
+}
+
+.hud-crest-img {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid rgba(226, 182, 89, 0.55);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  flex-shrink: 0;
+}
+
+/* HQ Remastered Hero Banner */
+.hq-hero-banner {
+  position: relative;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border-gold);
+  box-shadow: var(--shadow-float);
+  min-height: 176px;
+  display: flex;
+  align-items: flex-end;
+  background: #0b0c12;
+}
+
+.hq-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 26%;
+  filter: saturate(1.06) contrast(1.04);
+}
+
+.hq-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(8, 9, 13, 0.92) 0%, rgba(8, 9, 13, 0.72) 48%, rgba(8, 9, 13, 0.38) 100%),
+    linear-gradient(180deg, rgba(8, 9, 13, 0.18) 0%, rgba(8, 9, 13, 0.88) 100%);
+}
+
+.hq-hero-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 18px 22px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.hq-hero-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 620px;
+}
+
+.hq-hero-eyebrow {
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+
+.hq-hero-wordmark {
+  margin: 0;
+  font-size: clamp(1.45rem, 3vw, 2.05rem);
+  line-height: 1.08;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.85);
+}
+
+.wordmark-silver {
+  color: #eef1f7;
+}
+
+.wordmark-crimson {
+  color: #ef4b62;
+}
+
+.hq-hero-tagline {
+  margin: 2px 0 0;
+  font-size: 0.84rem;
+  color: #d0d6e4;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+}
+
+.hq-hero-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.hq-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: rgba(12, 15, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text-primary);
+}
+
+.hq-hero-chip.emerald {
+  border-color: rgba(47, 208, 138, 0.42);
+  color: #79f0b8;
+}
+
+.hq-hero-chip.crimson {
+  border-color: rgba(224, 60, 82, 0.45);
+  color: #ff8b9b;
+}
+
+.hq-hero-chip.rank {
+  border-color: rgba(226, 182, 89, 0.48);
+  color: var(--gold-bright);
+}
+
+/* Live Sync / Local Sandbox subtle pill */
+.live-header-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+}
+
+.sync-badge.live {
+  border-color: rgba(47, 208, 138, 0.42);
+  background: rgba(47, 208, 138, 0.12);
+  color: #7ff0bd;
+}
+
+.sync-badge.local {
+  border-color: rgba(226, 182, 89, 0.3);
+  background: rgba(226, 182, 89, 0.08);
+  color: var(--gold-bright);
+}
+
+.sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+@media (max-width: 640px) {
+  .hq-hero-banner {
+    min-height: 150px;
+  }
+
+  .hq-hero-content {
+    padding: 14px 15px;
+    gap: 10px;
+  }
+
+  .hq-hero-tagline {
+    font-size: 0.78rem;
+  }
+
+  .hq-hero-chip {
+    padding: 5px 10px;
+    font-size: 0.72rem;
+  }
+}

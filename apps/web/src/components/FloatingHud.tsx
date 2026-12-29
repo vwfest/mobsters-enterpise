@@ -2,7 +2,7 @@ import React from "react";
 import { formatDuration, formatUsdc, PROJECT_NAME, RANK_TIER_SPECS } from "../engine/constants";
 import { HudTurns } from "./TurnRegen";
 import type { FogOfWarView } from "../engine/gameEngine";
-import { ClockArt, ShieldArt, SyndicateCrest, VaultArt } from "./Icons";
+import { ClockArt, ShieldArt, VaultArt } from "./Icons";
 
 interface FloatingHudProps {
   view: FogOfWarView;
@@ -35,7 +35,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         onClick={onGoHome}
         title="Return to HQ"
       >
-        <SyndicateCrest size={34} />
+        <img src="/art/emblem.jpg" alt="mobsters-enterpise crest" className="hud-crest-img" width={36} height={36} />
         <span className="hud-title-wrap">
           <span className="hud-title">{PROJECT_NAME}</span>
           <span className="hud-subtitle">Round #{view.roundId} · Real USDC Strategy</span>
