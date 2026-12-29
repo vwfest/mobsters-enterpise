@@ -1,0 +1,10 @@
+/target
+/out
+/.stellar
+*.wasm
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+/test_snapshots
