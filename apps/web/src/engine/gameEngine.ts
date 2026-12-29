@@ -37,6 +37,13 @@ import {
   type RankTier,
   type UnitType,
 } from "./constants";
+import {
+  appendAttackHistory,
+  applySeedRecords,
+  buildAttackHistoryEntry,
+  createSeedAttackHistory,
+  type AttackHistoryEntry,
+} from "./attackHistory";
 
 export interface UnitForce {
   hitmen: number;
@@ -118,6 +125,8 @@ export interface GameWorld {
   /** Strict per-viewer intel map: intelByViewer[viewerId][targetId] */
   intelByViewer: Record<string, Record<string, ScoutIntel>>;
   logs: GameLogEntry[];
+  /** Past Attacks battle log, newest-first, capped at 100. Optional for pre-history saves. */
+  attackHistory?: AttackHistoryEntry[];
 }
 
 export interface SolvencyReport {
@@ -307,6 +316,7 @@ function cloneWorld(world: GameWorld): GameWorld {
     enterpriseOrder: [...world.enterpriseOrder],
     intelByViewer,
     logs: [...world.logs],
+    attackHistory: Array.isArray(world.attackHistory) ? [...world.attackHistory] : [],
   };
 }
 
@@ -602,6 +612,11 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
     "Round #1 Opened",
     "72-hour syndicate round live. 24h protection active; all rival vaults & defenses are under fog-of-war."
   );
+
+  // Seed a realistic demo battle log and matching W/L records so Past Attacks is alive on first load.
+  const seedHistory = createSeedAttackHistory(seeded);
+  applySeedRecords(seeded, seedHistory);
+  seeded.attackHistory = seedHistory;
 
   return seeded;
 }
@@ -1016,6 +1031,22 @@ export function attackEnterprise(
     attacker.losses += 1;
     defender.wins += 1;
   }
+
+  // Past Attacks battle log (public info only: names, public tiers, loot, casualties).
+  next.attackHistory = appendAttackHistory(
+    next.attackHistory,
+    buildAttackHistoryEntry({
+      world: next,
+      attacker,
+      defender,
+      method,
+      attackerWon,
+      usdcLootedStroops: cashStolen + jackpotPayout,
+      attackerLosses,
+      defenderLosses,
+      sequence: (next.attackHistory?.length ?? 0) + 1,
+    })
+  );
 
   // Fog-of-war: reveal post-combat defense & exact USDC ONLY if attacker won.
   let revealedDefensePower: number | null = null;

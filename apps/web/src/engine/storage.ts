@@ -1,4 +1,9 @@
 import { checkSolvency, computePowerRating, createInitialWorld, type GameWorld } from "./gameEngine";
+import {
+  applySeedRecords,
+  createSeedAttackHistory,
+  normalizeAttackHistory,
+} from "./attackHistory";
 
 export const STORAGE_KEY = "mobsters_enterpise_world_v1";
 export const TERMS_ACK_KEY = "mobsters_enterpise_terms_v1";
@@ -58,6 +63,22 @@ export function loadWorld(storage?: Pick<Storage, "getItem">): GameWorld {
         if (typeof ent.peakPower !== "number" || !Number.isFinite(ent.peakPower)) {
           ent.peakPower = computePowerRating(ent);
         }
+      }
+      if (!Array.isArray(parsed.attackHistory)) {
+        // Pre-history save: seed the demo battle log only if nobody has a recorded
+        // W/L yet, so existing records are never contradicted or overwritten.
+        const untouched = Object.values(parsed.enterprises).every(
+          (ent) => (ent.wins ?? 0) === 0 && (ent.losses ?? 0) === 0
+        );
+        if (untouched) {
+          const seed = createSeedAttackHistory(parsed);
+          applySeedRecords(parsed, seed);
+          parsed.attackHistory = seed;
+        } else {
+          parsed.attackHistory = [];
+        }
+      } else {
+        parsed.attackHistory = normalizeAttackHistory(parsed.attackHistory);
       }
       return parsed;
     }

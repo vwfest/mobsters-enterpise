@@ -11,6 +11,7 @@ const ITEMS: Array<{ id: GameplayPageKey; label: string; icon: string }> = [
   { id: "crew", label: "Crew", icon: "🎯" },
   { id: "rivals", label: "Rivals", icon: "👁" },
   { id: "bounties", label: "Bounties", icon: "💰" },
+  { id: "live", label: "Live", icon: "📡" },
   { id: "guide", label: "Guide", icon: "📖" },
 ];
 

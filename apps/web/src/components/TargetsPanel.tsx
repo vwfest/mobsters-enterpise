@@ -14,11 +14,14 @@ import {
   type UnitForce,
 } from "../engine/gameEngine";
 import { AttackBadgeArt, ScoutEyeArt, ShieldArt } from "./Icons";
+import { PresenceDot } from "./LiveActivityPanel";
+import type { PresenceStatus } from "../engine/presence";
 
 interface TargetsPanelProps {
   view: FogOfWarView;
   onScout: (targetId: string, feeUsdc: bigint) => void;
   onAttack: (targetId: string, method: AttackMethod, force: UnitForce) => void;
+  presenceById?: Record<string, PresenceStatus>;
 }
 
 const SCOUT_PRESETS = [
@@ -27,7 +30,7 @@ const SCOUT_PRESETS = [
   { label: "$5.00 · 85%", fee: 5n * ONE_USDC },
 ];
 
-export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAttack }) => {
+export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAttack, presenceById }) => {
   const rivals = useMemo(
     () => view.directory.filter((d) => !d.isSelf),
     [view.directory]
@@ -88,6 +91,9 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
               >
                 <div>
                   <div style={{ fontWeight: 800, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    {presenceById?.[entry.publicInfo.id] && (
+                      <PresenceDot status={presenceById[entry.publicInfo.id]} />
+                    )}
                     <span>{entry.publicInfo.name}</span>
                     <span className={`rank-badge t${entry.publicInfo.rankTier}`}>
                       {RANK_TIER_SPECS[entry.publicInfo.rankTier].shortLabel}

@@ -10,6 +10,8 @@ interface FloatingHudProps {
   onOpenProfiles: () => void;
   onOpenDemoDrawer: () => void;
   onGoHome: () => void;
+  onlineCount: number;
+  onOpenLive: () => void;
 }
 
 export const FloatingHud: React.FC<FloatingHudProps> = ({
@@ -18,6 +20,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   onOpenProfiles,
   onOpenDemoDrawer,
   onGoHome,
+  onlineCount,
+  onOpenLive,
 }) => {
   const roundRemaining = Math.max(0, view.roundEnd - view.now);
   const myRank = RANK_TIER_SPECS[view.myRankTier];
@@ -72,6 +76,17 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             {view.myProtectionActive ? `Shield ${formatDuration(shieldRemaining)}` : "Exposed"}
           </span>
         </div>
+
+        <button
+          type="button"
+          className="hud-pill hud-online-pill"
+          onClick={onOpenLive}
+          title="See who's online and past attacks"
+          data-testid="hud-online-pill"
+        >
+          <span className="presence-dot online" aria-hidden="true" />
+          <span>{onlineCount} Online</span>
+        </button>
 
         <div className="hud-pill hud-round-pill" title="72-hour Round Clock">
           <ClockArt size={14} />
