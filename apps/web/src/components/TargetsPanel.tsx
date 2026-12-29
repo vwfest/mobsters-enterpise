@@ -21,9 +21,9 @@ interface TargetsPanelProps {
 }
 
 const SCOUT_PRESETS = [
-  { label: "$0.50 (35%)", fee: 5_000_000n },
-  { label: "$2.00 (52%) ★", fee: 2n * ONE_USDC },
-  { label: "$5.00 (85% Max)", fee: 5n * ONE_USDC },
+  { label: "$0.50 · 35%", fee: 5_000_000n },
+  { label: "$2.00 · 52% ★", fee: 2n * ONE_USDC },
+  { label: "$5.00 · 85%", fee: 5n * ONE_USDC },
 ];
 
 export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAttack }) => {
@@ -41,7 +41,6 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
   const ent = view.myEnterprise;
   const roundEnded = view.now >= view.roundEnd;
 
-  // Auto-compose valid force based on selected attack method
   const recommendedForce: UnitForce = useMemo(() => {
     if (method === "drive_by") return { hitmen: 0, thugs: ent.thugs, bodyguards: 0 };
     if (method === "hack") return { hitmen: 0, thugs: 0, bodyguards: ent.bodyguards };
@@ -51,20 +50,20 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
   const previewAttackPower = computeAttackPower(recommendedForce);
   const totalCommitted =
     recommendedForce.hitmen + recommendedForce.thugs + recommendedForce.bodyguards;
-  const scoutChancePct = (computeScoutChanceBps(scoutFee) / 100).toFixed(1);
+  const scoutChancePct = (computeScoutChanceBps(scoutFee) / 100).toFixed(0);
   const spec = ATTACK_METHOD_SPECS[method];
 
   return (
     <div className="panel-grid">
-      {/* Syndicate Fog-of-War Directory */}
-      <section className="card gold-border span-6">
+      {/* Rival Cards */}
+      <section className="card gold-border span-5">
         <div className="card-header">
           <div>
             <h2 className="card-title">
-              <ScoutEyeArt size={24} /> Rival Syndicates (Fog of War)
+              <ScoutEyeArt size={22} /> Rivals
             </h2>
             <div className="card-sub">
-              Defense power &amp; exact USDC stay hidden until revealed by a successful scout or winning attack.
+              Pick a syndicate to scout or raid. One quiet rival may be the disguised Bot Thief.
             </div>
           </div>
         </div>
@@ -85,7 +84,7 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 }}
               >
                 <div>
-                  <div style={{ fontWeight: 800, display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ fontWeight: 800, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <span>{entry.publicInfo.name}</span>
                     {entry.protectionActive && (
                       <span className="tag emerald">
@@ -100,12 +99,12 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
 
                 {entry.intel ? (
                   <div className="intel-pill">
-                    <span>DEF {entry.intel.defensePower}</span>
+                    <span>Scouted · DEF {entry.intel.defensePower}</span>
                     <span>·</span>
                     <span>{formatUsdc(entry.intel.cash)}</span>
                   </div>
                 ) : (
-                  <div className="intel-pill hidden">DEF ??? · USDC ???</div>
+                  <div className="intel-pill hidden">Hidden (Fog of War)</div>
                 )}
               </div>
             );
@@ -114,7 +113,7 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
       </section>
 
       {/* Scout & Raid Command Deck */}
-      <section className="card span-6">
+      <section className="card span-7">
         {activeTarget ? (
           <>
             <div className="card-header">
@@ -122,27 +121,20 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 <h2 className="card-title">Target: {activeTarget.publicInfo.name}</h2>
                 <div className="card-sub">
                   {activeTarget.intel
-                    ? `Last intel (${activeTarget.intel.source}): DEF ${activeTarget.intel.defensePower} · Vault ${formatUsdc(activeTarget.intel.cash)}`
-                    : "No intel yet — send a scout before committing your crew."}
+                    ? `Scouted Intel: DEF ${activeTarget.intel.defensePower} · Vault ${formatUsdc(activeTarget.intel.cash)}`
+                    : "Vault & Defense are hidden. Send a scout first or raid blind."}
                 </div>
               </div>
+              <span className={`tag ${activeTarget.intel ? "emerald" : ""}`}>
+                {activeTarget.intel ? "Scouted" : "Hidden"}
+              </span>
             </div>
 
-            {/* Scout Section */}
-            <div
-              style={{
-                padding: 14,
-                borderRadius: "var(--radius-md)",
-                background: "rgba(255,255,255,0.03)",
-                border: "1px solid var(--border-subtle)",
-                marginBottom: 14,
-              }}
-            >
-              <div style={{ fontWeight: 800, fontSize: "0.88rem", marginBottom: 6 }}>
-                1. Scout Infiltration (0 Turns · Keeps Shield)
-              </div>
+            {/* 1. Scout Panel */}
+            <div className="action-box">
+              <div className="action-box-title">1. Send a Scout</div>
               <div className="card-sub" style={{ marginBottom: 10 }}>
-                Success chance scales linearly from 35% ($0.50) to 85% ($5.00+). On failure, scout is killed and 100% of fee transfers to {activeTarget.publicInfo.name}.
+                <strong>0 turns, keeps your shield.</strong> If caught, {activeTarget.publicInfo.name} gets your entire scout fee.
               </div>
 
               <div className="preset-row" style={{ marginBottom: 10 }}>
@@ -165,51 +157,51 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 disabled={roundEnded || ent.settled || ent.cash < scoutFee}
                 onClick={() => onScout(activeTarget.publicInfo.id, scoutFee)}
               >
-                Dispatch Scout · {formatUsdc(scoutFee)} ({scoutChancePct}% chance)
+                Scout {activeTarget.publicInfo.name} · {formatUsdc(scoutFee)} ({scoutChancePct}% odds)
               </button>
             </div>
 
-            {/* Attack Section */}
-            <div
-              style={{
-                padding: 14,
-                borderRadius: "var(--radius-md)",
-                background: "rgba(224, 60, 82, 0.06)",
-                border: "1px solid rgba(224, 60, 82, 0.25)",
-              }}
-            >
-              <div style={{ fontWeight: 800, fontSize: "0.88rem", marginBottom: 8 }}>
-                2. Launch Raid ({spec.riskTag} · {spec.unitRule})
+            {/* 2. Launch Raid Panel */}
+            <div className="action-box raid-box">
+              <div className="action-box-title">2. Launch a Raid</div>
+              <div className="card-sub" style={{ marginBottom: 10 }}>
+                Choose your risk level — every method previews exact payout and casualty rates before you commit.
               </div>
 
-              <div className="preset-row" style={{ marginBottom: 10 }}>
+              <div className="raid-method-grid">
                 {(["drive_by", "hack", "invade_hq"] as AttackMethod[]).map((m) => {
                   const s = ATTACK_METHOD_SPECS[m];
                   return (
                     <button
                       key={m}
                       type="button"
-                      className={`preset-btn ${method === m ? "selected" : ""}`}
+                      className={`raid-method-card ${method === m ? "selected" : ""}`}
                       onClick={() => setMethod(m)}
-                      style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
                     >
-                      <AttackBadgeArt method={m} size={18} />
-                      <span>{s.label} ({s.badge}){m === "drive_by" ? " ★" : ""}</span>
+                      <div className="raid-method-head">
+                        <AttackBadgeArt method={m} size={20} />
+                        <strong>{s.label}{m === "drive_by" ? " ★" : ""}</strong>
+                      </div>
+                      <div className="raid-method-loot">Steals {s.lootPct.toString()}% USDC</div>
+                      <div className="raid-method-rule">{s.unitRule}</div>
+                      <div className="raid-method-loss">
+                        You -{s.attackerLossPct}% · Def -{s.defenderLossPct}%
+                      </div>
                     </button>
                   );
                 })}
               </div>
 
-              <div className="unit-stats" style={{ marginBottom: 10 }}>
-                <span className="tag crimson">Your ATK: {previewAttackPower}</span>
-                <span className="tag gold">Loot: {spec.lootPct.toString()}% Cash</span>
+              <div className="unit-stats" style={{ margin: "12px 0 10px" }}>
+                <span className="tag crimson">Sending {totalCommitted} units · ATK {previewAttackPower}</span>
+                <span className="tag gold">Winner Takes {spec.lootPct.toString()}%</span>
                 <span className="tag">Your Loss: {spec.attackerLossPct}%</span>
-                <span className="tag">Def Loss: {spec.defenderLossPct}%</span>
+                <span className="tag">Defender Loss: {spec.defenderLossPct}%</span>
               </div>
 
               {view.myProtectionActive && (
-                <div className="card-sub" style={{ color: "#ff9aa7", marginBottom: 8 }}>
-                  Warning: Launching an attack will immediately forfeit your 24-hour protection.
+                <div className="shield-warning">
+                  ⚠ Warning: Launching a raid will immediately drop your 24-hour new-player shield.
                 </div>
               )}
 
@@ -226,10 +218,10 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 onClick={() => onAttack(activeTarget.publicInfo.id, method, recommendedForce)}
               >
                 {activeTarget.protectionActive
-                  ? "Target Under 24h Protection"
+                  ? "Target Protected (24h Shield Active)"
                   : totalCommitted === 0
-                  ? `Need ${spec.unitRule} to Launch`
-                  : `Execute ${spec.label} (${totalCommitted} units · ATK ${previewAttackPower})`}
+                  ? `Hire ${spec.unitRule} to Launch ${spec.label}`
+                  : `Launch ${spec.label} (${totalCommitted} units · ATK ${previewAttackPower})`}
               </button>
             </div>
           </>

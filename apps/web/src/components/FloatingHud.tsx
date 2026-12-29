@@ -7,27 +7,34 @@ interface FloatingHudProps {
   view: FogOfWarView;
   profileCount: number;
   onOpenProfiles: () => void;
+  onOpenDemoDrawer: () => void;
+  onGoHome: () => void;
 }
 
 export const FloatingHud: React.FC<FloatingHudProps> = ({
   view,
   profileCount,
   onOpenProfiles,
+  onOpenDemoDrawer,
+  onGoHome,
 }) => {
   const roundRemaining = Math.max(0, view.roundEnd - view.now);
   const shieldRemaining = Math.max(0, view.myEnterprise.protectionUntil - view.now);
 
   return (
     <header className="floating-hud" aria-label="Syndicate HUD">
-      <div className="hud-brand">
-        <SyndicateCrest size={38} />
-        <div className="hud-title-wrap">
+      <button
+        type="button"
+        className="hud-brand-btn"
+        onClick={onGoHome}
+        title="Return to HQ"
+      >
+        <SyndicateCrest size={34} />
+        <span className="hud-title-wrap">
           <span className="hud-title">{PROJECT_NAME}</span>
-          <span className="hud-subtitle">
-            Round #{view.roundId} · {view.solvency.exactMatch ? "1:1 Solvency Verified" : "Check Solvency"}
-          </span>
-        </div>
-      </div>
+          <span className="hud-subtitle">Round #{view.roundId} · Real USDC Strategy</span>
+        </span>
+      </button>
 
       <div className="hud-metrics">
         <button
@@ -38,37 +45,42 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         >
           <span className="profile-dot" />
           <span>{view.myEnterprise.name}</span>
-          <span style={{ opacity: 0.75, fontSize: "0.72rem" }}>({profileCount}) ▾</span>
+          <span style={{ opacity: 0.72, fontSize: "0.72rem" }}>({profileCount}) ▾</span>
         </button>
 
-        <div className="hud-pill emerald" title="Real USDC Vault Balance">
-          <VaultArt size={16} />
+        <div className="hud-pill emerald" title="Your Real USDC Vault Balance">
+          <VaultArt size={15} />
           <span>{formatUsdc(view.myEnterprise.cash)}</span>
         </div>
 
         <div className="hud-pill gold" title="Turns (25 every 10m, max 1,500)">
-          <span>⚡ {view.myEnterprise.turns}/{MAX_TURNS}</span>
-          {view.myNextTurnInSecs > 0 && (
-            <span style={{ opacity: 0.75, fontSize: "0.72rem" }}>
-              +{formatDuration(view.myNextTurnInSecs)}
-            </span>
-          )}
+          <span>⚡ {view.myEnterprise.turns}/{MAX_TURNS.toLocaleString()}</span>
         </div>
 
         <div
           className={`hud-pill ${view.myProtectionActive ? "emerald" : "crimson"}`}
-          title="24-hour New Enterprise Protection"
+          title="24-hour New Syndicate Protection"
         >
-          <ShieldArt size={15} />
+          <ShieldArt size={14} />
           <span>
             {view.myProtectionActive ? `Shield ${formatDuration(shieldRemaining)}` : "Exposed"}
           </span>
         </div>
 
-        <div className="hud-pill" title="72-hour Round Clock">
-          <ClockArt size={15} />
-          <span>{roundRemaining > 0 ? formatDuration(roundRemaining) : "Round Ended"}</span>
+        <div className="hud-pill hud-round-pill" title="72-hour Round Clock">
+          <ClockArt size={14} />
+          <span>{roundRemaining > 0 ? formatDuration(roundRemaining) : "Ended"}</span>
         </div>
+
+        <button
+          type="button"
+          className="hud-drawer-btn"
+          onClick={onOpenDemoDrawer}
+          title="Open Sandbox Time Controls & Live Stellar Testnet Proof"
+        >
+          <span aria-hidden="true">⛓</span>
+          <span>Demo &amp; Proof</span>
+        </button>
       </div>
     </header>
   );

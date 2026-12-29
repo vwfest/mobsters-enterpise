@@ -1,27 +1,26 @@
 import React from "react";
-
-export type TabKey = "hq" | "crew" | "targets" | "bounties" | "chain";
+import type { GameplayPageKey, PageKey } from "../engine/router";
 
 interface MobileDockProps {
-  activeTab: TabKey;
-  onSelect: (tab: TabKey) => void;
+  activePage: PageKey;
+  onSelect: (page: GameplayPageKey) => void;
 }
 
-const ITEMS: Array<{ id: TabKey; label: string; icon: string }> = [
+const ITEMS: Array<{ id: GameplayPageKey; label: string; icon: string }> = [
   { id: "hq", label: "HQ", icon: "🏛" },
   { id: "crew", label: "Crew", icon: "🎯" },
-  { id: "targets", label: "Targets", icon: "👁" },
+  { id: "rivals", label: "Rivals", icon: "👁" },
   { id: "bounties", label: "Bounties", icon: "💰" },
-  { id: "chain", label: "Chain", icon: "⛓" },
+  { id: "guide", label: "Guide", icon: "📖" },
 ];
 
-export const MobileDock: React.FC<MobileDockProps> = ({ activeTab, onSelect }) => (
+export const MobileDock: React.FC<MobileDockProps> = ({ activePage, onSelect }) => (
   <nav className="mobile-dock" aria-label="Mobile Navigation">
     {ITEMS.map((item) => (
       <button
         key={item.id}
         type="button"
-        className={`dock-btn ${activeTab === item.id ? "active" : ""}`}
+        className={`dock-btn ${activePage === item.id ? "active" : ""}`}
         onClick={() => onSelect(item.id)}
       >
         <span aria-hidden="true" style={{ fontSize: "1rem", lineHeight: 1 }}>

@@ -1,16 +1,17 @@
 import React, { useState } from "react";
-import { formatDuration, formatUsdc, formatUsdcExact, ONE_USDC } from "../engine/constants";
+import { formatDuration, formatUsdc, ONE_USDC } from "../engine/constants";
 import type { FogOfWarView } from "../engine/gameEngine";
-import { ClockArt, ShieldArt, VaultArt } from "./Icons";
+import type { PageKey } from "../engine/router";
+import { ShieldArt, VaultArt } from "./Icons";
 
 interface HqPanelProps {
   view: FogOfWarView;
+  nextMoveDismissed: boolean;
+  onDismissNextMove: () => void;
   onDeposit: (amount: bigint) => void;
   onWithdraw: (amount: bigint) => void;
   onLock: (amount: bigint) => void;
-  onAdvanceTime: (secs: number) => void;
-  onSettle: () => void;
-  onNewRound: () => void;
+  onNavigate: (page: PageKey) => void;
 }
 
 const VAULT_PRESETS = [
@@ -21,37 +22,150 @@ const VAULT_PRESETS = [
 
 export const HqPanel: React.FC<HqPanelProps> = ({
   view,
+  nextMoveDismissed,
+  onDismissNextMove,
   onDeposit,
   onWithdraw,
   onLock,
-  onAdvanceTime,
-  onSettle,
-  onNewRound,
+  onNavigate,
 }) => {
   const [selectedAmt, setSelectedAmt] = useState<bigint>(25n * ONE_USDC);
   const ent = view.myEnterprise;
   const roundEnded = view.now >= view.roundEnd;
   const shieldLeft = Math.max(0, ent.protectionUntil - view.now);
 
+  const totalUnits = ent.hitmen + ent.thugs + ent.bodyguards;
+  const hasHired = totalUnits > 0;
+  const hasScouted = view.directory.some((d) => !d.isSelf && Boolean(d.intel));
+  const hasRaided = ent.wins + ent.losses > 0;
+
+  const nextStep: {
+    stepNum: number;
+    title: string;
+    detail: string;
+    cta: string;
+    target: PageKey;
+  } = !hasHired
+    ? {
+        stepNum: 1,
+        title: "Hire your first crew",
+        detail: "Spend turns + $0.10 USDC per unit to build attack and defense power while your 24h shield is up.",
+        cta: "Hire Crew →",
+        target: "crew",
+      }
+    : !hasScouted
+    ? {
+        stepNum: 2,
+        title: "Scout a rival through the fog of war",
+        detail: "Pay a small USDC fee (0 turns, keeps your shield) to reveal a rival's defense and exact vault balance.",
+        cta: "Scout Rivals →",
+        target: "rivals",
+      }
+    : !hasRaided
+    ? {
+        stepNum: 3,
+        title: "Launch your first raid",
+        detail: "Pick Drive-by (safest), Hack, or Invade HQ to steal rival USDC — or hunt the disguised Bot Thief jackpot.",
+        cta: "Launch Raid →",
+        target: "rivals",
+      }
+    : {
+        stepNum: 3,
+        title: "Keep growing your syndicate",
+        detail: "Run 2-turn Bounties for extra turns or +$2 USDC, reinforce your crew, and watch the 72h round clock.",
+        cta: "View Bounties →",
+        target: "bounties",
+      };
+
+  // Show clean player-focused activity (filter out internal system/clock chatter)
+  const playerEvents = view.visibleLogs.filter(
+    (ev) => !ev.title.startsWith("Clock Advanced") && !ev.title.startsWith("New Round")
+  );
+
   return (
     <div className="panel-grid">
-      {/* Vault & Liquidity Card */}
+      {/* Guided Next Move Banner */}
+      {!nextMoveDismissed && (
+        <section className="card gold-border span-12 next-move-card" aria-label="Next Move Guide">
+          <div className="next-move-top">
+            <div>
+              <div className="guide-kicker">Next Move · Step {nextStep.stepNum} of 3</div>
+              <h2 className="next-move-title">{nextStep.title}</h2>
+              <p className="card-sub" style={{ margin: "4px 0 0" }}>
+                {nextStep.detail}
+              </p>
+            </div>
+            <div className="next-move-actions">
+              <button
+                type="button"
+                className="btn btn-gold"
+                onClick={() => onNavigate(nextStep.target)}
+              >
+                {nextStep.cta}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => onNavigate("guide")}
+              >
+                How to Play
+              </button>
+              <button
+                type="button"
+                className="next-move-dismiss"
+                onClick={onDismissNextMove}
+                aria-label="Dismiss Next Move guide"
+                title="Dismiss guide"
+              >
+                Dismiss ✕
+              </button>
+            </div>
+          </div>
+
+          <div className="next-move-steps">
+            <button
+              type="button"
+              className={`step-chip ${hasHired ? "done" : nextStep.stepNum === 1 ? "current" : ""}`}
+              onClick={() => onNavigate("crew")}
+            >
+              <span>{hasHired ? "✓" : "1"}</span>
+              <span>Hire your first crew</span>
+            </button>
+            <button
+              type="button"
+              className={`step-chip ${hasScouted ? "done" : nextStep.stepNum === 2 ? "current" : ""}`}
+              onClick={() => onNavigate("rivals")}
+            >
+              <span>{hasScouted ? "✓" : "2"}</span>
+              <span>Scout a rival</span>
+            </button>
+            <button
+              type="button"
+              className={`step-chip ${hasRaided ? "done" : nextStep.stepNum === 3 ? "current" : ""}`}
+              onClick={() => onNavigate("rivals")}
+            >
+              <span>{hasRaided ? "✓" : "3"}</span>
+              <span>Launch a raid</span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Your USDC Vault */}
       <section className="card gold-border span-7">
         <div className="card-header">
           <div>
             <h2 className="card-title">
-              <VaultArt size={22} /> Real USDC Vault
+              <VaultArt size={20} /> Your USDC Vault
             </h2>
             <div className="card-sub">
-              Cash is real at all times. Withdraw any unlocked USDC anytime, or settle at 72h round end.
+              Deposit USDC to play or withdraw unlocked cash anytime.
             </div>
           </div>
-          <span className={`tag ${view.solvency.exactMatch ? "emerald" : "crimson"}`}>
-            {view.solvency.exactMatch ? "1:1 Solvency OK" : "Audit Alert"}
-          </span>
+          {roundEnded && <span className="tag gold">Round Ended</span>}
         </div>
 
-        <div className="stat-row" style={{ marginBottom: 14 }}>
+        <div className="stat-row" style={{ marginBottom: 16 }}>
           <div className="stat-box">
             <div className="stat-label">Total Vault</div>
             <div className="stat-value emerald">{formatUsdc(ent.cash)}</div>
@@ -66,153 +180,124 @@ export const HqPanel: React.FC<HqPanelProps> = ({
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div className="preset-row">
-            {VAULT_PRESETS.map((p) => (
-              <button
-                key={p.label}
-                type="button"
-                className={`preset-btn ${selectedAmt === p.amount ? "selected" : ""}`}
-                onClick={() => setSelectedAmt(p.amount)}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+        <div className="preset-row" style={{ marginBottom: 12 }}>
+          {VAULT_PRESETS.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              className={`preset-btn ${selectedAmt === p.amount ? "selected" : ""}`}
+              onClick={() => setSelectedAmt(p.amount)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-emerald"
-              disabled={roundEnded || ent.settled}
-              onClick={() => onDeposit(selectedAmt)}
-            >
-              + Deposit {formatUsdc(selectedAmt)}
-            </button>
-            <button
-              type="button"
-              className="btn btn-gold"
-              disabled={ent.settled || view.myUnlockedCash < selectedAmt}
-              onClick={() => onWithdraw(selectedAmt)}
-            >
-              ↑ Withdraw {formatUsdc(selectedAmt)}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={roundEnded || ent.settled}
-              onClick={() => onLock(ent.lockedCash > 0n ? 0n : ent.cash / 2n)}
-            >
-              {ent.lockedCash > 0n ? "Unlock Vault" : "Lock 50%"}
-            </button>
-          </div>
+        <div className="hq-vault-actions">
+          <button
+            type="button"
+            className="btn btn-gold"
+            disabled={roundEnded || ent.settled}
+            onClick={() => onDeposit(selectedAmt)}
+          >
+            Deposit {formatUsdc(selectedAmt)}
+          </button>
+          <button
+            type="button"
+            className="btn btn-emerald"
+            disabled={view.myUnlockedCash < selectedAmt}
+            onClick={() => onWithdraw(selectedAmt)}
+          >
+            Withdraw {formatUsdc(selectedAmt)}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={roundEnded || ent.settled}
+            onClick={() => onLock(ent.cash / 2n)}
+            title="Lock 50% of your vault to prevent accidental withdrawal"
+          >
+            Lock 50%
+          </button>
         </div>
       </section>
 
-      {/* Syndicate Power & Shield Card */}
+      {/* Your Crew & Shield Summary */}
       <section className="card span-5">
         <div className="card-header">
           <div>
-            <h2 className="card-title">
-              <ShieldArt size={20} /> Syndicate Readiness
-            </h2>
+            <h2 className="card-title">Your Crew &amp; Shield</h2>
             <div className="card-sub">
-              {ent.wins} Wins · {ent.losses} Losses · {ent.pendingBonusTurns > 0 ? `+${ent.pendingBonusTurns} turns queued` : "No queued bonus turns"}
+              {ent.name} · Record {ent.wins}W / {ent.losses}L
             </div>
           </div>
+          <button type="button" className="btn btn-ghost" onClick={() => onNavigate("crew")}>
+            Hire →
+          </button>
         </div>
 
-        <div className="stat-row" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginBottom: 12 }}>
+        <div className="stat-row" style={{ marginBottom: 12 }}>
           <div className="stat-box">
-            <div className="stat-label">Total Attack</div>
+            <div className="stat-label">Attack Power</div>
             <div className="stat-value crimson">{view.myAttackPower}</div>
           </div>
           <div className="stat-box">
-            <div className="stat-label">Total Defense</div>
+            <div className="stat-label">Defense Power</div>
             <div className="stat-value emerald">{view.myDefensePower}</div>
           </div>
         </div>
 
-        <div className="unit-stats" style={{ marginBottom: 12 }}>
-          <span className="tag crimson">Hitmen: {ent.hitmen}</span>
-          <span className="tag gold">Thugs: {ent.thugs}</span>
-          <span className="tag emerald">Bodyguards: {ent.bodyguards}</span>
-        </div>
-
-        <div className="card-sub" style={{ lineHeight: 1.45 }}>
-          {view.myProtectionActive
-            ? `24h Protection active for ${formatDuration(shieldLeft)}. Attacking any rival drops your shield immediately; scouting keeps it intact.`
-            : "Protection expired — your syndicate can attack and be attacked."}
-        </div>
-      </section>
-
-      {/* Sandbox Time Controls & Round Settlement */}
-      <section className="card span-6">
-        <div className="card-header">
-          <div>
-            <h2 className="card-title">
-              <ClockArt size={20} /> Sandbox Clock &amp; Settlement
-            </h2>
-            <div className="card-sub">
-              Fast-forward the 10m turn cycles, 24h protection window, or 72h round end to test every rule.
-            </div>
+        <div className="stat-row" style={{ marginBottom: 12 }}>
+          <div className="stat-box">
+            <div className="stat-label">Thugs</div>
+            <div className="stat-value">{ent.thugs}</div>
+          </div>
+          <div className="stat-box">
+            <div className="stat-label">Hitmen</div>
+            <div className="stat-value">{ent.hitmen}</div>
+          </div>
+          <div className="stat-box">
+            <div className="stat-label">Bodyguards</div>
+            <div className="stat-value">{ent.bodyguards}</div>
           </div>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-          <button type="button" className="btn btn-ghost" onClick={() => onAdvanceTime(600)}>
-            +10 min (+25 turns)
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={() => onAdvanceTime(3600)}>
-            +1 hour (+150 turns)
-          </button>
-          <button type="button" className="btn btn-gold" onClick={() => onAdvanceTime(86_400)}>
-            +24h (Drop Shields)
-          </button>
-          <button
-            type="button"
-            className="btn btn-crimson"
-            disabled={roundEnded}
-            onClick={() => onAdvanceTime(Math.max(1, view.roundEnd - view.now))}
-          >
-            End 72h Round
-          </button>
-        </div>
-
-        {roundEnded && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, paddingTop: 10, borderTop: "1px solid var(--border-subtle)" }}>
-            <button
-              type="button"
-              className="btn btn-emerald"
-              disabled={ent.settled}
-              onClick={onSettle}
-            >
-              {ent.settled ? "Vault Settled" : `Settle Final ${formatUsdc(ent.cash)}`}
-            </button>
-            <button type="button" className="btn btn-gold" onClick={onNewRound}>
-              Start Fresh Round
-            </button>
+        <div className={`shield-banner ${view.myProtectionActive ? "protected" : "exposed"}`}>
+          <ShieldArt size={18} />
+          <div>
+            <strong>
+              {view.myProtectionActive
+                ? `24h Shield Active (${formatDuration(shieldLeft)} left)`
+                : "Shield Dropped — Open to Raids"}
+            </strong>
+            <div className="card-sub">
+              {view.myProtectionActive
+                ? "Nobody can raid you. Ends early only if you attack someone."
+                : "Keep Bodyguards stocked to protect your vault."}
+            </div>
           </div>
-        )}
+        </div>
       </section>
 
-      {/* Private Activity Feed & On-Chain Solvency Proof */}
-      <section className="card span-6">
+      {/* Recent Activity */}
+      <section className="card span-12">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Syndicate Wire</h2>
-            <div className="card-sub">
-              Contract Treasury: {formatUsdcExact(view.solvency.contractUsdcBalance)} · Bounty Pool: {formatUsdcExact(view.bountyPool)}
-            </div>
+            <h2 className="card-title">Recent Activity</h2>
+            <div className="card-sub">Your latest vault, crew, scout, bounty, and raid updates.</div>
           </div>
         </div>
         <div className="log-list">
-          {view.visibleLogs.slice(0, 8).map((entry) => (
-            <div key={entry.id} className={`log-item ${entry.kind}`}>
-              <div style={{ fontWeight: 800 }}>{entry.title}</div>
-              <div style={{ color: "var(--text-secondary)", marginTop: 2 }}>{entry.detail}</div>
-            </div>
-          ))}
+          {playerEvents.length === 0 ? (
+            <div className="card-sub">No activity yet — hire your first crew or scout a rival to begin.</div>
+          ) : (
+            playerEvents.slice(0, 8).map((ev) => (
+              <div key={ev.id} className="log-item">
+                <span className="log-badge">{ev.title}</span>
+                <span>{ev.detail}</span>
+              </div>
+            ))
+          )}
         </div>
       </section>
     </div>

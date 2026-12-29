@@ -28,50 +28,54 @@ export const BountiesPanel: React.FC<BountiesPanelProps> = ({ view, onClaimBount
       <section className="card gold-border span-12">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Syndicate Bounties</h2>
+            <h2 className="card-title">Bounties</h2>
             <div className="card-sub">
-              Cost: {BOUNTY_COST_TURNS} turns + {formatUsdc(DEFAULT_BOUNTY_USDC_COST)} mission fee (3% city siphon · 97% bounty pool).
+              Both contracts cost <strong>{BOUNTY_COST_TURNS} turns</strong> (+ {formatUsdc(DEFAULT_BOUNTY_USDC_COST)} mission fee). Pick extra turns or instant USDC.
             </div>
           </div>
-          <span className="tag emerald">Segregated Pool: {formatUsdc(view.bountyPool)}</span>
+          <span className="tag emerald">Bounty Pool: {formatUsdc(view.bountyPool)}</span>
         </div>
 
-        <div className="panel-grid" style={{ marginTop: 0 }}>
-          <article className="unit-card span-6">
-            <h3 style={{ margin: 0 }}>Option A · Momentum (+{BOUNTY_BONUS_TURNS} Turns)</h3>
-            <p className="card-sub" style={{ margin: 0, lineHeight: 1.5 }}>
-              Queues <strong>+{BOUNTY_BONUS_TURNS} bonus turns</strong> that automatically credit on your next 10-minute cycle. Ideal for snowballing your garrison.
+        <div className="bounty-choice-grid">
+          <article className="bounty-choice-card">
+            <div className="bounty-big-num gold">+{BOUNTY_BONUS_TURNS} Turns</div>
+            <h3 style={{ margin: 0 }}>Bonus Turns Next Cycle</h3>
+            <p className="card-sub" style={{ margin: 0, lineHeight: 1.55 }}>
+              Added automatically on your next 10-minute turn cycle so you can hire a bigger crew faster.
             </p>
             <div className="unit-stats">
-              <span className="tag gold">Queued Now: +{ent.pendingBonusTurns} turns</span>
+              <span className="tag gold">Queued: +{ent.pendingBonusTurns} turns</span>
               <span className="tag">Cost: {BOUNTY_COST_TURNS} turns</span>
             </div>
             <button
               type="button"
               className="btn btn-gold"
+              style={{ width: "100%", marginTop: "auto" }}
               disabled={!canAfford}
               onClick={() => onClaimBounty("bonus_turns")}
             >
-              Run Bounty → +{BOUNTY_BONUS_TURNS} Turns Next Cycle
+              Claim +{BOUNTY_BONUS_TURNS} Bonus Turns
             </button>
           </article>
 
-          <article className="unit-card span-6">
-            <h3 style={{ margin: 0 }}>Option B · Cash Contract (+{formatUsdc(BOUNTY_USDC_REWARD)})</h3>
-            <p className="card-sub" style={{ margin: 0, lineHeight: 1.5 }}>
-              Pays <strong>{formatUsdc(BOUNTY_USDC_REWARD)} real USDC</strong> straight into your vault from the segregated bounty pool without touching other players&apos; deposits.
+          <article className="bounty-choice-card">
+            <div className="bounty-big-num emerald">+{formatUsdc(BOUNTY_USDC_REWARD)}</div>
+            <h3 style={{ margin: 0 }}>Real USDC Payout</h3>
+            <p className="card-sub" style={{ margin: 0, lineHeight: 1.55 }}>
+              Paid straight into your unlocked USDC vault from the city bounty pool — withdrawable anytime.
             </p>
             <div className="unit-stats">
-              <span className="tag emerald">Payout: {formatUsdc(BOUNTY_USDC_REWARD)}</span>
-              <span className="tag">Pool Available: {formatUsdc(view.bountyPool)}</span>
+              <span className="tag emerald">Instant Vault Credit</span>
+              <span className="tag">Cost: {BOUNTY_COST_TURNS} turns</span>
             </div>
             <button
               type="button"
               className="btn btn-emerald"
+              style={{ width: "100%", marginTop: "auto" }}
               disabled={!canAfford || view.bountyPool < BOUNTY_USDC_REWARD}
               onClick={() => onClaimBounty("usdc")}
             >
-              Run Bounty → Collect {formatUsdc(BOUNTY_USDC_REWARD)}
+              Claim +{formatUsdc(BOUNTY_USDC_REWARD)} Real USDC
             </button>
           </article>
         </div>
