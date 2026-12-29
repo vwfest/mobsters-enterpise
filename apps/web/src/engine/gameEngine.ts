@@ -584,7 +584,7 @@ export function depositCash(world: GameWorld, ownerId: string, amount: bigint): 
   if (amount <= 0n) throw new Error("Deposit amount must be positive.");
   const next = cloneWorld(world);
   const ent = next.enterprises[ownerId];
-  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Enterprise not active.");
+  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Syndicate not active.");
   ent.cash += amount;
   next.contractUsdcBalance += amount;
   pushLog(next, ownerId, "success", "Vault Deposit", `Deposited ${Number(amount) / 1e7} USDC into vault.`);
@@ -596,7 +596,7 @@ export function lockCash(world: GameWorld, ownerId: string, amount: bigint): Gam
   if (amount < 0n) throw new Error("Lock amount cannot be negative.");
   const next = cloneWorld(world);
   const ent = next.enterprises[ownerId];
-  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Enterprise not active.");
+  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Syndicate not active.");
   if (amount > ent.cash) throw new Error("Cannot lock more USDC than currently in vault.");
   ent.lockedCash = amount;
   pushLog(next, ownerId, "info", "Vault Lock Updated", `Locked USDC set to ${Number(amount) / 1e7} USDC.`);
@@ -607,7 +607,7 @@ export function withdrawCash(world: GameWorld, ownerId: string, amount: bigint):
   if (amount <= 0n) throw new Error("Withdraw amount must be positive.");
   const next = cloneWorld(world);
   const ent = next.enterprises[ownerId];
-  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Enterprise not active.");
+  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Syndicate not active.");
   const unlocked = ent.cash - ent.lockedCash;
   if (amount > unlocked) {
     throw new Error("Insufficient unlocked USDC. Unlock funds before withdrawing.");
@@ -629,7 +629,7 @@ export function hireUnits(
 
   const next = cloneWorld(world);
   const ent = next.enterprises[ownerId];
-  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Enterprise not active.");
+  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Syndicate not active.");
 
   accrueTurns(ent, next.now, next.roundEnd);
   const spec = UNIT_SPECS[unitType];
@@ -667,7 +667,7 @@ export function claimBounty(world: GameWorld, ownerId: string, reward: BountyRew
   if (world.now >= world.roundEnd) throw new Error("Round has ended.");
   const next = cloneWorld(world);
   const ent = next.enterprises[ownerId];
-  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Enterprise not active.");
+  if (!ent || !ent.isPlayable || ent.settled) throw new Error("Syndicate not active.");
 
   accrueTurns(ent, next.now, next.roundEnd);
   if (ent.turns < BOUNTY_COST_TURNS) {
@@ -964,7 +964,7 @@ export function settleProfile(world: GameWorld, ownerId: string): { world: GameW
   }
   const next = cloneWorld(world);
   const ent = next.enterprises[ownerId];
-  if (!ent || ent.settled) throw new Error("Enterprise already settled.");
+  if (!ent || ent.settled) throw new Error("Syndicate already settled.");
 
   const payout = ent.cash;
   ent.cash = 0n;

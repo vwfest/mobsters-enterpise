@@ -316,3 +316,62 @@ describe("mobsters-enterpise web engine — core, Bot Thief, Scout, Multi-Profil
     }
   });
 });
+
+import { formatHash, isLegalPage, parseHash } from "../src/engine/router";
+import {
+  acceptTerms,
+  hasAcceptedTerms,
+  isNextMoveDismissed,
+  setNextMoveDismissed,
+} from "../src/engine/storage";
+
+describe("mobsters-enterpise router & legal persistence", () => {
+  it("parses valid hashes, maps legacy #targets to rivals, and sanitizes malicious/unknown hashes", () => {
+    expect(parseHash("#hq")).toBe("hq");
+    expect(parseHash("#crew")).toBe("crew");
+    expect(parseHash("#rivals")).toBe("rivals");
+    expect(parseHash("#targets")).toBe("rivals");
+    expect(parseHash("#bounties")).toBe("bounties");
+    expect(parseHash("#guide")).toBe("guide");
+    expect(parseHash("#terms")).toBe("terms");
+    expect(parseHash("#privacy")).toBe("privacy");
+    expect(parseHash("#risk")).toBe("risk");
+    expect(parseHash("  #/GUIDE?foo=1 ")).toBe("guide");
+    expect(parseHash("#<script>alert(1)</script>")).toBe("hq");
+    expect(parseHash("#unknown-route")).toBe("hq");
+    expect(parseHash("")).toBe("hq");
+    expect(formatHash("terms")).toBe("#terms");
+    expect(isLegalPage("terms")).toBe(true);
+    expect(isLegalPage("privacy")).toBe(true);
+    expect(isLegalPage("risk")).toBe(true);
+    expect(isLegalPage("guide")).toBe(false);
+  });
+
+  it("persists Terms acknowledgment and Next Move dismissal safely in storage", () => {
+    const map = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+
+    expect(hasAcceptedTerms(mockStorage)).toBe(false);
+    const rec = acceptTerms(mockStorage, 1_767_000_000_000);
+    expect(rec.version).toBe(1);
+    expect(hasAcceptedTerms(mockStorage)).toBe(true);
+
+    // Corrupted JSON falls back cleanly to false
+    mockStorage.setItem("mobsters_enterpise_terms_v1", "{bad-json");
+    expect(hasAcceptedTerms(mockStorage)).toBe(false);
+
+    expect(isNextMoveDismissed(mockStorage)).toBe(false);
+    setNextMoveDismissed(true, mockStorage);
+    expect(isNextMoveDismissed(mockStorage)).toBe(true);
+    setNextMoveDismissed(false, mockStorage);
+    expect(isNextMoveDismissed(mockStorage)).toBe(false);
+  });
+});
