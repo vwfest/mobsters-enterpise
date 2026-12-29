@@ -92,6 +92,8 @@ export interface GameWorld {
   roundStart: number;
   roundEnd: number;
   now: number;
+  /** Real-time anchor (ms). Optional for saves created before live turn regeneration. */
+  wallClockSyncedAtMs?: number;
   botThiefId: string;
   hireUsdcCost: bigint;
   bountyUsdcCost: bigint;
@@ -129,6 +131,7 @@ export interface FogOfWarView {
   myDefensePower: number;
   myUnlockedCash: bigint;
   myNextTurnInSecs: number;
+  wallClockOffset: number;
   myProtectionActive: boolean;
   /** Public directory — Bot Thief looks 100% identical to human syndicates. */
   directory: Array<{
@@ -279,6 +282,47 @@ export function accrueTurns(ent: Enterprise, now: number, roundEnd: number): voi
 
   ent.turns = Math.min(MAX_TURNS, ent.turns + baseTurns + bonus);
   ent.lastTurnTs += cycles * TURN_CYCLE_SECS;
+}
+
+export interface TurnCountdown {
+  isMaxed: boolean;
+  roundEnded: boolean;
+  secsToNextCycle: number;
+  secsToMaxTurns: number;
+  maxOutTimestamp: number;
+}
+
+/** Exact regeneration forecast for an enterprise already accrued up to `now`. */
+export function computeTurnCountdown(
+  ent: Pick<Enterprise, "turns" | "pendingBonusTurns" | "lastTurnTs">,
+  now: number,
+  roundEnd: number
+): TurnCountdown {
+  const isMaxed = ent.turns >= MAX_TURNS;
+  const roundEnded = now >= roundEnd;
+  if (isMaxed || roundEnded) {
+    return { isMaxed, roundEnded, secsToNextCycle: 0, secsToMaxTurns: 0, maxOutTimestamp: now };
+  }
+
+  const elapsed = Math.max(0, now - ent.lastTurnTs);
+  const beforeCycleStart = Math.max(0, ent.lastTurnTs - now);
+  const secsToNextCycle = Math.ceil(
+    beforeCycleStart + TURN_CYCLE_SECS - (elapsed % TURN_CYCLE_SECS)
+  );
+  const firstCycleGain = TURNS_PER_CYCLE + ent.pendingBonusTurns;
+  let secsToMaxTurns = secsToNextCycle;
+  if (ent.turns + firstCycleGain < MAX_TURNS) {
+    const remainingAfterFirst = MAX_TURNS - (ent.turns + firstCycleGain);
+    const extraCycles = Math.ceil(remainingAfterFirst / TURNS_PER_CYCLE);
+    secsToMaxTurns += extraCycles * TURN_CYCLE_SECS;
+  }
+  return {
+    isMaxed,
+    roundEnded,
+    secsToNextCycle,
+    secsToMaxTurns,
+    maxOutTimestamp: now + secsToMaxTurns,
+  };
 }
 
 function computeBotThiefTargetUnits(world: GameWorld): { targetBg: number; targetThugs: number } {
@@ -958,6 +1002,29 @@ export function advanceTime(world: GameWorld, deltaSecs: number): GameWorld {
   return next;
 }
 
+/**
+ * Adds elapsed real time without discarding manual sandbox fast-forwards.
+ * Legacy saves begin tracking when first loaded, preserving their existing game state.
+ */
+export function syncRealTime(world: GameWorld, realMs: number): GameWorld {
+  if (!Number.isFinite(realMs)) return world;
+  const anchor = world.wallClockSyncedAtMs;
+  if (
+    typeof anchor !== "number" ||
+    !Number.isFinite(anchor) ||
+    realMs < anchor
+  ) {
+    return { ...world, wallClockSyncedAtMs: realMs };
+  }
+  if (world.now >= world.roundEnd) return world;
+
+  const elapsed = Math.floor((realMs - anchor) / 1000);
+  if (elapsed <= 0) return world;
+  const next = advanceTime(world, elapsed);
+  next.wallClockSyncedAtMs = anchor + elapsed * 1000;
+  return next;
+}
+
 export function settleProfile(world: GameWorld, ownerId: string): { world: GameWorld; payout: bigint } {
   if (world.now < world.roundEnd) {
     throw new Error("Round is still active. Wait until the 72-hour clock finishes to settle.");
@@ -1045,6 +1112,10 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
     myDefensePower: computeDefensePower(myEnterprise),
     myUnlockedCash: myEnterprise.cash - myEnterprise.lockedCash,
     myNextTurnInSecs,
+    wallClockOffset:
+      typeof world.wallClockSyncedAtMs === "number" && Number.isFinite(world.wallClockSyncedAtMs)
+        ? world.now - world.wallClockSyncedAtMs / 1000
+        : 0,
     myProtectionActive: world.now < myEnterprise.protectionUntil,
     directory,
     visibleLogs,
