@@ -1,0 +1,227 @@
+/**
+ * /api/starter-pack — one 100 Test USDC starter pack per Google account, 50 new packs per UTC day.
+ *   GET  -> { eligible, claimed, label }
+ *   POST -> reserves a pack atomically, transfers from the server-held distributor on TESTNET.
+ * Label: "Beta · Test USDC, no real value". The distributor secret (ME_DISTRIBUTOR_SECRET) never leaves the server.
+ * Recipient: the Google player's custodial account, else the wallet linked to their username.
+ */
+import {
+  applySecurityHeaders,
+  createRateLimiter,
+  getClientIp,
+  getSupabaseConfig,
+  parseJsonBody,
+  sendJson,
+  type ApiRequest,
+  type ApiResponse,
+  type HandlerDeps,
+} from "./_lib/supabase.js";
+import { decodeStellarPublicKey, isCrossSiteWrite } from "./_lib/auth.js";
+import { readGoogleSession } from "./_lib/googleJwt.js";
+import { sbPatchReturning, sbSelect } from "./_lib/store.js";
+import { importSeedForSigning, loadCustodial } from "./_lib/custody.js";
+import { TESTNET_PASSPHRASE } from "./_lib/txGuard.js";
+import {
+  DAILY_PACK_CAP,
+  PACK_LABEL,
+  attachPackSignature,
+  buildPackTransfer,
+  decodeStellarSecret,
+  inspectPackEnvelope,
+  packSignatureBase,
+} from "./_lib/starterPack.js";
+
+const RPC_URL = "https://soroban-testnet.stellar.org";
+const HORIZON_URL = "https://horizon-testnet.stellar.org";
+const limiterDefault = createRateLimiter();
+
+export interface StarterDeps extends Omit<HandlerDeps, "env"> {
+  env?: () => Record<string, string | undefined>;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+function procEnv(): Record<string, string | undefined> {
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  return proc?.env ?? {};
+}
+
+async function rpc(f: typeof fetch, method: string, params: unknown): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await f(RPC_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    if (!res.ok) return null;
+    const d = (await res.json()) as { result?: Record<string, unknown> };
+    return d.result ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function sbRpc(f: typeof fetch, cfg: { url: string; serviceKey: string }, fn: string, args: Record<string, unknown>): Promise<string | null> {
+  try {
+    const res = await f(cfg.url + "/rest/v1/rpc/" + fn, {
+      method: "POST",
+      headers: { apikey: cfg.serviceKey, Authorization: "Bearer " + cfg.serviceKey, "Content-Type": "application/json" },
+      body: JSON.stringify(args),
+    });
+    if (!res.ok) return null;
+    const d = (await res.json()) as unknown;
+    return typeof d === "string" ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+function hex(b: Uint8Array): string {
+  let s = "";
+  for (const x of b) s += x.toString(16).padStart(2, "0");
+  return s;
+}
+
+export function createStarterPackHandler(deps: StarterDeps = {}) {
+  const getEnv = deps.env ?? procEnv;
+  const fetchImpl = (deps.fetchImpl ?? globalThis.fetch.bind(globalThis)) as typeof fetch;
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const limiter = deps.rateLimiter ?? limiterDefault;
+
+  return async function starterPackHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
+    applySecurityHeaders(req, res);
+    res.setHeader("Cache-Control", "no-store");
+    const method = (req.method ?? "GET").toUpperCase();
+    if (method === "OPTIONS") return sendJson(res, 204, {});
+    if (method !== "GET" && method !== "POST") {
+      res.setHeader("Allow", "GET, POST, OPTIONS");
+      return sendJson(res, 405, { error: "Method not allowed." });
+    }
+    const rate = limiter.check("starter:" + getClientIp(req), 20, 60_000, now());
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSec));
+      return sendJson(res, 429, { error: "Too many requests. Please slow down." });
+    }
+    const env = getEnv();
+    const config = getSupabaseConfig(env);
+    const sub = await readGoogleSession(req, env, now());
+    if (!sub) return sendJson(res, 401, { error: "Sign in with Google first." });
+    if (!config) return sendJson(res, 503, { error: "Starter packs are not set up yet." });
+
+    let recipient: string | null = null;
+    let kind: "custodial" | "wallet" = "custodial";
+    let existing: Record<string, unknown> | undefined;
+    try {
+      const c = await loadCustodial(fetchImpl, config, sub);
+      if (c?.funded_at) recipient = c.public_key;
+      if (!recipient) {
+        const rows = await sbSelect(fetchImpl, config, "me_usernames", "select=wallet_address&google_user_id=eq." + sub + "&limit=1");
+        const w = (rows[0] as Record<string, unknown> | undefined)?.wallet_address;
+        if (typeof w === "string" && decodeStellarPublicKey(w)) {
+          recipient = w;
+          kind = "wallet";
+        }
+      }
+      existing = (await sbSelect(fetchImpl, config, "me_starter_packs", "select=status,tx_hash&google_user_id=eq." + sub + "&limit=1"))[0] as Record<string, unknown> | undefined;
+    } catch {
+      return sendJson(res, 502, { error: "Starter pack service unavailable." });
+    }
+    const claimed = Boolean(existing && existing.status !== "failed");
+
+    if (method === "GET") {
+      return sendJson(res, 200, { eligible: Boolean(recipient) && !claimed, claimed, label: PACK_LABEL });
+    }
+    if (isCrossSiteWrite(req)) return sendJson(res, 403, { error: "Cross-site request blocked." });
+    const parsed = parseJsonBody(req.body ?? {}, 1024);
+    if (!parsed.ok) return sendJson(res, parsed.status, { error: parsed.error });
+    for (const k of Object.keys(parsed.data)) {
+      if (/xdr|recipient|address|amount|network/i.test(k)) return sendJson(res, 400, { error: "Unexpected field." });
+    }
+    if (claimed) return sendJson(res, 409, { error: "This Google account already received its starter pack.", label: PACK_LABEL });
+    if (!recipient) return sendJson(res, 409, { error: "No Testnet account or linked wallet to receive the starter pack." });
+
+    const seed = decodeStellarSecret(env.ME_DISTRIBUTOR_SECRET);
+    if (!seed) return sendJson(res, 503, { error: "Starter packs are not set up yet." });
+    try {
+      const verdict = await sbRpc(fetchImpl, config, "me_reserve_starter_pack", { p_google: sub, p_recipient: recipient, p_kind: kind, p_daily_cap: DAILY_PACK_CAP });
+      if (verdict === "already_claimed") return sendJson(res, 409, { error: "This Google account already received its starter pack.", label: PACK_LABEL });
+      if (verdict === "daily_cap") return sendJson(res, 429, { error: "Today's starter packs are all claimed. Try again tomorrow.", label: PACK_LABEL });
+      if (verdict !== "reserved") return sendJson(res, 502, { error: "Could not reserve a starter pack." });
+
+      const setStatus = async (status: "sent" | "failed", tx: string | null) => {
+        try {
+          await sbPatchReturning(fetchImpl, config, "me_starter_packs", "google_user_id=eq." + sub, { status, tx_hash: tx, updated_at: new Date(now()).toISOString() });
+        } catch {
+          /* best effort */
+        }
+      };
+
+      const distributor = distributorFromEnv(env);
+
+      if (!distributor) {
+        await setStatus("failed", null);
+        return sendJson(res, 500, { error: "Distributor unavailable." });
+      }
+      const acc = await fetchImpl(HORIZON_URL + "/accounts/" + distributor.pub, { headers: { Accept: "application/json" } }).catch(() => null);
+      const seqStr = acc && acc.ok ? ((await acc.json()) as { sequence?: unknown }).sequence : null;
+      if (typeof seqStr !== "string" || !/^[0-9]{1,20}$/.test(seqStr)) {
+        await setStatus("failed", null);
+        return sendJson(res, 502, { error: "Testnet is unavailable." });
+      }
+      const base = { distributor: distributor.pub, recipient, sequence: BigInt(seqStr), nowSec: Math.floor(now() / 1000), networkPassphrase: TESTNET_PASSPHRASE };
+      const sim = await rpc(fetchImpl, "simulateTransaction", { transaction: buildPackTransfer(base) });
+      if (!sim || typeof sim.error === "string" || typeof sim.transactionData !== "string") {
+        await setStatus("failed", null);
+        return sendJson(res, 422, { error: "The starter pack transfer could not be prepared." });
+      }
+      const results = Array.isArray(sim.results) ? (sim.results as Record<string, unknown>[]) : [];
+      const auth = Array.isArray(results[0]?.auth) ? (results[0].auth as unknown[]).filter((a): a is string => typeof a === "string") : [];
+      const minFee = typeof sim.minResourceFee === "string" && /^[0-9]{1,12}$/.test(sim.minResourceFee) ? Number(sim.minResourceFee) : 0;
+      const unsigned = buildPackTransfer({ ...base, sorobanDataB64: sim.transactionData, authB64: auth, fee: 100_000 + minFee });
+      if (!inspectPackEnvelope(unsigned, distributor.pub, TESTNET_PASSPHRASE)) {
+        await setStatus("failed", null);
+        return sendJson(res, 500, { error: "Transfer failed the safety check." });
+      }
+      const hash = await packSignatureBase(unsigned, TESTNET_PASSPHRASE);
+      if (!hash) throw new Error("hash");
+      const key = await importSeedForSigning(seed, distributor.raw);
+      const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", key, hash as BufferSource));
+      const vk = await crypto.subtle.importKey("raw", distributor.raw as BufferSource, { name: "Ed25519" }, false, ["verify"]);
+      if (!(await crypto.subtle.verify("Ed25519", vk, sig as BufferSource, hash as BufferSource))) {
+        await setStatus("failed", null);
+        return sendJson(res, 500, { error: "Distributor unavailable." });
+      }
+      const signed = attachPackSignature(unsigned, distributor.raw, sig);
+      if (!signed) throw new Error("sign");
+      const txHash = hex(hash);
+      await sbPatchReturning(fetchImpl, config, "me_starter_packs", "google_user_id=eq." + sub, { tx_hash: txHash, updated_at: new Date(now()).toISOString() });
+      const sent = await rpc(fetchImpl, "sendTransaction", { transaction: signed });
+      if (!sent || sent.status === "ERROR") {
+        await setStatus("failed", txHash);
+        return sendJson(res, 502, { error: "Testnet did not accept the starter pack transfer." });
+      }
+      let status = "pending";
+      for (let i = 0; i < 10; i++) {
+        await sleep(1000);
+        const g = await rpc(fetchImpl, "getTransaction", { hash: txHash });
+        if (g && typeof g.status === "string" && g.status !== "NOT_FOUND") { status = g.status; break; }
+      }
+      if (status === "FAILED") {
+        await setStatus("failed", txHash);
+        return sendJson(res, 422, { error: "The starter pack transfer failed on Testnet." });
+      }
+      if (status === "SUCCESS") await setStatus("sent", txHash);
+      return sendJson(res, 200, { tx_hash: txHash, status: status === "SUCCESS" ? "sent" : "pending", amount_usdc: "100", label: PACK_LABEL });
+    } catch {
+      return sendJson(res, 502, { error: "Starter pack failed." });
+    } finally {
+      seed.fill(0);
+    }
+  };
+}
+
+/** The distributor public key is configured alongside its secret; a signature that does not verify
+ * against it means the pair does not match, and nothing is submitted. */
+function distributorFromEnv(env: Record<string, string | undefined>): { pub: string; raw: Uint8Array } | null {
+  const pub = env.ME_DISTRIBUTOR_PUBLIC;
+  const raw = decodeStellarPublicKey(pub);
+  return raw && typeof pub === "string" ? { pub, raw } : null;
+}
+
+export default createStarterPackHandler();
