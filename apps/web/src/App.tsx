@@ -554,6 +554,8 @@ export const App: React.FC = () => {
 
       <footer className="site-footer" aria-label="Legal and Copyright">
         <div className="footer-links">
+          <a className="game-home-link" href="/">Home</a>
+          <span aria-hidden="true">·</span>
           <button
             type="button"
             className={`footer-link ${activePage === "terms" ? "active" : ""}`}
