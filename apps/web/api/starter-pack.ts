@@ -34,6 +34,7 @@ import {
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const HORIZON_URL = "https://horizon-testnet.stellar.org";
 const limiterDefault = createRateLimiter();
+export const PACK_LEASE_MS = 2 * 60_000;
 
 export interface StarterDeps extends Omit<HandlerDeps, "env"> {
   env?: () => Record<string, string | undefined>;
@@ -118,14 +119,49 @@ export function createStarterPackHandler(deps: StarterDeps = {}) {
           kind = "wallet";
         }
       }
-      existing = (await sbSelect(fetchImpl, config, "me_starter_packs", "select=status,tx_hash&google_user_id=eq." + sub + "&limit=1"))[0] as Record<string, unknown> | undefined;
+      existing = (await sbSelect(fetchImpl, config, "me_starter_packs", "select=status,tx_hash,updated_at,valid_until&google_user_id=eq." + sub + "&limit=1"))[0] as Record<string, unknown> | undefined;
     } catch {
       return sendJson(res, 502, { error: "Starter pack service unavailable." });
+    }
+
+    // Lease recovery for a reserved pack whose outcome is unknown.
+    if (existing && existing.status === "reserved") {
+      const updated = typeof existing.updated_at === "string" ? Date.parse(existing.updated_at) : NaN;
+      if (Number.isFinite(updated) && now() - updated >= PACK_LEASE_MS) {
+        const h = typeof existing.tx_hash === "string" && /^[0-9a-f]{64}$/.test(existing.tx_hash) ? existing.tx_hash : null;
+        const cas = (patch: Record<string, unknown>) =>
+          sbPatchReturning(fetchImpl, config, "me_starter_packs", "google_user_id=eq." + sub + "&status=eq.reserved&updated_at=eq." + encodeURIComponent(String(existing!.updated_at)), { ...patch, updated_at: new Date(now()).toISOString() }).catch(() => []);
+        if (!h) {
+          // Nothing was prepared, so nothing was submitted.
+          if ((await cas({ status: "failed" })).length === 1) existing = { ...existing, status: "failed" };
+        } else {
+          const g = await rpc(fetchImpl, "getTransaction", { hash: h });
+          const st = g && typeof g.status === "string" ? g.status : null;
+          if (st === "SUCCESS") {
+            if ((await cas({ status: "sent" })).length === 1) existing = { ...existing, status: "sent" };
+          } else if (st === "FAILED") {
+            if ((await cas({ status: "failed" })).length === 1) existing = { ...existing, status: "failed" };
+          } else if (st === "NOT_FOUND") {
+            const vu = typeof existing.valid_until === "string" ? Date.parse(existing.valid_until) : NaN;
+            // Only after the time bound (+grace) can the prepared transfer no longer land.
+            if (Number.isFinite(vu) && now() >= vu + 30_000) {
+              if ((await cas({ status: "failed", tx_hash: null })).length === 1) existing = { ...existing, status: "failed", tx_hash: null };
+            }
+          }
+        }
+      }
     }
     const claimed = Boolean(existing && existing.status !== "failed");
 
     if (method === "GET") {
-      return sendJson(res, 200, { eligible: Boolean(recipient) && !claimed, claimed, label: PACK_LABEL });
+      const tx = existing && typeof existing.tx_hash === "string" && /^[0-9a-f]{64}$/.test(existing.tx_hash) ? existing.tx_hash : null;
+      return sendJson(res, 200, {
+        eligible: Boolean(recipient) && !claimed,
+        claimed,
+        status: existing ? existing.status : null,
+        tx_hash: existing && existing.status === "sent" ? tx : null,
+        label: PACK_LABEL,
+      });
     }
     if (isCrossSiteWrite(req)) return sendJson(res, 403, { error: "Cross-site request blocked." });
     const parsed = parseJsonBody(req.body ?? {}, 1024);
@@ -190,9 +226,13 @@ export function createStarterPackHandler(deps: StarterDeps = {}) {
       const signed = attachPackSignature(unsigned, distributor.raw, sig);
       if (!signed) throw new Error("sign");
       const txHash = hex(hash);
-      await sbPatchReturning(fetchImpl, config, "me_starter_packs", "google_user_id=eq." + sub, { tx_hash: txHash, updated_at: new Date(now()).toISOString() });
+      await sbPatchReturning(fetchImpl, config, "me_starter_packs", "google_user_id=eq." + sub, { tx_hash: txHash, valid_until: new Date((base.nowSec + 120) * 1000).toISOString(), updated_at: new Date(now()).toISOString() });
       const sent = await rpc(fetchImpl, "sendTransaction", { transaction: signed });
-      if (!sent || sent.status === "ERROR") {
+      if (!sent || sent.status === "TRY_AGAIN_LATER") {
+        // Unknown outcome: keep reserved with the hash; lease recovery checks the chain.
+        return sendJson(res, 202, { tx_hash: txHash, status: "pending", amount_usdc: "100", label: PACK_LABEL });
+      }
+      if (sent.status === "ERROR") {
         await setStatus("failed", txHash);
         return sendJson(res, 502, { error: "Testnet did not accept the starter pack transfer." });
       }
@@ -209,6 +249,17 @@ export function createStarterPackHandler(deps: StarterDeps = {}) {
       if (status === "SUCCESS") await setStatus("sent", txHash);
       return sendJson(res, 200, { tx_hash: txHash, status: status === "SUCCESS" ? "sent" : "pending", amount_usdc: "100", label: PACK_LABEL });
     } catch {
+      let recorded = true;
+      try {
+        const cur = (await sbSelect(fetchImpl, config, "me_starter_packs", "select=tx_hash,status&google_user_id=eq." + sub + "&limit=1"))[0] as Record<string, unknown> | undefined;
+        recorded = Boolean(cur && typeof cur.tx_hash === "string");
+        if (!recorded && cur && cur.status === "reserved") {
+          await sbPatchReturning(fetchImpl, config, "me_starter_packs", "google_user_id=eq." + sub + "&status=eq.reserved", { status: "failed", updated_at: new Date(now()).toISOString() });
+        }
+      } catch {
+        recorded = true;
+      }
+      if (recorded) return sendJson(res, 202, { status: "pending", label: PACK_LABEL });
       return sendJson(res, 502, { error: "Starter pack failed." });
     } finally {
       seed.fill(0);

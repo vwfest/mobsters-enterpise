@@ -145,7 +145,7 @@ describe("/api/starter-pack", () => {
   it("sends one pack to the custodial account and labels it", async () => {
     const w = await world();
     const g = await call(w, SUB, "GET");
-    expect(g.body).toEqual({ eligible: true, claimed: false, label: PACK_LABEL });
+    expect(g.body).toMatchObject({ eligible: true, claimed: false, label: PACK_LABEL });
     const m = await call(w, SUB);
     expect(m.statusCode).toBe(200);
     expect(m.body.label).toBe(PACK_LABEL);
