@@ -1,0 +1,357 @@
+/**
+ * /api/custodial — Step 3 slice 3. Performs allowlisted game actions on Stellar TESTNET for the
+ * server-held account of the signed-in Google player.
+ *   GET  -> { available, funded }
+ *   POST { action, params, idempotency_key } -> simulate, sign, submit; returns { tx_hash, status }
+ *
+ * Security:
+ * - Requires a valid Google session cookie (issued only after full Supabase JWT verification).
+ * - The server builds the transaction from validated parameters; client XDR is rejected.
+ * - Testnet passphrase is hard-coded; the built envelope is re-inspected before signing.
+ * - The decrypted seed lives only in memory for the duration of the request.
+ * - Per-user and per-IP rate limits, idempotency keys, amount bounds, and the $1,000 per-round
+ *   deposit cap enforced server-side for deposit_cash and create_enterprise.
+ * - Never returns or logs the secret or the custodial address.
+ */
+import {
+  applySecurityHeaders,
+  createRateLimiter,
+  getClientIp,
+  getSupabaseConfig,
+  parseJsonBody,
+  sendJson,
+  type ApiRequest,
+  type ApiResponse,
+  type HandlerDeps,
+} from "./_lib/supabase.js";
+import { decodeStellarPublicKey, isCrossSiteWrite, sha256Hex } from "./_lib/auth.js";
+import { readGoogleSession } from "./_lib/googleJwt.js";
+import { sbInsert, sbPatchReturning, sbSelect } from "./_lib/store.js";
+import { custodyConfigured, decryptSeed, importSeedForSigning, loadCustodial, readCustodyEnv, type CustodyEnv } from "./_lib/custody.js";
+import {
+  BASE_FEE,
+  GAME_CONTRACT,
+  TESTNET_PASSPHRASE,
+  b64ToBytes,
+  buildInvokeTransaction,
+  bytesToB64,
+  inspectEnvelopeForSigning,
+  transactionSignatureBase,
+  validateAction,
+} from "./_lib/txGuard.js";
+import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
+
+export const RPC_URL = "https://soroban-testnet.stellar.org";
+export const HORIZON_URL = "https://horizon-testnet.stellar.org";
+export const CAP_STROOPS = 10_000_000_000n;
+const USER_LIMIT_PER_MIN = 10;
+const IP_LIMIT_PER_MIN = 30;
+const IDEM_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+export interface CustodialDeps extends Omit<HandlerDeps, "env"> {
+  env?: () => CustodyEnv & { SUPABASE_URL?: string; SUPABASE_SERVICE_ROLE_KEY?: string; ME_SESSION_SECRET?: string };
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const userLimiterDefault = createRateLimiter();
+const ipLimiterDefault = createRateLimiter();
+
+type Cfg = { url: string; serviceKey: string };
+
+async function rpc(fetchImpl: typeof fetch, method: string, params: unknown): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetchImpl(RPC_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { result?: Record<string, unknown> };
+    return data.result ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function accountSequence(fetchImpl: typeof fetch, pub: string): Promise<bigint | null> {
+  try {
+    const res = await fetchImpl(HORIZON_URL + "/accounts/" + pub, { headers: { Accept: "application/json" } });
+    if (!res.ok) return null;
+    const d = (await res.json()) as { sequence?: unknown };
+    return typeof d.sequence === "string" && /^[0-9]{1,20}$/.test(d.sequence) ? BigInt(d.sequence) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Current round and deposits by this account in that round, from contract events. Null if unavailable. */
+async function chainDeposits(fetchImpl: typeof fetch, owner: string): Promise<{ roundId: number; total: bigint } | null> {
+  const health = await rpc(fetchImpl, "getHealth", {});
+  if (!health || typeof health.oldestLedger !== "number") return null;
+  const events: unknown[] = [];
+  let params: Record<string, unknown> = {
+    startLedger: health.oldestLedger,
+    filters: [{ type: "contract", contractIds: [GAME_CONTRACT] }],
+    pagination: { limit: 1000 },
+  };
+  for (let page = 0; page < 10; page++) {
+    const r = await rpc(fetchImpl, "getEvents", params);
+    if (!r || !Array.isArray(r.events)) return page === 0 ? null : null;
+    events.push(...r.events);
+    if (r.events.length < 1000 || typeof r.cursor !== "string") break;
+    params = { filters: params.filters, pagination: { limit: 1000, cursor: r.cursor } };
+  }
+  let roundId = 1;
+  const deposits: { owner: string; roundId: number; amountStroops: bigint }[] = [];
+  for (const e of events) {
+    const rid = parseRoundIdFromConfigEvent(e);
+    if (rid !== null && rid > roundId) roundId = rid;
+    const d = parseDepositEvent(e);
+    if (d) {
+      deposits.push(d);
+      if (d.roundId > roundId) roundId = d.roundId;
+    }
+  }
+  let total = 0n;
+  for (const d of deposits) if (d.owner === owner && d.roundId === roundId) total += d.amountStroops;
+  return { roundId, total };
+}
+
+async function logTotal(fetchImpl: typeof fetch, cfg: Cfg, owner: string, roundId: number): Promise<bigint> {
+  const rows = await sbSelect(fetchImpl, cfg, "me_deposit_log", "select=amount_stroops&wallet_address=eq." + owner + "&round_id=eq." + roundId + "&limit=10000");
+  let t = 0n;
+  for (const r of rows) {
+    const v = (r as Record<string, unknown>)?.amount_stroops;
+    try {
+      const b = BigInt(typeof v === "number" || typeof v === "string" ? v : 0);
+      if (b > 0n) t += b;
+    } catch {
+      /* ignore */
+    }
+  }
+  return t;
+}
+
+function canonical(action: string, params: unknown): string {
+  const sort = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sort);
+    if (v && typeof v === "object") {
+      const o: Record<string, unknown> = {};
+      for (const k of Object.keys(v as Record<string, unknown>).sort()) o[k] = sort((v as Record<string, unknown>)[k]);
+      return o;
+    }
+    return typeof v === "number" ? String(v) : v;
+  };
+  return JSON.stringify({ action, params: sort(params ?? {}) });
+}
+
+function attachSignature(unsignedEnvelopeB64: string, publicKeyRaw: Uint8Array, sig: Uint8Array): string | null {
+  const env = b64ToBytes(unsignedEnvelopeB64);
+  if (!env || env.length < 8 || sig.length !== 64) return null;
+  const body = env.subarray(0, env.length - 4); // drop empty signature list
+  const out = new Uint8Array(body.length + 4 + 4 + 4 + 64);
+  out.set(body, 0);
+  let o = body.length;
+  const put = (v: number) => { out[o++] = (v >>> 24) & 0xff; out[o++] = (v >>> 16) & 0xff; out[o++] = (v >>> 8) & 0xff; out[o++] = v & 0xff; };
+  put(1); // one signature
+  out.set(publicKeyRaw.subarray(28, 32), o); // hint = last 4 bytes of public key
+  o += 4;
+  put(64);
+  out.set(sig, o);
+  return bytesToB64(out);
+}
+
+export function createCustodialHandler(deps: CustodialDeps = {}) {
+  const getEnv = deps.env ?? (() => ({ ...readCustodyEnv(), ...(readProcEnv()) }));
+  const fetchImpl = (deps.fetchImpl ?? globalThis.fetch.bind(globalThis)) as typeof fetch;
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const userLimiter = deps.rateLimiter ?? userLimiterDefault;
+  const ipLimiter = ipLimiterDefault;
+
+  return async function custodialHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
+    applySecurityHeaders(req, res);
+    res.setHeader("Cache-Control", "no-store");
+    const method = (req.method ?? "GET").toUpperCase();
+    if (method === "OPTIONS") return sendJson(res, 204, {});
+    if (method !== "GET" && method !== "POST") {
+      res.setHeader("Allow", "GET, POST, OPTIONS");
+      return sendJson(res, 405, { error: "Method not allowed." });
+    }
+    const ip = getClientIp(req);
+    const ipRate = ipLimiter.check("custodial-ip:" + ip, IP_LIMIT_PER_MIN, 60_000, now());
+    if (!ipRate.allowed) {
+      res.setHeader("Retry-After", String(ipRate.retryAfterSec));
+      return sendJson(res, 429, { error: "Too many requests. Please slow down." });
+    }
+    const env = getEnv();
+    const config = getSupabaseConfig(env as Record<string, string | undefined>);
+    const sub = await readGoogleSession(req, env as Record<string, string | undefined>, now());
+    if (!sub) return sendJson(res, 401, { error: "Sign in with Google first." });
+    const userRate = userLimiter.check("custodial-user:" + sub, USER_LIMIT_PER_MIN, 60_000, now());
+    if (!userRate.allowed) {
+      res.setHeader("Retry-After", String(userRate.retryAfterSec));
+      return sendJson(res, 429, { error: "Too many actions. Please slow down." });
+    }
+    if (!config || !custodyConfigured(env)) return sendJson(res, 503, { error: "Testnet accounts are not set up yet." });
+
+    let row;
+    try {
+      row = await loadCustodial(fetchImpl, config, sub);
+    } catch {
+      return sendJson(res, 502, { error: "Account service unavailable." });
+    }
+    if (method === "GET") return sendJson(res, 200, { available: Boolean(row), funded: Boolean(row?.funded_at) });
+    if (!row) return sendJson(res, 409, { error: "No Testnet account yet. Sign in with Google again." });
+    if (!row.funded_at) return sendJson(res, 409, { error: "Your Testnet account is still being funded. Try again shortly." });
+
+    if (isCrossSiteWrite(req)) return sendJson(res, 403, { error: "Cross-site request blocked." });
+    const parsed = parseJsonBody(req.body, 4096);
+    if (!parsed.ok) return sendJson(res, parsed.status, { error: parsed.error });
+    const body = parsed.data;
+    const idem = body.idempotency_key;
+    if (typeof idem !== "string" || !IDEM_RE.test(idem)) return sendJson(res, 400, { error: "A valid idempotency_key is required." });
+    const v = validateAction(row.public_key, body);
+    if (!v.ok) return sendJson(res, 400, { error: v.error });
+    const action = v.action;
+    const requestHash = await sha256Hex(canonical(action.fn, body.params));
+
+    // Idempotency: claim the key first; replays return the stored outcome.
+    try {
+      const ins = await sbInsert(fetchImpl, config, "me_custodial_actions", {
+        google_user_id: sub,
+        idempotency_key: idem,
+        request_hash: requestHash,
+        action: action.fn,
+        status: "pending",
+      });
+      if (!ins.ok) {
+        if (ins.status !== 409) return sendJson(res, 502, { error: "Could not start action." });
+        const prev = (await sbSelect(
+          fetchImpl,
+          config,
+          "me_custodial_actions",
+          "select=request_hash,status,tx_hash&google_user_id=eq." + sub + "&idempotency_key=eq." + idem + "&limit=1"
+        ))[0] as Record<string, unknown> | undefined;
+        if (!prev) return sendJson(res, 409, { error: "Duplicate request." });
+        if (prev.request_hash !== requestHash) return sendJson(res, 409, { error: "This idempotency key was already used for a different action." });
+        if (prev.status === "submitted" && typeof prev.tx_hash === "string") return sendJson(res, 200, { tx_hash: prev.tx_hash, status: "submitted", replayed: true });
+        if (prev.status === "failed") return sendJson(res, 409, { error: "This action already failed. Start a new one.", replayed: true });
+        return sendJson(res, 409, { error: "This action is already in progress.", replayed: true });
+      }
+    } catch {
+      return sendJson(res, 502, { error: "Could not start action." });
+    }
+    const finish = async (status: "submitted" | "failed", txHash: string | null) => {
+      try {
+        await sbPatchReturning(fetchImpl, config, "me_custodial_actions", "google_user_id=eq." + sub + "&idempotency_key=eq." + idem, { status, tx_hash: txHash });
+      } catch {
+        /* best effort */
+      }
+    };
+
+    // Deposit cap (server-side) for deposits.
+    let depositAmount: bigint | null = null;
+    let roundId = 1;
+    if (action.fn === "deposit_cash" || action.fn === "create_enterprise") {
+      const amtArg = action.args.find((a) => a.k === "i128") as { k: "i128"; v: bigint } | undefined;
+      depositAmount = amtArg ? amtArg.v : null;
+      try {
+        const chain = await chainDeposits(fetchImpl, row.public_key);
+        roundId = chain ? chain.roundId : 1;
+        const logged = await logTotal(fetchImpl, config, row.public_key, roundId);
+        const already = chain && chain.total > logged ? chain.total : logged;
+        if (depositAmount === null || already + depositAmount > CAP_STROOPS) {
+          await finish("failed", null);
+          return sendJson(res, 409, { error: "Round limit reached ($1,000).", cap_stroops: CAP_STROOPS.toString(), deposited_stroops: already.toString() });
+        }
+      } catch {
+        await finish("failed", null);
+        return sendJson(res, 502, { error: "Could not check the round deposit limit." });
+      }
+    }
+
+    const seed = await decryptSeed(env, sub, row);
+    if (!seed) {
+      await finish("failed", null);
+      return sendJson(res, 500, { error: "Account key unavailable." });
+    }
+    try {
+      const pubRaw = decodeStellarPublicKey(row.public_key);
+      if (!pubRaw) throw new Error("bad key");
+      const sequence = await accountSequence(fetchImpl, row.public_key);
+      if (sequence === null) {
+        await finish("failed", null);
+        return sendJson(res, 502, { error: "Testnet is unavailable." });
+      }
+      const base = { sourcePublicKey: row.public_key, sequence, action, networkPassphrase: TESTNET_PASSPHRASE, nowSec: Math.floor(now() / 1000) };
+      const simEnvelope = buildInvokeTransaction(base);
+      const sim = await rpc(fetchImpl, "simulateTransaction", { transaction: simEnvelope });
+      if (!sim || typeof sim.error === "string" || typeof sim.transactionData !== "string") {
+        await finish("failed", null);
+        return sendJson(res, 422, { error: "The game rejected this action." });
+      }
+      const results = Array.isArray(sim.results) ? (sim.results as Record<string, unknown>[]) : [];
+      const auth = Array.isArray(results[0]?.auth) ? (results[0].auth as unknown[]).filter((a): a is string => typeof a === "string") : [];
+      const minFee = typeof sim.minResourceFee === "string" && /^[0-9]{1,12}$/.test(sim.minResourceFee) ? Number(sim.minResourceFee) : 0;
+      const unsigned = buildInvokeTransaction({ ...base, sorobanDataB64: sim.transactionData, authB64: auth, fee: BASE_FEE + minFee });
+      if (!inspectEnvelopeForSigning(unsigned, row.public_key, TESTNET_PASSPHRASE)) {
+        await finish("failed", null);
+        return sendJson(res, 500, { error: "Transaction failed the safety check." });
+      }
+      const hash = await transactionSignatureBase(unsigned, TESTNET_PASSPHRASE);
+      if (!hash) {
+        await finish("failed", null);
+        return sendJson(res, 500, { error: "Transaction failed the safety check." });
+      }
+      const key = await importSeedForSigning(seed, pubRaw);
+      const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", key, hash as BufferSource));
+      const signed = attachSignature(unsigned, pubRaw, sig);
+      if (!signed) throw new Error("sign");
+      const sent = await rpc(fetchImpl, "sendTransaction", { transaction: signed });
+      const txHash = sent && typeof sent.hash === "string" && /^[0-9a-f]{64}$/.test(sent.hash) ? sent.hash : null;
+      if (!sent || !txHash || sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER") {
+        await finish("failed", null);
+        return sendJson(res, 502, { error: "Testnet did not accept the transaction." });
+      }
+      let status = "pending";
+      for (let i = 0; i < 10; i++) {
+        await sleep(1000);
+        const g = await rpc(fetchImpl, "getTransaction", { hash: txHash });
+        if (g && typeof g.status === "string" && g.status !== "NOT_FOUND") {
+          status = g.status;
+          break;
+        }
+      }
+      if (status === "FAILED") {
+        await finish("failed", txHash);
+        return sendJson(res, 422, { error: "The transaction failed on Testnet.", tx_hash: txHash });
+      }
+      await finish("submitted", txHash);
+      if (depositAmount !== null) {
+        try {
+          await sbInsert(fetchImpl, config, "me_deposit_log", { wallet_address: row.public_key, round_id: roundId, amount_stroops: depositAmount.toString() });
+        } catch {
+          /* chain events remain the primary source */
+        }
+      }
+      return sendJson(res, 200, { tx_hash: txHash, status: status === "SUCCESS" ? "success" : "pending", action: action.fn });
+    } catch {
+      await finish("failed", null);
+      return sendJson(res, 502, { error: "Action failed." });
+    } finally {
+      seed.fill(0);
+    }
+  };
+}
+
+function readProcEnv(): Record<string, string | undefined> {
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  return {
+    SUPABASE_URL: proc?.env?.SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY: proc?.env?.SUPABASE_SERVICE_ROLE_KEY,
+    ME_SESSION_SECRET: proc?.env?.ME_SESSION_SECRET,
+  };
+}
+
+export default createCustodialHandler();

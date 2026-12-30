@@ -1,0 +1,189 @@
+import { describe, expect, it } from "vitest";
+import { createCustodialHandler } from "../api/custodial";
+import { createRateLimiter, type ApiResponse } from "../api/_lib/supabase";
+import { issueGoogleSession } from "../api/_lib/googleJwt";
+import { encryptSeed, generateTestnetKeypair } from "../api/_lib/custody";
+import { decodeStellarPublicKey } from "../api/_lib/auth";
+import { b64ToBytes } from "../api/_lib/txGuard";
+
+const SB = "https://hihzwgdplltwpzdnzvaa.supabase.co";
+const SUB = "11111111-2222-4333-8444-555555555555";
+const OTHER = "GBQRWBE4F3LI4E4WQGKA6GGKGVCPNVJ7NXNQXMPGSCHRH57IL3TT76DK";
+const ENV = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_CUSTODY_KEY: "custody-test-key-0123456789abcdef0123456789" };
+const T0 = Date.now();
+
+function mockRes() {
+  let statusCode = 200; let body: any = null;
+  const res: ApiResponse = { setHeader() {}, status(c) { statusCode = c; return res; }, json(p) { body = p; }, end() {} };
+  return { res, get statusCode() { return statusCode; }, get body() { return body; } };
+}
+
+async function world(opts: { funded?: boolean; simError?: boolean; sendStatus?: string; txStatus?: string } = {}) {
+  const kp = await generateTestnetKeypair();
+  const enc = (await encryptSeed(ENV, SUB, kp.seed))!;
+  const accounts = [{ google_user_id: SUB, public_key: kp.publicKey, ...enc, funded_at: opts.funded === false ? null : new Date(T0).toISOString() }];
+  const actions: Record<string, any>[] = [];
+  const deposits: Record<string, any>[] = [];
+  const sent: string[] = [];
+  let seq = 100n;
+  const fetchImpl = async (url: string, init?: RequestInit): Promise<Response> => {
+    const u = new URL(url);
+    if (u.hostname === "horizon-testnet.stellar.org") return Response.json({ sequence: seq.toString() });
+    if (u.hostname === "soroban-testnet.stellar.org") {
+      const b = JSON.parse(String(init?.body));
+      if (b.method === "getHealth") return Response.json({ result: { oldestLedger: 1 } });
+      if (b.method === "getEvents") return Response.json({ result: { events: [] } });
+      if (b.method === "simulateTransaction") return Response.json({ result: opts.simError ? { error: "boom" } : { transactionData: btoa("\0\0\0\0"), minResourceFee: "1000", results: [{ auth: [] }] } });
+      if (b.method === "sendTransaction") {
+        sent.push(b.params.transaction);
+        seq += 1n;
+        const h = Array.from(crypto.getRandomValues(new Uint8Array(32))).map((x) => x.toString(16).padStart(2, "0")).join("");
+        return Response.json({ result: { status: opts.sendStatus ?? "PENDING", hash: h } });
+      }
+      if (b.method === "getTransaction") return Response.json({ result: { status: opts.txStatus ?? "SUCCESS" } });
+    }
+    const table = u.pathname.split("/").pop();
+    const method = init?.method ?? "GET";
+    const q = u.searchParams;
+    const eq = (k: string) => q.get(k)?.replace(/^eq\./, "");
+    const store = table === "me_custodial_accounts" ? accounts : table === "me_custodial_actions" ? actions : deposits;
+    if (method === "GET") {
+      let out: any[] = store;
+      for (const col of ["google_user_id", "idempotency_key", "wallet_address", "round_id"]) if (q.get(col)) out = out.filter((r) => String(r[col]) === eq(col));
+      return Response.json(out);
+    }
+    if (method === "POST") {
+      const body = JSON.parse(String(init?.body));
+      if (table === "me_custodial_actions") {
+        await new Promise((r) => setTimeout(r, 1));
+        if (actions.some((r) => r.google_user_id === body.google_user_id && r.idempotency_key === body.idempotency_key)) return new Response("{}", { status: 409 });
+      }
+      store.push({ tx_hash: null, ...body });
+      return new Response(null, { status: 201 });
+    }
+    if (method === "PATCH") {
+      const hit = actions.filter((r) => r.google_user_id === eq("google_user_id") && r.idempotency_key === eq("idempotency_key"));
+      for (const r of hit) Object.assign(r, JSON.parse(String(init?.body)));
+      return Response.json(hit);
+    }
+    return new Response("[]", { status: 404 });
+  };
+  return { kp, accounts, actions, deposits, sent, fetchImpl };
+}
+
+async function cookie(sub = SUB) { return "me_google=" + (await issueGoogleSession(ENV, sub, T0)); }
+
+async function call(w: Awaited<ReturnType<typeof world>>, body: unknown, o: { cookie?: string; method?: string; headers?: Record<string, string>; env?: any; limiter?: any } = {}) {
+  const h = createCustodialHandler({ env: () => o.env ?? ENV, fetchImpl: w.fetchImpl as any, now: () => T0, sleep: async () => {}, rateLimiter: o.limiter ?? createRateLimiter(100000) });
+  const m = mockRes();
+  await h({ method: o.method ?? "POST", headers: { cookie: o.cookie ?? (await cookie()), ...(o.headers ?? {}) }, body }, m.res);
+  return m;
+}
+
+describe("/api/custodial", () => {
+  it("requires a Google session", async () => {
+    const w = await world();
+    expect((await call(w, { action: "deposit_cash", params: { amount: 1 }, idempotency_key: "key-00001" }, { cookie: "" })).statusCode).toBe(401);
+    expect((await call(w, { action: "deposit_cash", params: { amount: 1 }, idempotency_key: "key-00001" }, { cookie: "me_google=g1.abc.def" })).statusCode).toBe(401);
+  });
+  it("builds, signs with the custodial key, submits, and returns only the hash", async () => {
+    const w = await world();
+    const m = await call(w, { action: "deposit_cash", params: { amount: "5000000" }, idempotency_key: "key-00001" });
+    expect(m.statusCode).toBe(200);
+    expect(m.body.tx_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(w.sent).toHaveLength(1);
+    const env = b64ToBytes(w.sent[0])!;
+    const sig = env.subarray(env.length - 64);
+    const hint = env.subarray(env.length - 68 - 4, env.length - 68);
+    const raw = decodeStellarPublicKey(w.kp.publicKey)!;
+    expect(Array.from(hint)).toEqual(Array.from(raw.subarray(28)));
+    // verify signature over the tx hash
+    const { transactionSignatureBase } = await import("../api/_lib/txGuard");
+    const unsigned = env.subarray(0, env.length - 76);
+    const unsignedB64 = (() => { const u = new Uint8Array(unsigned.length + 4); u.set(unsigned); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); })();
+    const base = (await transactionSignatureBase(unsignedB64, "Test SDF Network ; September 2015"))!;
+    const vk = await crypto.subtle.importKey("raw", raw as BufferSource, { name: "Ed25519" }, false, ["verify"]);
+    expect(await crypto.subtle.verify("Ed25519", vk, sig as BufferSource, base as BufferSource)).toBe(true);
+    const out = JSON.stringify(m.body);
+    expect(out).not.toContain(w.kp.publicKey);
+    expect(w.deposits).toHaveLength(1);
+  });
+  it("rejects client XDR, bad actions, bad amounts, missing idempotency key, cross-site", async () => {
+    const w = await world();
+    expect((await call(w, { action: "deposit_cash", params: { amount: 1 }, idempotency_key: "key-00001", xdr: "AAAAAg==" })).statusCode).toBe(400);
+    expect((await call(w, { action: "upgrade", params: {}, idempotency_key: "key-00001" })).statusCode).toBe(400);
+    expect((await call(w, { action: "deposit_cash", params: { amount: -1 }, idempotency_key: "key-00001" })).statusCode).toBe(400);
+    expect((await call(w, { action: "deposit_cash", params: { amount: "99999999999999" }, idempotency_key: "key-00001" })).statusCode).toBe(400);
+    expect((await call(w, { action: "deposit_cash", params: { amount: 1 } })).statusCode).toBe(400);
+    expect((await call(w, { action: "deposit_cash", params: { amount: 1 }, idempotency_key: "key-00001", network_passphrase: "Public Global Stellar Network ; September 2015" })).statusCode).toBe(400);
+    expect((await call(w, { action: "deposit_cash", params: { amount: 1 }, idempotency_key: "key-00001" }, { headers: { origin: "https://evil.example" } })).statusCode).toBe(403);
+    expect(w.sent).toHaveLength(0);
+  });
+  it("replays an idempotency key without resubmitting; different body with same key is 409", async () => {
+    const w = await world();
+    const a = await call(w, { action: "withdraw_cash", params: { amount: 5 }, idempotency_key: "replay-0001" });
+    expect(a.statusCode).toBe(200);
+    const b = await call(w, { action: "withdraw_cash", params: { amount: 5 }, idempotency_key: "replay-0001" });
+    expect(b.statusCode).toBe(200);
+    expect(b.body.replayed).toBe(true);
+    expect(b.body.tx_hash).toBe(a.body.tx_hash);
+    const c = await call(w, { action: "withdraw_cash", params: { amount: 6 }, idempotency_key: "replay-0001" });
+    expect(c.statusCode).toBe(409);
+    expect(w.sent).toHaveLength(1);
+  });
+  it("concurrent identical requests submit once", async () => {
+    const w = await world();
+    const rs = await Promise.all(Array.from({ length: 10 }, () => call(w, { action: "lock_cash", params: { amount: 5 }, idempotency_key: "concurrent1" })));
+    expect(w.sent).toHaveLength(1);
+    expect(rs.filter((r) => r.statusCode === 200 && !r.body.replayed)).toHaveLength(1);
+  });
+  it("enforces the $1,000 round deposit cap server-side, counting earlier deposits", async () => {
+    const w = await world();
+    w.deposits.push({ wallet_address: w.kp.publicKey, round_id: 1, amount_stroops: "9000000000" });
+    const ok = await call(w, { action: "deposit_cash", params: { amount: "1000000000" }, idempotency_key: "cap-exact-1" });
+    expect(ok.statusCode).toBe(200);
+    const over = await call(w, { action: "deposit_cash", params: { amount: "1" }, idempotency_key: "cap-over-001" });
+    expect(over.statusCode).toBe(409);
+    const init = await call(w, { action: "create_enterprise", params: { name: "Cartel", initial_deposit: "1" }, idempotency_key: "cap-create-1" });
+    expect(init.statusCode).toBe(409);
+    expect(w.sent).toHaveLength(1);
+  });
+  it("refuses when unfunded, when custody key missing, and when simulation fails", async () => {
+    const un = await world({ funded: false });
+    expect((await call(un, { action: "deposit_cash", params: { amount: 1 }, idempotency_key: "key-00001" })).statusCode).toBe(409);
+    const w = await world();
+    expect((await call(w, { action: "deposit_cash", params: { amount: 1 }, idempotency_key: "key-00001" }, { env: { ...ENV, ME_CUSTODY_KEY: undefined } })).statusCode).toBe(503);
+    const se = await world({ simError: true });
+    expect((await call(se, { action: "deposit_cash", params: { amount: 1 }, idempotency_key: "key-00001" })).statusCode).toBe(422);
+    expect(se.sent).toHaveLength(0);
+    const tf = await world({ txStatus: "FAILED" });
+    expect((await call(tf, { action: "deposit_cash", params: { amount: 1 }, idempotency_key: "key-00001" })).statusCode).toBe(422);
+    expect(tf.deposits).toHaveLength(0);
+  });
+  it("rate limits per user", async () => {
+    const w = await world();
+    const limiter = createRateLimiter();
+    let limited = 0;
+    for (let i = 0; i < 14; i++) {
+      const r = await call(w, { action: "lock_cash", params: { amount: 1 }, idempotency_key: "rate-" + String(i).padStart(5, "0") }, { limiter });
+      if (r.statusCode === 429) limited++;
+    }
+    expect(limited).toBeGreaterThan(0);
+  });
+  it("STRESS: 300 requests across keys keep idempotency and never leak secrets", async () => {
+    const w = await world();
+    const rs = await Promise.all(Array.from({ length: 300 }, (_, i) => call(w, { action: "lock_cash", params: { amount: 1 + (i % 7) }, idempotency_key: "stress-" + String(i % 60).padStart(4, "0") }, { headers: { "x-forwarded-for": "10.2." + (i % 250) + ".9" } })));
+    expect(w.sent.length).toBe(60);
+    for (const r of rs) {
+      expect([200, 409]).toContain(r.statusCode);
+      expect(JSON.stringify(r.body)).not.toMatch(/[GS][A-Z2-7]{55}/);
+    }
+  });
+  it("GET reports availability without addresses", async () => {
+    const w = await world();
+    const m = await call(w, undefined, { method: "GET", headers: { "x-forwarded-for": "10.77.0.1" } });
+    expect(m.statusCode).toBe(200);
+    expect(m.body).toEqual({ available: true, funded: true });
+  });
+});
+void OTHER;
