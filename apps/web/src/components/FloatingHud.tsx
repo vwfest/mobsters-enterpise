@@ -36,6 +36,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
   return (
     <header className="floating-hud" aria-label="Syndicate HUD">
+      <div className="hud-brand-group">
       <button
         type="button"
         className="hud-brand-btn"
@@ -48,6 +49,9 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           <span className="hud-subtitle">Round #{view.roundId} · Real USDC Strategy</span>
         </span>
       </button>
+
+        {alerts}
+      </div>
 
       <div className="hud-metrics">
         <button
@@ -94,8 +98,6 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           <span className="presence-dot online" aria-hidden="true" />
           <span>{onlineCount} Online</span>
         </button>
-
-        {alerts}
 
         <div className="hud-pill hud-round-pill" title="72-hour Round Clock">
           <ClockArt size={14} />
