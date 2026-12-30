@@ -33,7 +33,7 @@ import {
   custodialAction,
   fetchCustodialStatus,
 } from "./engine/custodialClient";
-import { chainHireView, chainMaxHire, fetchChainHireState } from "./engine/maxHire";
+import { chainHireView, chainMaxHire } from "./engine/maxHire";
 import { useChainHire } from "./engine/chainHireStore";
 import { UNIT_SPECS } from "./engine/constants";
 import {
@@ -948,9 +948,15 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const sendCustodialAction = async (action: string, params: Record<string, unknown>) => {
     const epoch = chainHire.beginAction();
     try {
-      return await custodialAction(action, params);
+      const result = await custodialAction(action, params);
+      if (result.ok && action === "hire_units" && typeof params.amount === "number") {
+        const unit = (Object.keys(UNIT_TO_CHAIN) as UnitType[]).find((u) => UNIT_TO_CHAIN[u] === params.unit_type);
+        if (unit) chainHire.recordHire(epoch, unit, params.amount);
+      }
+      return result;
     } finally {
-      await chainHire.refresh(epoch);
+      // Update availability in the background so the result and next action are not delayed.
+      void chainHire.refresh(epoch);
     }
   };
 
@@ -1173,12 +1179,12 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                 let amount = qty;
                 if (chainHire.enabled && isMax) {
                   const identity = actionIdentity.current;
-                  const fresh = await fetchChainHireState();
+                  const fresh = await chainHire.checkForMax();
                   if (actionIdentity.current !== identity) throw new Error("Your signed-in account changed. Nothing was sent.");
                   if (!fresh) throw new Error("Could not read Testnet turns. Nothing was sent. Please try again.");
                   amount = Math.min(qty, chainMaxHire(fresh, unit));
                   if (amount <= 0) {
-                    await chainHire.refresh();
+                    void chainHire.refresh();
                     throw new Error("No units can be hired with your current Testnet turns and unlocked USDC.");
                   }
                 }

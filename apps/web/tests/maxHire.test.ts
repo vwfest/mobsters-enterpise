@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   chainHireView, chainMaxHire, contractTurnsAt, LIVE_MAX_HIRE_UNITS, maxHire,
   parseChainHireState, type ChainHireState,
@@ -168,6 +168,73 @@ describe("maximum hiring", () => {
     expect(view.myEnterprise.turns).toBe(before);
     expect(chainHireView(view, null).myEnterprise.turns).toBe(0);
   });
+
+  it("shares in-flight reads and caches only passive refreshes briefly", async () => {
+    let resolve!: (s: ChainHireState | null) => void;
+    const load = vi.fn(() => new Promise<ChainHireState | null>((r) => { resolve = r; }));
+    const store = createChainHireStore(load, () => {});
+    store.setIdentity("google:player");
+    const a = store.refresh();
+    const b = store.refresh();
+    const max = store.checkForMax();
+    expect(load).toHaveBeenCalledTimes(1);
+    resolve(state());
+    await Promise.all([a, b, max]);
+    expect((await store.refreshRecent())?.turns).toBe(318);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    const action = store.beginAction();
+    const after = store.refresh(action);
+    expect(load).toHaveBeenCalledTimes(2);
+    resolve(state({ turns: 313 }));
+    expect((await after)?.turns).toBe(313);
+
+    const later = store.checkForMax();
+    expect(load).toHaveBeenCalledTimes(3);
+    resolve(state({ turns: 300 }));
+    expect((await later)?.turns).toBe(300);
+  });
+
+  it("shows a confirmed hire immediately without exceeding the remaining resources", async () => {
+    let latest: HireSnapshot | null = null;
+    const store = createChainHireStore(async () => state({ turns: 10, lastTurnTs: START, ledgerTime: START + 600 }), (s) => { latest = s; });
+    store.setIdentity("google:player");
+    await store.refresh();
+    const action = store.beginAction();
+    store.recordHire(action, "hitman", 5);
+    expect(chainMaxHire(latest!.state, "thug")).toBe(25);
+    expect(latest!.state!.hitmen).toBe(6);
+    expect(BigInt(latest!.state!.cash)).toBe(10_000_000_000n - 5n * PRICE);
+    const other = store.beginAction();
+    store.setIdentity("google:other");
+    store.recordHire(other, "thug", 5);
+    expect(latest).toBeNull();
+  });
+
+  it("disables Max on a timed-out recheck and allows a later fresh read", async () => {
+    vi.useFakeTimers();
+    let latest: HireSnapshot | null = null;
+    let resolveOld!: (s: ChainHireState | null) => void;
+    let calls = 0;
+    const store = createChainHireStore(() => {
+      calls++;
+      if (calls === 1) return Promise.resolve(state());
+      if (calls === 2) return new Promise((r) => { resolveOld = r; });
+      return Promise.resolve(state({ turns: 20 }));
+    }, (s) => { latest = s; });
+    store.setIdentity("google:player");
+    await store.refresh();
+    const check = store.checkForMax();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await check).toBeNull();
+    expect(chainMaxHire(latest!.state, "thug")).toBe(0);
+    resolveOld(state({ turns: 318 }));
+    await Promise.resolve();
+    expect(chainMaxHire(latest!.state, "thug")).toBe(0);
+    expect(await store.checkForMax()).toEqual(state({ turns: 20 }));
+  });
+
+  afterEach(() => { vi.useRealTimers(); });
 
   it("fuzz: computed maximum never exceeds what the contract accepts", () => {
     let seed = 0x5eed1234;
