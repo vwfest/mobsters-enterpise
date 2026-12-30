@@ -86,3 +86,11 @@ This was caught and verified directly against live Stellar Testnet!
 - Failed attacks return `revealed_defense_power: None` and `revealed_defender_cash: None`.
 
 **Transparency note for judges**: Like any transparent L1 ledger (Ethereum, Solana, Stellar), raw persistent ledger entries can still be inspected off-chain by an archive node operator. For a v2 Mainnet roadmap, hidden unit commitments and defense power can be upgraded to a commit-reveal / Groth16 ZK-proof scheme using Soroban's native BN254/BLS12-381 host functions while preserving the exact same game rules and client UX.
+
+## Gameplay action limits
+
+Gameplay writes through /api/custodial, /api/attacks, and /api/deposit-cap use a token bucket per signed-in player: the Google subject or the verified wallet address. Each player can make a burst of 3 actions, and the bucket refills 3 actions per second. A separate ceiling of 120 accepted actions per rolling minute for each player on each endpoint protects against abuse. Status reads do not consume action tokens. Anonymous requests remain limited by IP.
+
+These limits are stored in memory per Vercel serverless instance. Instances do not share this state, and a cold start resets it. This is acceptable for the Testnet beta.
+
+In the UI, only the control that started an action is disabled while that action is pending. Different custodial actions can be clicked while another is pending; the browser sends them in order because transactions from the same Stellar account require consecutive sequence numbers.

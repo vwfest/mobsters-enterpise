@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 // @ts-expect-error node built-in, no @types/node in this project
 import { readFileSync } from "node:fs";
 import { CONTRACT_ERRORS, CONTRACT_ERROR_TABLE, contractErrorText, WALLET_FUNDS_ERROR } from "../api/_lib/contractErrors";
-import { createActionLimiter, ACTION_BURST, ACTIONS_PER_MIN } from "../api/_lib/custodialLimits";
+import { createActionLimiter, ACTION_BURST, ACTIONS_PER_SECOND, ACTIONS_PER_MIN } from "../api/_lib/custodialLimits";
 import { createCustodialHandler } from "../api/custodial";
 import { createRateLimiter, type ApiResponse } from "../api/_lib/supabase";
 import { issueGoogleSession } from "../api/_lib/googleJwt";
@@ -64,22 +64,47 @@ describe("contract error table", () => {
 });
 
 describe("per-user action limits", () => {
-  it("allows a burst, refills over time, and isolates users", () => {
+  it("allows 3 actions in 1 second, rejects the 4th, recovers after 1 second, and isolates users", () => {
     const l = createActionLimiter();
-    expect(ACTIONS_PER_MIN).toBe(30);
-    for (let i = 0; i < ACTION_BURST; i++) expect(l.take("a", 0).allowed).toBe(true);
-    const blocked = l.take("a", 0);
-    expect(blocked.allowed).toBe(false);
-    expect(blocked.retryAfterSec).toBe(2);
-    expect(l.take("b", 0).allowed).toBe(true);
-    expect(l.take("a", 1999).allowed).toBe(false);
-    expect(l.take("a", 2000).allowed).toBe(true);
-    expect(l.take("a", 2000).allowed).toBe(false);
-    for (let i = 0; i < ACTION_BURST; i++) expect(l.take("a", 62_000).allowed).toBe(true);
-    for (let i = 0; i < 100; i++) l.refund("a", 62_000);
-    let count = 0;
-    while (l.take("a", 62_000).allowed) count++;
-    expect(count).toBe(ACTION_BURST);
+    expect(ACTION_BURST).toBe(3);
+    expect(ACTIONS_PER_SECOND).toBe(3);
+    for (let i = 0; i < 3; i++) expect(l.take("google:a", i * 10).allowed).toBe(true);
+    expect(l.take("google:a", 30)).toEqual({ allowed: false, retryAfterSec: 1 });
+    for (let i = 0; i < 3; i++) expect(l.take("google:b", 30).allowed).toBe(true);
+    for (let i = 0; i < 3; i++) expect(l.take("wallet:a", 30).allowed).toBe(true);
+    for (let i = 0; i < 3; i++) expect(l.take("google:a", 1020).allowed).toBe(true);
+    expect(l.take("google:a", 1020).allowed).toBe(false);
+  });
+
+  it("enforces the 120-actions-per-minute ceiling", () => {
+    const l = createActionLimiter();
+    expect(ACTIONS_PER_MIN).toBe(120);
+    for (let sec = 0; sec < 40; sec++) {
+      for (let i = 0; i < 3; i++) expect(l.take("a", sec * 1000).allowed).toBe(true);
+    }
+    expect(l.take("a", 40_000)).toEqual({ allowed: false, retryAfterSec: 20 });
+    expect(l.take("b", 40_000).allowed).toBe(true);
+    expect(l.take("a", 59_999).allowed).toBe(false);
+    for (let i = 0; i < 3; i++) expect(l.take("a", 60_000).allowed).toBe(true);
+    expect(l.take("a", 60_000).allowed).toBe(false);
+  });
+
+  it("does not gain extra tokens when the clock moves backwards", () => {
+    const l = createActionLimiter();
+    for (let i = 0; i < 3; i++) expect(l.take("a", 5000).allowed).toBe(true);
+    expect(l.take("a", 4000).allowed).toBe(false);
+    expect(l.take("a", 5000).allowed).toBe(false);
+    expect(l.take("a", 5334).allowed).toBe(true);
+    let seed = 7;
+    let now = 10_000;
+    const fuzz = createActionLimiter();
+    const accepted: number[] = [];
+    for (let i = 0; i < 2000; i++) {
+      seed = (seed * 48271) % 2147483647;
+      now += seed % 250;
+      if (fuzz.take("f", now).allowed) accepted.push(now);
+      expect(accepted.filter((t) => now - t < 60_000).length).toBeLessThanOrEqual(120);
+    }
   });
 
   it("does not consume action tokens for status reads and separates users on the same IP", async () => {
@@ -87,7 +112,7 @@ describe("per-user action limits", () => {
     const now = Date.now();
     const a = "11111111-2222-4333-8444-555555555555";
     const b = "22222222-2222-4333-8444-555555555555";
-    const limiter = createActionLimiter(2, 30);
+    const limiter = createActionLimiter(2, 180);
     const h = createCustodialHandler({
       env: () => env,
       fetchImpl: (async () => Response.json([])) as any,
@@ -102,10 +127,10 @@ describe("per-user action limits", () => {
       return status;
     };
     for (let i = 0; i < 40; i++) expect(await req("GET", a)).not.toBe(429);
-    expect(limiter.take(a, now).allowed).toBe(true);
-    expect(limiter.take(a, now).allowed).toBe(true);
-    expect(limiter.take(a, now).allowed).toBe(false);
-    expect(limiter.take(b, now).allowed).toBe(true);
+    expect(limiter.take("google:" + a, now).allowed).toBe(true);
+    expect(limiter.take("google:" + a, now).allowed).toBe(true);
+    expect(limiter.take("google:" + a, now).allowed).toBe(false);
+    expect(limiter.take("google:" + b, now).allowed).toBe(true);
   });
 });
 
@@ -158,5 +183,22 @@ describe("wallet balance parsing", () => {
       expect(additional >= 0n && additional <= n - locked).toBe(true);
       expect(locked + additional).toBe(n / 2n);
     }
+  });
+});
+
+describe("different custodial actions", () => {
+  it("queues a different action behind the current one to preserve the account sequence", async () => {
+    vi.stubGlobal("window", { location: { pathname: "/play" } });
+    const releases: ((r: Response) => void)[] = [];
+    const f = vi.fn(() => new Promise<Response>((resolve) => { releases.push(resolve); }));
+    vi.stubGlobal("fetch", f);
+    const deposit = custodialAction("deposit_cash", { amount: "1" });
+    const hire = custodialAction("hire_units", { amount: 1 });
+    expect(f).toHaveBeenCalledTimes(1);
+    releases[0](Response.json({ error: "failed" }, { status: 422 }));
+    expect((await deposit).ok).toBe(false);
+    await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+    releases[1](Response.json({ tx_hash: "c".repeat(64) }));
+    expect((await hire).ok).toBe(true);
   });
 });

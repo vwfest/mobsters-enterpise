@@ -22,6 +22,7 @@ import { sbInsert, sbSelect } from "./_lib/store.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
 import type { AuthDeps } from "./auth.js";
+import { createActionLimiter } from "./_lib/custodialLimits.js";
 
 export const CONTRACT_ID = "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA";
 export const RPC_URL = "https://soroban-testnet.stellar.org";
@@ -29,6 +30,7 @@ export const CAP_STROOPS = 10_000_000_000n; // $1,000
 const LIMIT_PER_MIN = 60;
 const WINDOW_MS = 60_000;
 const defaultLimiter = createRateLimiter();
+const defaultActionLimiter = createActionLimiter();
 
 function waitMessage(seconds: number): string {
   return "Please wait " + seconds + (seconds === 1 ? " second" : " seconds") + " and try again.";
@@ -101,6 +103,7 @@ export function createDepositCapHandler(deps: AuthDeps = {}) {
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const now = deps.now ?? Date.now;
   const limiter = deps.rateLimiter ?? defaultLimiter;
+  const actionLimiter = deps.rateLimiter ? createActionLimiter() : defaultActionLimiter;
 
   return async function depositCapHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
     applySecurityHeaders(req, res);
@@ -110,11 +113,6 @@ export function createDepositCapHandler(deps: AuthDeps = {}) {
       res.setHeader("Allow", "GET, POST, OPTIONS");
       return sendJson(res, 405, { error: "Method not allowed." });
     }
-    const rate = limiter.check("deposit-cap:" + getClientIp(req), LIMIT_PER_MIN, WINDOW_MS, now());
-    if (!rate.allowed) {
-      res.setHeader("Retry-After", String(rate.retryAfterSec));
-      return sendJson(res, 429, { error: "Too many requests. " + waitMessage(rate.retryAfterSec) });
-    }
     const env = getEnv();
     if (method === "POST" && isCrossSiteWrite(req)) return sendJson(res, 403, { error: "Cross-site request blocked." });
     let session = await readSession(req, env, now());
@@ -122,7 +120,22 @@ export function createDepositCapHandler(deps: AuthDeps = {}) {
     const wantCustodial = method === "GET" && readQueryParam(req, "mode") === "custodial";
     if (wantCustodial) session = null;
     const googleSub = session ? null : await readGoogleSession(req, env, now());
-    if (!session && !googleSub) return sendJson(res, 401, { error: "Sign in with your wallet or Google first." });
+    if (!session && !googleSub) {
+      const anon = limiter.check("deposit-cap:anon:" + getClientIp(req), LIMIT_PER_MIN, WINDOW_MS, now());
+      if (!anon.allowed) {
+        res.setHeader("Retry-After", String(anon.retryAfterSec));
+        return sendJson(res, 429, { error: "Too many requests. " + waitMessage(anon.retryAfterSec) });
+      }
+      return sendJson(res, 401, { error: "Sign in with your wallet or Google first." });
+    }
+    const player = session ? "wallet:" + session.w : "google:" + googleSub;
+    const rate = method === "POST" && session
+      ? actionLimiter.take(player, now())
+      : limiter.check("deposit-cap:read:" + player, 300, WINDOW_MS, now());
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSec));
+      return sendJson(res, 429, { error: "Too many requests. " + waitMessage(rate.retryAfterSec) });
+    }
     // Custodial deposits are recorded only by the server after a successful transaction.
     if (!session && method === "POST") return sendJson(res, 403, { error: "Google account deposits are recorded automatically after confirmation." });
 

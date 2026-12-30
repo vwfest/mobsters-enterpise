@@ -19,7 +19,7 @@ import { WalletModal } from "./components/WalletModal";
 import { UsernameGate } from "./components/UsernameGate";
 import { StarterPackClaim } from "./components/StarterPackClaim";
 import { PlaySignIn } from "./components/PlaySignIn";
-import { ActionBusyGuard } from "./components/ActionBusyGuard";
+import { ActionBusyNote, useActionBusyGuard } from "./components/ActionBusyGuard";
 import { additionalLockAmount, parseUsdcBalance } from "./engine/vaultActions";
 import {
   forgetWalletProfile, hasPendingLink, hasSeenMerge, loadWalletProfile, markMergeSeen,
@@ -194,8 +194,11 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const [statusTick, setStatusTick] = useState(0);
   const refreshGoogleStatus = useCallback(() => setStatusTick((n) => n + 1), []);
   const [createBusy, setCreateBusy] = useState(false);
-  const [actionBusy, setActionBusy] = useState(false);
-  const actionBusyRef = useRef(false);
+  const { guard: actionGuard, count: busyActions } = useActionBusyGuard(!judges);
+  const actionQueue = useRef<Promise<void> | null>(null);
+  const custodialQueue = !judges && google.signedIn && !account.authenticated;
+  const actionIdentity = useRef("");
+  actionIdentity.current = custodialQueue ? "google:" + (google.username ?? "") : "wallet:" + (account.username ?? "");
   const custodialLiveRef = useRef(false);
   const [rememberedWallet, setRememberedWallet] = useState<WalletProfile | null>(() => judges ? null : loadWalletProfile());
   const [profileLinkBusy, setProfileLinkBusy] = useState(false);
@@ -438,27 +441,48 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const runAction = (fn: () => void | Promise<void>) => {
+  const runAction = (fn: () => void | Promise<void>, actionKey?: string) => {
     const live = !judges && (google.signedIn || account.authenticated || custodialLiveRef.current);
-    if (live && actionBusyRef.current) return;
-    try {
-      const r = fn();
-      if (live && r && typeof (r as Promise<void>).then === "function") {
-        actionBusyRef.current = true;
-        setActionBusy(true);
-        void (r as Promise<void>).finally(() => {
-          actionBusyRef.current = false;
-          setActionBusy(false);
-          if (google.signedIn) refreshGoogleStatus();
-        }).catch(() => {
-          // The original promise is reported below.
-        });
+    const report = (err: unknown) => pushToast("danger", "Action Blocked", err instanceof Error ? err.message : "Operation failed.");
+    if (!live) {
+      try {
+        const r = fn();
+        if (r && typeof (r as Promise<void>).catch === "function") (r as Promise<void>).catch(report);
+      } catch (err) {
+        report(err);
       }
-      if (r && typeof (r as Promise<void>).catch === "function") {
-        (r as Promise<void>).catch((err) => pushToast("danger", "Action Blocked", err instanceof Error ? err.message : "Operation failed."));
+      return;
+    }
+    const key = actionGuard.currentKey(actionKey);
+    if (key && actionGuard.has(key)) return;
+    if (actionGuard.count() >= 20) {
+      pushToast("danger", "Action Blocked", "Several actions are still being sent. Please wait a few seconds and try again.");
+      return;
+    }
+    const token = key ?? "action:" + crypto.randomUUID();
+    const identity = actionIdentity.current;
+    const previous = actionQueue.current;
+    try {
+      // Stellar transactions from one account must use consecutive sequence numbers.
+      // Other buttons remain usable; their custodial transactions wait in order.
+      const r: void | Promise<void> = previous
+        ? previous.then(() => {
+            if (actionIdentity.current !== identity) throw new Error("Your signed-in account changed. Nothing was sent.");
+            return fn();
+          })
+        : fn();
+      if (r && typeof (r as Promise<void>).then === "function") {
+        actionGuard.start(token);
+        const done = (r as Promise<void>).catch(report).finally(() => {
+          actionGuard.finish(token);
+          if (actionQueue.current === done) actionQueue.current = null;
+          if (google.signedIn) refreshGoogleStatus();
+        });
+        if (custodialQueue || custodialLiveRef.current || previous) actionQueue.current = done;
       }
     } catch (err) {
-      pushToast("danger", "Action Blocked", err instanceof Error ? err.message : "Operation failed.");
+      actionGuard.finish(token);
+      report(err);
     }
   };
 
@@ -967,8 +991,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   }
 
   return (
-    <div className={judges ? "app-shell judges-mode" : "app-shell"} aria-busy={actionBusy || undefined}>
-      {!judges && <ActionBusyGuard busy={actionBusy} />}
+    <div className={judges ? "app-shell judges-mode" : "app-shell"}>
+      {!judges && <ActionBusyNote count={busyActions} />}
       {judges && (
         <JudgesPanel
           view={view}
@@ -1073,7 +1097,6 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             hideWalletChip={!judges && google.signedIn}
             depositCap={judges ? undefined : { deposited: capSnap?.deposited ?? 0n, roundId: capSnap?.roundId ?? world.roundId }}
             custodialWalletBalance={googleMode ? googleUsdcStroops : undefined}
-            actionBusy={actionBusy}
             onDeposit={(amt) =>
               runAction(async () => {
                 if (googleMode && googleUsdcStroops !== null && amt > googleUsdcStroops) {
@@ -1087,14 +1110,14 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                 setWorld((w) => depositCash(w, w.activeProfileId, amt));
                 if (!judges) handleDepositRecorded(amt);
                 pushToast("success", "Deposit Complete", `Added ${formatUsdc(amt)} to your vault.`);
-              })
+              }, "deposit")
             }
             onWithdraw={(amt) =>
               runAction(async () => {
                 if (!(await custodialGate("withdraw_cash", { amount: amt.toString() }))) return;
                 setWorld((w) => withdrawCash(w, w.activeProfileId, amt));
                 pushToast("success", "Withdrawal Complete", `Withdrew ${formatUsdc(amt)} unlocked USDC.`);
-              })
+              }, "withdraw")
             }
             onLock={(amt) =>
               runAction(async () => {
@@ -1114,7 +1137,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                 if (!(await custodialGate("lock_cash", { amount: amt.toString() }))) return;
                 setWorld((w) => lockCash(w, w.activeProfileId, amt));
                 pushToast("gold", "Vault Updated", `Locked balance set to ${formatUsdc(amt)}.`);
-              })
+              }, "lock")
             }
           />
         )}
@@ -1134,7 +1157,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                   setWorld((w) => hireUnits(w, w.activeProfileId, unit, qty));
                 }
                 pushToast("success", "Crew Recruited", `Hired ${qty} ${unit}(s).`);
-              })
+              }, "hire:" + unit)
             }
           />
         )}
@@ -1166,7 +1189,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                     `Full fee (${formatUsdc(fee)}) transferred to target. No intel revealed.`
                   );
                 }
-              })
+              }, "scout:" + targetId)
             }
             onAttack={(targetId: string, method: AttackMethod, force: UnitForce) =>
               runAction(async () => {
@@ -1215,7 +1238,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                     `Defender held the line against your ATK ${res.outcome.attackPower}.`
                   );
                 }
-              })
+              }, "attack:" + targetId)
             }
           />
         )}
@@ -1236,7 +1259,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                     ? "+15% attack power for the next 5 minutes."
                     : "+15% defense power for the next 5 minutes."
                 );
-              })
+              }, "bounty:" + reward)
             }
           />
         )}

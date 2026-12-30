@@ -9,7 +9,7 @@
  * - The server builds the transaction from validated parameters; client XDR is rejected.
  * - Testnet passphrase is hard-coded; the built envelope is re-inspected before signing.
  * - The decrypted seed lives only in memory for the duration of the request.
- * - Per-user and per-IP rate limits, idempotency keys, amount bounds, and the $1,000 per-round
+ * - Per-player rate limits (per serverless instance), idempotency keys, amount bounds, and the $1,000 per-round
  *   deposit cap enforced server-side for deposit_cash and create_enterprise.
  * - Never returns or logs the secret or the custodial address.
  */
@@ -49,11 +49,10 @@ import { createActionLimiter, type ActionLimiter } from "./_lib/custodialLimits.
 export const RPC_URL = "https://soroban-testnet.stellar.org";
 export const HORIZON_URL = "https://horizon-testnet.stellar.org";
 export const CAP_STROOPS = 10_000_000_000n;
-const IP_LIMIT_PER_MIN = 360;
 const ANON_IP_LIMIT_PER_MIN = 60;
-const READ_LIMIT_PER_MIN = 120;
-const REQUEST_LIMIT_PER_MIN = 60;
-const REFUNDED_FAILURES_PER_MIN = 15;
+const READ_LIMIT_PER_MIN = 300;
+// Outer ceiling for malformed, replayed, or rejected requests; accepted actions are limited separately.
+const REQUEST_LIMIT_PER_MIN = 300;
 const IDEM_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 export interface CustodialDeps extends Omit<HandlerDeps, "env"> {
@@ -181,13 +180,7 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
   const userLimiter = deps.rateLimiter ?? userLimiterDefault;
   const ipLimiter = ipLimiterDefault;
   // Injected limiters preserve per-test isolation; production uses the shared token bucket.
-  const injected = deps.rateLimiter;
-  const actionLimiter: ActionLimiter = deps.actionLimiter ?? (injected
-    ? {
-        take: (key, t) => injected.check("custodial-user:" + key, 30, 60_000, t),
-        refund: () => {},
-      }
-    : actionLimiterDefault);
+  const actionLimiter: ActionLimiter = deps.actionLimiter ?? (deps.rateLimiter ? createActionLimiter() : actionLimiterDefault);
 
   return async function custodialHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
     applySecurityHeaders(req, res);
@@ -198,17 +191,12 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
       res.setHeader("Allow", "GET, POST, OPTIONS");
       return sendJson(res, 405, { error: "Method not allowed." });
     }
-    const ip = getClientIp(req);
-    const ipRate = ipLimiter.check("custodial-ip:" + ip, IP_LIMIT_PER_MIN, 60_000, now());
-    if (!ipRate.allowed) {
-      res.setHeader("Retry-After", String(ipRate.retryAfterSec));
-      return sendJson(res, 429, { error: "Too many requests. Please wait " + ipRate.retryAfterSec + " seconds and try again." });
-    }
     const env = getEnv();
     const config = getSupabaseConfig(env as Record<string, string | undefined>);
     const sub = await readGoogleSession(req, env as Record<string, string | undefined>, now());
     if (!sub) {
-      const anon = ipLimiter.check("custodial-anon:" + ip, ANON_IP_LIMIT_PER_MIN, 60_000, now());
+      // Only anonymous requests are limited by IP.
+      const anon = ipLimiter.check("custodial-anon:" + getClientIp(req), ANON_IP_LIMIT_PER_MIN, 60_000, now());
       if (!anon.allowed) {
         res.setHeader("Retry-After", String(anon.retryAfterSec));
         return sendJson(res, 429, { error: "Too many requests. Please wait " + anon.retryAfterSec + " seconds and try again." });
@@ -383,16 +371,9 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     } catch {
       return sendJson(res, 502, { error: "Could not start action." });
     }
-    const userRate = actionLimiter.take(sub, now());
+    const userRate = actionLimiter.take("google:" + sub, now());
     // finish() also closes the claimed record if this request is rate limited.
-    let actionRefunded = false;
     const finish = async (status: "submitted" | "failed", txHash: string | null) => {
-      if (status === "failed" && txHash === null && userRate.allowed && !actionRefunded) {
-        actionRefunded = true;
-        // A failed action that never reached the chain gives its token back, within a separate abuse limit.
-        if (userLimiter.check("custodial-failed:" + sub, REFUNDED_FAILURES_PER_MIN, 60_000, now()).allowed)
-          actionLimiter.refund(sub, now());
-      }
       try {
         await sbPatchReturning(fetchImpl, config, "me_custodial_actions", "google_user_id=eq." + sub + "&idempotency_key=eq." + idem, { status, tx_hash: txHash, updated_at: new Date(now()).toISOString() });
       } catch {
@@ -403,7 +384,7 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     if (!userRate.allowed) {
       await finish("failed", null);
       res.setHeader("Retry-After", String(userRate.retryAfterSec));
-      return sendJson(res, 429, { error: "Too many actions. Please wait " + userRate.retryAfterSec + " seconds and try again.", retry_after: userRate.retryAfterSec });
+      return sendJson(res, 429, { error: "Too many actions. Please wait " + userRate.retryAfterSec + (userRate.retryAfterSec === 1 ? " second" : " seconds") + " and try again.", retry_after: userRate.retryAfterSec });
     }
 
     // Deposit cap (server-side) for deposits.

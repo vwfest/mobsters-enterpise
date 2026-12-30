@@ -11,7 +11,7 @@ vi.mock("react", async (importOriginal) => {
 });
 
 import { HqPanel } from "../src/components/HqPanel";
-import { ActionBusyGuard } from "../src/components/ActionBusyGuard";
+import { createButtonGuard } from "../src/components/ActionBusyGuard";
 import { createJudgesWorld } from "../src/engine/judgesDemo";
 import { getFogOfWarView } from "../src/engine/gameEngine";
 import { ONE_USDC } from "../src/engine/constants";
@@ -20,14 +20,14 @@ import { fetchDepositCap } from "../src/engine/depositCapClient";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("custodial deposit controls", () => {
-  const render = (balance: bigint | null | undefined, busy = false, deposited = 100n * ONE_USDC) => {
+  const render = (balance: bigint | null | undefined, deposited = 100n * ONE_USDC) => {
     const w = createJudgesWorld();
     const view = getFogOfWarView(w);
     const noop = () => {};
     return renderToStaticMarkup(
       <HqPanel view={view} nextMoveDismissed onDismissNextMove={noop} onDeposit={noop} onWithdraw={noop} onLock={noop}
         onNavigate={noop} wallet={{ connected: false } as any} onOpenWallet={noop}
-        depositCap={{ deposited, roundId: view.roundId }} custodialWalletBalance={balance} actionBusy={busy} />
+        depositCap={{ deposited, roundId: view.roundId }} custodialWalletBalance={balance} />
     );
   };
   const depositButton = (html: string) => {
@@ -45,14 +45,13 @@ describe("custodial deposit controls", () => {
     for (const balance of [25n * ONE_USDC, 100n * ONE_USDC]) {
       expect(depositButton(render(balance))).toMatchObject({ text: "Deposit $25.00", disabled: false });
     }
-    expect(depositButton(render(100n * ONE_USDC, true)).disabled).toBe(true);
     expect(render(null)).toContain("Testnet wallet balance unavailable.");
     expect(render(undefined)).not.toContain("custodial-wallet-balance");
   });
 
   it("shows $900 remaining after a $100 initial deposit", () => {
     expect(render(0n)).toContain("Round deposit room left: $900 of $1,000");
-    expect(depositButton(render(0n, false, 1000n * ONE_USDC)).disabled).toBe(true);
+    expect(depositButton(render(0n, 1000n * ONE_USDC)).disabled).toBe(true);
   });
 
   it("requests the Google account cap and makes no requests in the judges sandbox", async () => {
@@ -68,54 +67,95 @@ describe("custodial deposit controls", () => {
 });
 
 describe("in-flight button guard", () => {
-  it("disables game buttons, preserves navigation, and restores the latest disabled state", () => {
-    class Fake extends EventTarget {
-      disabled: boolean;
-      attrs = new Map<string, string>();
-      constructor(public kind: string, disabled = false) { super(); this.disabled = disabled; this["__reactProps$test"].disabled = disabled; }
-      "__reactProps$test" = { disabled: false };
-      getAttribute(k: string) { return this.attrs.get(k) ?? null; }
-      setAttribute(k: string, v: string) { this.attrs.set(k, v); }
-      removeAttribute(k: string) { this.attrs.delete(k); }
-      closest(selector: string) {
-        if (selector === ".app-shell") return this;
-        if (selector === "button") return this;
-        return this.kind === "nav" && selector.includes("nav") ? this : null;
-      }
+  class Fake extends EventTarget {
+    disabled: boolean;
+    isConnected = true;
+    textContent = "";
+    className = "";
+    attrs = new Map<string, string>();
+    "__reactProps$test" = { disabled: false };
+    constructor(public kind: string, disabled = false, label = "") {
+      super();
+      this.disabled = disabled;
+      this.textContent = label;
+      this["__reactProps$test"].disabled = disabled;
     }
-    const action = new Fake("action");
-    const already = new Fake("action", true);
-    const nav = new Fake("nav");
-    const body = new EventTarget();
-    let disconnected = false;
-    class Observer {
-      observe() {}
-      disconnect() { disconnected = true; }
+    getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+    removeAttribute(k: string) { this.attrs.delete(k); }
+    closest(selector: string) {
+      if (selector === ".app-shell" || selector === "button") return this;
+      return null;
     }
+  }
+
+  function setup(buttons: Fake[]) {
+    const doc = new EventTarget() as EventTarget & Record<string, any>;
+    doc.body = {};
+    doc.querySelectorAll = () => buttons;
+    class Observer { observe() {} disconnect() {} }
     vi.stubGlobal("Element", Fake);
     vi.stubGlobal("MutationObserver", Observer);
-    vi.stubGlobal("document", {
-      body,
-      querySelectorAll: () => [action, already, nav],
-      addEventListener: body.addEventListener.bind(body),
-      removeEventListener: body.removeEventListener.bind(body),
-    });
+    vi.stubGlobal("document", doc);
+    const guard = createButtonGuard();
+    const unmount = guard.mount();
+    const click = (b: Fake) => {
+      const e = new Event("click", { cancelable: true });
+      Object.defineProperty(e, "target", { value: b });
+      doc.dispatchEvent(e);
+      return e;
+    };
+    return { guard, unmount, click };
+  }
 
-    ActionBusyGuard({ busy: true });
-    const cleanup = hooks.effect!();
-    expect(action.disabled).toBe(true);
-    expect(already.disabled).toBe(true);
+  it("locks only the initiating button and restores each button independently", () => {
+    const deposit = new Fake("deposit", false, "Deposit");
+    const withdraw = new Fake("withdraw", false, "Withdraw");
+    const already = new Fake("already", true, "Unavailable");
+    const nav = new Fake("nav", false, "Navigate");
+    const { guard, unmount, click } = setup([deposit, withdraw, already, nav]);
+
+    click(deposit);
+    guard.start(guard.currentKey("deposit")!);
+    expect(deposit.disabled).toBe(true);
+    expect(withdraw.disabled).toBe(false);
     expect(nav.disabled).toBe(false);
+    expect(click(deposit).defaultPrevented).toBe(true);
+    expect(guard.has("deposit")).toBe(true);
 
-    action["__reactProps$test"].disabled = true;
-    already["__reactProps$test"].disabled = false;
-    if (cleanup) cleanup();
-    expect(disconnected).toBe(true);
-    expect(action.disabled).toBe(true);
-    expect(already.disabled).toBe(false);
-    expect(action.getAttribute("aria-busy")).toBeNull();
+    expect(click(withdraw).defaultPrevented).toBe(false);
+    guard.start("withdraw");
+    expect(withdraw.disabled).toBe(true);
 
-    expect(ActionBusyGuard({ busy: false })).toBeNull();
-    expect(hooks.effect!()).toBeUndefined();
+    guard.finish("withdraw");
+    expect(withdraw.disabled).toBe(false);
+    expect(deposit.disabled).toBe(true);
+
+    deposit["__reactProps$test"].disabled = true;
+    guard.finish("deposit");
+    expect(deposit.disabled).toBe(true);
+    expect(deposit.getAttribute("aria-busy")).toBeNull();
+    expect(already.disabled).toBe(true);
+    expect(guard.count()).toBe(0);
+    unmount();
+  });
+
+  it("keeps a remounted pending control disabled and re-enables it afterward", () => {
+    const original = new Fake("a", false, "Hire");
+    const buttons = [original];
+    const { guard, unmount, click } = setup(buttons);
+    click(original);
+    guard.start("hire");
+    original.isConnected = false;
+    const replacement = new Fake("a", false, "Hire");
+    buttons[0] = replacement;
+    // Starting another action reapplies pending locks.
+    click(new Fake("b", false, "Other"));
+    guard.start("other");
+    expect(replacement.disabled).toBe(true);
+    guard.finish("hire");
+    expect(replacement.disabled).toBe(false);
+    guard.finish("other");
+    unmount();
   });
 });

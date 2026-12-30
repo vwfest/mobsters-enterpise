@@ -5,6 +5,7 @@ import { issueGoogleSession } from "../api/_lib/googleJwt";
 import { encryptSeed, generateTestnetKeypair } from "../api/_lib/custody";
 import { decodeStellarPublicKey } from "../api/_lib/auth";
 import { b64ToBytes } from "../api/_lib/txGuard";
+import type { ActionLimiter } from "../api/_lib/custodialLimits";
 
 const SB = "https://hihzwgdplltwpzdnzvaa.supabase.co";
 const SUB = "11111111-2222-4333-8444-555555555555";
@@ -100,8 +101,8 @@ async function world(opts: { funded?: boolean; simError?: boolean; sendStatus?: 
 
 async function cookie(sub = SUB) { return "me_google=" + (await issueGoogleSession(ENV, sub, T0)); }
 
-async function call(w: Awaited<ReturnType<typeof world>>, body: unknown, o: { cookie?: string; method?: string; headers?: Record<string, string>; env?: any; limiter?: any } = {}) {
-  const h = createCustodialHandler({ env: () => o.env ?? ENV, fetchImpl: w.fetchImpl as any, now: () => T0, sleep: async () => {}, rateLimiter: o.limiter ?? createRateLimiter(100000) });
+async function call(w: Awaited<ReturnType<typeof world>>, body: unknown, o: { cookie?: string; method?: string; headers?: Record<string, string>; env?: any; limiter?: any; actionLimiter?: ActionLimiter } = {}) {
+  const h = createCustodialHandler({ env: () => o.env ?? ENV, fetchImpl: w.fetchImpl as any, now: () => T0, sleep: async () => {}, rateLimiter: o.limiter ?? createRateLimiter(100000), actionLimiter: o.actionLimiter });
   const m = mockRes();
   await h({ method: o.method ?? "POST", headers: { cookie: o.cookie ?? (await cookie()), ...(o.headers ?? {}) }, body }, m.res);
   return m;
@@ -190,17 +191,19 @@ describe("/api/custodial", () => {
   it("rate limits per user", async () => {
     const w = await world();
     const limiter = createRateLimiter();
-    let limited = 0;
-    for (let i = 0; i < 35; i++) {
-      const r = await call(w, { action: "lock_cash", params: { amount: 1 }, idempotency_key: "rate-" + String(i).padStart(5, "0") }, { limiter });
-      if (i < 30) expect(r.statusCode).not.toBe(429);
-      if (r.statusCode === 429) limited++;
+    const { createActionLimiter } = await import("../api/_lib/custodialLimits");
+    const actionLimiter = createActionLimiter();
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await call(w, { action: "lock_cash", params: { amount: 1 }, idempotency_key: "rate-" + String(i).padStart(5, "0") }, { limiter, actionLimiter, headers: { "x-forwarded-for": "10.0.0." + (i + 1) } });
+      statuses.push(r.statusCode);
     }
-    expect(limited).toBe(5);
+    expect(statuses.slice(0, 3).every((s) => s === 200)).toBe(true);
+    expect(statuses[3]).toBe(429);
   });
   it("STRESS: 300 requests across keys keep idempotency and never leak secrets", async () => {
     const w = await world();
-    const rs = await Promise.all(Array.from({ length: 300 }, (_, i) => call(w, { action: "lock_cash", params: { amount: 1 + (i % 7) }, idempotency_key: "stress-" + String(i % 60).padStart(4, "0") }, { headers: { "x-forwarded-for": "10.2." + (i % 250) + ".9" } })));
+    const rs = await Promise.all(Array.from({ length: 300 }, (_, i) => call(w, { action: "lock_cash", params: { amount: 1 + (i % 7) }, idempotency_key: "stress-" + String(i % 60).padStart(4, "0") }, { headers: { "x-forwarded-for": "10.2." + (i % 250) + ".9" }, actionLimiter: { take: () => ({ allowed: true, retryAfterSec: 0 }) } })));
     expect(w.sent.length).toBe(60);
     for (const r of rs) {
       expect([200, 409]).toContain(r.statusCode);
@@ -217,45 +220,49 @@ describe("/api/custodial", () => {
 void OTHER;
 
 describe("/api/custodial gameplay limits and token errors", () => {
-  it("limits each user with a refillable action bucket and reports a wait time", async () => {
+  it("enforces 3 actions per second through the endpoint, independent of other users on the same IP", async () => {
     const { createActionLimiter } = await import("../api/_lib/custodialLimits");
+    const { encryptSeed, generateTestnetKeypair } = await import("../api/_lib/custody");
     const w = await world();
-    const actionLimiter = createActionLimiter(2, 30);
-    const h = createCustodialHandler({ env: () => ENV, fetchImpl: w.fetchImpl as any, now: () => T0, sleep: async () => {}, actionLimiter });
-    const c = await cookie();
-    const send = async (n: number) => {
-      let status = 0; let body: any = null;
+    const other = "22222222-2222-4333-8444-555555555555";
+    const kp = await generateTestnetKeypair();
+    w.accounts.push({ ...w.accounts[0], google_user_id: other, public_key: kp.publicKey, ...(await encryptSeed(ENV, other, kp.seed))! });
+    let time = T0;
+    const h = createCustodialHandler({ env: () => ENV, fetchImpl: w.fetchImpl as any, now: () => time, sleep: async () => {}, actionLimiter: createActionLimiter() });
+    let n = 0;
+    const send = async (sub = SUB, key = "limit-key-" + ++n) => {
       const headers: Record<string, unknown> = {};
-      const res: ApiResponse = { setHeader(k: string, v: any) { headers[k] = v; }, status(c: number) { status = c; return res; }, json(p: unknown) { body = p; }, end() {} } as any;
-      await h({ method: "POST", headers: { cookie: c }, body: { action: "withdraw_cash", params: { amount: "1" }, idempotency_key: "limit-key-" + n } }, res);
-      return { status, body, headers };
+      const m = mockRes();
+      m.res.setHeader = (k: string, v: any) => { headers[k] = v; };
+      await h({ method: "POST", headers: { cookie: await cookie(sub), "x-forwarded-for": "203.0.113.1" }, body: { action: "withdraw_cash", params: { amount: "1" }, idempotency_key: key } }, m.res);
+      return { status: m.statusCode, body: m.body, headers };
     };
-    expect((await send(1)).status).toBe(200);
-    expect((await send(2)).status).toBe(200);
-    const blocked = await send(3);
+    for (let i = 0; i < 3; i++) expect((await send()).status).toBe(200);
+    const blocked = await send();
     expect(blocked.status).toBe(429);
-    expect(blocked.body.error).toMatch(/wait 2 seconds/);
-    expect(String(blocked.headers["Retry-After"])).toBe("2");
-    expect(w.sent).toHaveLength(2);
-    // Replaying a completed request does not submit again.
-    expect((await send(1)).status).toBe(200);
-    expect(w.sent).toHaveLength(2);
+    expect(blocked.body.error).toBe("Too many actions. Please wait 1 second and try again.");
+    expect(String(blocked.headers["Retry-After"])).toBe("1");
+    expect(w.sent).toHaveLength(3);
+    expect((await send(other)).status).toBe(200);
+    expect((await send(SUB, "limit-key-1")).status).toBe(200);
+    expect(w.sent).toHaveLength(4);
+    time += 1000;
+    for (let i = 0; i < 3; i++) expect((await send()).status).toBe(200);
+    expect((await send()).status).toBe(429);
   });
 
-  it("refunds failed unsubmitted actions but still stops repeated failures", async () => {
+  it("counts failed unsubmitted actions toward the same limit", async () => {
     const { createActionLimiter } = await import("../api/_lib/custodialLimits");
     const w = await world({ simError: true });
-    const actionLimiter = createActionLimiter(2, 30);
-    const h = createCustodialHandler({ env: () => ENV, fetchImpl: w.fetchImpl as any, now: () => T0, sleep: async () => {}, actionLimiter });
+    const h = createCustodialHandler({ env: () => ENV, fetchImpl: w.fetchImpl as any, now: () => T0, sleep: async () => {}, actionLimiter: createActionLimiter() });
     const c = await cookie();
     const statuses: number[] = [];
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 5; i++) {
       const m = mockRes();
       await h({ method: "POST", headers: { cookie: c }, body: { action: "withdraw_cash", params: { amount: "1" }, idempotency_key: "failed-key-" + i } }, m.res);
       statuses.push(m.statusCode);
     }
-    expect(statuses.slice(0, 17).every((s) => s === 422)).toBe(true);
-    expect(statuses.slice(17).every((s) => s === 429)).toBe(true);
+    expect(statuses).toEqual([422, 422, 422, 429, 429]);
     expect(w.sent).toHaveLength(0);
   });
 

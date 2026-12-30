@@ -29,7 +29,6 @@ interface HqPanelProps {
   /** Hide the wallet chip when signed in with Google. */
   hideWalletChip?: boolean;
   custodialWalletBalance?: bigint | null;
-  actionBusy?: boolean;
 }
 
 const VAULT_PRESETS = [
@@ -51,7 +50,6 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   depositCap,
   hideWalletChip,
   custodialWalletBalance,
-  actionBusy = false,
 }) => {
   const [selectedAmt, setSelectedAmt] = useState<bigint>(25n * ONE_USDC);
   const ent = view.myEnterprise;
@@ -292,7 +290,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
           <button
             type="button"
             className="btn btn-gold"
-            disabled={actionBusy || roundEnded || ent.settled || capReached || depositAmt <= 0n || (typeof custodialWalletBalance === "bigint" && depositAmt > custodialWalletBalance)}
+            disabled={roundEnded || ent.settled || capReached || depositAmt <= 0n || (typeof custodialWalletBalance === "bigint" && depositAmt > custodialWalletBalance)}
             onClick={() => {
               if (capReached || depositAmt <= 0n) return;
               onDeposit(depositAmt);
@@ -304,7 +302,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
           <button
             type="button"
             className="btn btn-emerald"
-            disabled={actionBusy || view.myUnlockedCash < selectedAmt}
+            disabled={view.myUnlockedCash < selectedAmt}
             onClick={() => onWithdraw(selectedAmt)}
           >
             Withdraw {formatUsdc(selectedAmt)}
@@ -312,7 +310,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
           <button
             type="button"
             className="btn btn-ghost"
-            disabled={actionBusy || roundEnded || ent.settled || (custodialWalletBalance !== undefined && ent.lockedCash >= ent.cash / 2n)}
+            disabled={roundEnded || ent.settled || (custodialWalletBalance !== undefined && ent.lockedCash >= ent.cash / 2n)}
             onClick={() => onLock(ent.cash / 2n)}
             title="Lock 50% of your vault. On Testnet, locked funds remain locked until the round is settled."
           >

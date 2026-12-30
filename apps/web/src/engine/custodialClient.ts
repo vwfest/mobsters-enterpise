@@ -32,28 +32,46 @@ export async function fetchCustodialStatus(): Promise<{ available: boolean; fund
   }
 }
 
-let custodialInFlight = false;
+const pendingActions = new Set<string>();
+let actionTail: Promise<void> = Promise.resolve();
+let activeActions = 0;
 
 export async function custodialAction(action: string, params: Record<string, unknown>): Promise<CustodialResult> {
-  if (!isJudgesPath()) {
-    if (custodialInFlight) return { ok: false, error: "Another action is still being sent. Please wait." };
-  }
   if (isJudgesPath()) return { ok: false, error: "Not available here." };
-  custodialInFlight = true;
+  const key = action + ":" + JSON.stringify(params);
+  if (pendingActions.has(key)) return { ok: false, error: "This action is already being sent. Please wait." };
+  pendingActions.add(key);
+
+  const send = async (): Promise<CustodialResult> => {
+    if (isJudgesPath()) return { ok: false, error: "Not available here." };
+    try {
+      const r = await fetch("/api/custodial", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, params, network: CUSTODIAL_NETWORK, idempotency_key: idemKey() }),
+      });
+      const d = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!r.ok) {
+        if (typeof d.error === "string") return { ok: false, error: d.error };
+        return { ok: false, error: r.status === 429 ? "Too many actions. Please wait a few seconds and try again." : "Testnet action failed." };
+      }
+      return { ok: true, txHash: typeof d.tx_hash === "string" ? d.tx_hash : undefined };
+    } catch {
+      return { ok: false, error: "Network error." };
+    }
+  };
+
+  activeActions++;
+  // Preserve Testnet account sequence order when different buttons are clicked.
+  const previous = activeActions > 1 ? actionTail : null;
+  const result = previous ? previous.then(send) : send();
+  actionTail = result.then(() => {}, () => {});
   try {
-    const r = await fetch("/api/custodial", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, params, network: CUSTODIAL_NETWORK, idempotency_key: idemKey() }),
-    });
-    const d = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!r.ok) return { ok: false, error: typeof d.error === "string" ? d.error : "Testnet action failed." };
-    return { ok: true, txHash: typeof d.tx_hash === "string" ? d.tx_hash : undefined };
-  } catch {
-    return { ok: false, error: "Network error." };
+    return await result;
   } finally {
-    custodialInFlight = false;
+    pendingActions.delete(key);
+    activeActions--;
   }
 }
 

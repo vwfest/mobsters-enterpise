@@ -28,6 +28,7 @@ import {
 } from "./_lib/auth.js";
 import { loadUsernames, sbSelect, usernameForWallet } from "./_lib/store.js";
 import { readGoogleSession } from "./_lib/googleJwt.js";
+import { createActionLimiter } from "./_lib/custodialLimits.js";
 import { publicName, publicRecordId } from "./_lib/publicIds.js";
 
 const OPAQUE_RE = /^p_[A-Za-z0-9_-]{22}$/;
@@ -37,6 +38,7 @@ export interface AttacksDeps extends Omit<HandlerDeps, "env"> {
 }
 
 const MAX_BODY_BYTES = 12_288;
+const defaultActionLimiter = createActionLimiter();
 const READ_LIMIT_PER_MIN = 180;
 const WRITE_LIMIT_PER_MIN = 40;
 const WINDOW_MS = 60_000;
@@ -163,6 +165,7 @@ export function createAttacksHandler(deps: AttacksDeps = {}) {
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const now = deps.now ?? Date.now;
   const limiter = deps.rateLimiter ?? defaultRateLimiter;
+  const actionLimiter = deps.rateLimiter ? createActionLimiter() : defaultActionLimiter;
 
   return async function attacksHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
     applySecurityHeaders(req, res);
@@ -179,12 +182,15 @@ export function createAttacksHandler(deps: AttacksDeps = {}) {
       return;
     }
 
-    const ip = getClientIp(req);
-    const limit = method === "POST" ? WRITE_LIMIT_PER_MIN : READ_LIMIT_PER_MIN;
-    const rate = limiter.check(`attacks:${method}:${ip}`, limit, WINDOW_MS, now());
+    const limiterNow = now();
+    const authWallet = await readSession(req, getEnv(), limiterNow);
+    const authGoogle = authWallet ? null : await readGoogleSession(req, getEnv(), limiterNow);
+    const player = authWallet ? "wallet:" + authWallet.w : authGoogle ? "google:" + authGoogle : null;
+    const limit = player ? (method === "POST" ? 300 : READ_LIMIT_PER_MIN) : (method === "POST" ? WRITE_LIMIT_PER_MIN : READ_LIMIT_PER_MIN);
+    const rate = limiter.check("attacks:" + method + ":" + (player ?? "ip:" + getClientIp(req)), limit, WINDOW_MS, limiterNow);
     if (!rate.allowed) {
       res.setHeader("Retry-After", String(rate.retryAfterSec));
-      sendJson(res, 429, { error: "Too many requests. Please slow down." });
+      sendJson(res, 429, { error: "Too many requests. Please wait " + rate.retryAfterSec + " seconds and try again." });
       return;
     }
 
@@ -389,6 +395,12 @@ export function createAttacksHandler(deps: AttacksDeps = {}) {
       // The attacker is always the verified session wallet; the body cannot spoof it.
       if (record.defender_id === (session ? session.w : "google:" + googleSub)) {
         sendJson(res, 400, { error: "attacker_id and defender_id must differ." });
+        return;
+      }
+      const actionRate = actionLimiter.take(session ? "wallet:" + session.w : "google:" + googleSub, now());
+      if (!actionRate.allowed) {
+        res.setHeader("Retry-After", String(actionRate.retryAfterSec));
+        sendJson(res, 429, { error: "Too many actions. Please wait " + actionRate.retryAfterSec + (actionRate.retryAfterSec === 1 ? " second" : " seconds") + " and try again." });
         return;
       }
       record.attacker_id = session ? session.w : "google:" + googleSub;
