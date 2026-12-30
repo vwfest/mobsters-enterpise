@@ -875,21 +875,21 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         <div className="footer-links">
           <a className="game-home-link" href="/">Home</a>
           <span aria-hidden="true">·</span>
-          <button
+          {judges ? (<button
             type="button"
             className={`footer-link ${activePage === "terms" ? "active" : ""}`}
             onClick={() => navigate("terms")}
           >
             Terms of Service
-          </button>
+          </button>) : (<a className="footer-link" href="/terms">Terms of Service</a>)}
           <span aria-hidden="true">·</span>
-          <button
+          {judges ? (<button
             type="button"
             className={`footer-link ${activePage === "privacy" ? "active" : ""}`}
             onClick={() => navigate("privacy")}
           >
             Privacy Policy
-          </button>
+          </button>) : (<a className="footer-link" href="/privacy">Privacy Policy</a>)}
           <span aria-hidden="true">·</span>
           <button
             type="button"

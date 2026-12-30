@@ -1,6 +1,6 @@
 import { GAMEPLAY_PAGES, LEGAL_PAGES } from "./router";
 
-export type AppRoute = "landing" | "play" | "judges";
+export type AppRoute = "landing" | "play" | "judges" | "privacy" | "terms";
 
 const LEGACY_HASHES = new Set<string>([
   ...GAMEPLAY_PAGES,
@@ -29,6 +29,8 @@ export function resolveRoute(pathname: string, hash: string): AppRoute {
   const path = normalizePath(pathname);
   if (path === "/judges") return "judges";
   if (path === "/play") return "play";
+  if (path === "/privacy") return "privacy";
+  if (path === "/terms") return "terms";
   if (path === "/" || path === "/index.html") {
     return isLegacyGameHash(hash) ? "play" : "landing";
   }

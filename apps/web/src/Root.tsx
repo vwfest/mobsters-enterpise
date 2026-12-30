@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { App } from "./App";
 import { LandingPage } from "./components/LandingPage";
+import { PublicLegalPage } from "./components/PublicLegalPage";
 import { normalizePath, resolveRoute } from "./engine/routes";
 
 export interface RootLocation {
@@ -46,5 +47,6 @@ export const Root: React.FC<{ location?: RootLocation }> = ({ location }) => {
   }, [location, current, route]);
 
   if (route === "landing") return <LandingPage />;
+  if (route === "privacy" || route === "terms") return <PublicLegalPage page={route} />;
   return <App key={route} judges={route === "judges"} />;
 };

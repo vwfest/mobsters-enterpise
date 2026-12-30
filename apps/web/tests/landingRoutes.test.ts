@@ -17,9 +17,11 @@ describe("landing page and routes", () => {
     expect(html).toContain('href="/judges"');
     expect(html).toContain("Hackathon Judges");
     expect(html).toContain("test USDC has no real value");
-    for (const page of ["guide", "terms", "privacy", "risk"]) {
+    for (const page of ["guide", "risk"]) {
       expect(html).toContain('href="/play#' + page + '"');
     }
+    expect(html).toContain('href="/terms"');
+    expect(html).toContain('href="/privacy"');
   });
 
   it("opens existing game deep links from old and new URLs", () => {
