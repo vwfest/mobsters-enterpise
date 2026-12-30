@@ -31,10 +31,12 @@ import {
 } from "./_lib/googleJwt.js";
 import { sbPatchReturning, sbSelect } from "./_lib/store.js";
 import type { HandlerDeps } from "./_lib/supabase.js";
+import { ensureCustodialAccount, readCustodyEnv, type CustodyEnv } from "./_lib/custody.js";
 
 export interface GoogleDeps extends Omit<HandlerDeps, "env"> {
   env?: () => GoogleEnv;
   jwks?: () => Promise<import("./_lib/googleJwt.js").Jwk[] | null>;
+  custodyEnv?: () => CustodyEnv;
 }
 
 const LIMIT_PER_MIN = 30;
@@ -151,9 +153,14 @@ export function createGoogleHandler(deps: GoogleDeps = {}) {
       const token = await issueGoogleSession(env, claims.sub, now());
       if (!token) return sendJson(res, 503, { error: "Sessions are not configured." });
       res.setHeader("Set-Cookie", googleCookieHeader(token, GOOGLE_TTL_SEC));
+      // Step 3: provision the server-held TESTNET account. Failure never blocks sign-in;
+      // the result (and never the address or secret) is reported as a status flag.
+      let custodial: "ready" | "pending" | "unavailable" = "unavailable";
+      const prov = await ensureCustodialAccount(fetchImpl, config, (deps.custodyEnv ?? readCustodyEnv)(), claims.sub, now());
+      if (prov.ok) custodial = prov.funded ? "ready" : "pending";
       try {
         const row = await rowBy(fetchImpl, config, "google_user_id", claims.sub);
-        return sendJson(res, 200, { enabled: true, signed_in: true, username: row?.username ?? null, linked_wallet: Boolean(row?.wallet_address) });
+        return sendJson(res, 200, { enabled: true, signed_in: true, username: row?.username ?? null, linked_wallet: Boolean(row?.wallet_address), custodial });
       } catch {
         return sendJson(res, 502, { error: "Account service unavailable." });
       }
