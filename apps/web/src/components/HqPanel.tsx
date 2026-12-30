@@ -26,6 +26,8 @@ interface HqPanelProps {
   onOpenWallet: () => void;
   /** Website-only round deposit cap (omitted in the judges demo). */
   depositCap?: { deposited: bigint; roundId: number } | null;
+  /** Hide the wallet chip when signed in with Google. */
+  hideWalletChip?: boolean;
 }
 
 const VAULT_PRESETS = [
@@ -45,6 +47,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   wallet,
   onOpenWallet,
   depositCap,
+  hideWalletChip,
 }) => {
   const [selectedAmt, setSelectedAmt] = useState<bigint>(25n * ONE_USDC);
   const ent = view.myEnterprise;
@@ -116,7 +119,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
         <div className="hq-hero-scrim" aria-hidden="true" />
         <div className="hq-hero-content">
           <div className="hq-hero-brand">
-            <span className="hq-hero-eyebrow">STELLAR SOROBAN · REAL 1:1 USDC</span>
+            <span className="hq-hero-eyebrow">STELLAR SOROBAN · TESTNET · TEST USDC</span>
             <h1 className="hq-hero-wordmark">
               <span className="wordmark-silver">mobsters-</span>
               <span className="wordmark-crimson">enterpise</span>
@@ -126,6 +129,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
             </p>
           </div>
           <div className="hq-hero-status">
+            {!hideWalletChip && (
             <button
               type="button"
               className={`hq-hero-chip hq-wallet-chip ${wallet.connected ? "emerald" : ""}`}
@@ -142,6 +146,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
                 "Connect Wallet"
               )}
             </button>
+            )}
             <span className={`hq-hero-chip ${view.myProtectionActive ? "emerald" : "crimson"}`}>
               {view.finalShieldsDown
                 ? "Shields down: final 24h"

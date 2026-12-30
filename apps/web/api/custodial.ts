@@ -30,6 +30,7 @@ import { sbInsert, sbPatchReturning, sbSelect } from "./_lib/store.js";
 import { custodyConfigured, decryptSeed, importSeedForSigning, loadCustodial, readCustodyEnv, type CustodyEnv } from "./_lib/custody.js";
 import {
   BASE_FEE,
+  decodeAccountId,
   GAME_CONTRACT,
   TESTNET_PASSPHRASE,
   b64ToBytes,
@@ -173,6 +174,24 @@ function attachSignature(unsignedEnvelopeB64: string, publicKeyRaw: Uint8Array, 
   return bytesToB64(out);
 }
 
+
+const CONTRACT_ERRORS: Record<number, string> = {
+  7: "Your syndicate already exists on this contract.",
+  8: "No enterprise on this contract yet. Create your syndicate first (needs Test USDC: claim the starter pack first).",
+  9: "Not enough turns.",
+  10: "Not enough unlocked cash.",
+  13: "That target is protected by its new-enterprise shield.",
+  17: "This round has ended.",
+  27: "Syndicate Rank gap is too large for that attack.",
+};
+export function contractErrorText(simError: string): string {
+  const m = /Error\(Contract, #(\d+)\)/.exec(simError);
+  const code = m ? Number(m[1]) : null;
+  if (code !== null && CONTRACT_ERRORS[code]) return CONTRACT_ERRORS[code];
+  if (/trustline entry is missing/i.test(simError)) return "Your Testnet account has no Test USDC trustline yet. Claim the starter pack first.";
+  return code !== null ? "The game rejected this action (contract error #" + code + ")." : "The game rejected this action.";
+}
+
 export function createCustodialHandler(deps: CustodialDeps = {}) {
   const getEnv = deps.env ?? (() => ({ ...readCustodyEnv(), ...(readProcEnv()) }));
   const fetchImpl = (deps.fetchImpl ?? globalThis.fetch.bind(globalThis)) as typeof fetch;
@@ -214,7 +233,33 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
       return sendJson(res, 502, { error: "Account service unavailable." });
     }
 
-    if (method === "GET") return sendJson(res, 200, { available: Boolean(row), funded: Boolean(row?.funded_at) });
+    if (method === "GET") {
+      let hasEnterprise: boolean | null = null;
+      if (row?.funded_at) {
+        try {
+          const sequence = await accountSequence(fetchImpl, row.public_key);
+          if (sequence !== null) {
+            const me = decodeAccountId(row.public_key);
+            if (me) {
+              const envl = buildInvokeTransaction({
+                sourcePublicKey: row.public_key,
+                sequence,
+                action: { fn: "get_my_enterprise", args: [{ k: "account", raw: me }] },
+                networkPassphrase: TESTNET_PASSPHRASE,
+                nowSec: Math.floor(now() / 1000),
+                maxTimeSec: Math.floor(now() / 1000) + 60,
+              });
+              const sim = await rpc(fetchImpl, "simulateTransaction", { transaction: envl });
+              if (sim && typeof sim.error === "string") hasEnterprise = /Error\(Contract, #8\)/.test(sim.error) ? false : null;
+              else if (sim && typeof sim.transactionData === "string") hasEnterprise = true;
+            }
+          }
+        } catch {
+          hasEnterprise = null;
+        }
+      }
+      return sendJson(res, 200, { available: Boolean(row), funded: Boolean(row?.funded_at), has_enterprise: hasEnterprise });
+    }
     if (!row) return sendJson(res, 409, { error: "No Testnet account yet. Sign in with Google again." });
     if (!row.funded_at) return sendJson(res, 409, { error: "Your Testnet account is still being funded. Try again shortly." });
 
@@ -389,7 +434,7 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
       const sim = await rpc(fetchImpl, "simulateTransaction", { transaction: simEnvelope });
       if (!sim || typeof sim.error === "string" || typeof sim.transactionData !== "string") {
         await finish("failed", null);
-        return sendJson(res, 422, { error: "The game rejected this action." });
+        return sendJson(res, 422, { error: contractErrorText(sim && typeof sim.error === "string" ? sim.error : "") });
       }
       const results = Array.isArray(sim.results) ? (sim.results as Record<string, unknown>[]) : [];
       const auth = Array.isArray(results[0]?.auth) ? (results[0].auth as unknown[]).filter((a): a is string => typeof a === "string") : [];

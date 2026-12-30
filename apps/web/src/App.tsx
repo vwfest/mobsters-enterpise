@@ -187,6 +187,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const [google, setGoogle] = useState<GoogleState>(GOOGLE_SIGNED_OUT);
   const [googleMsg, setGoogleMsg] = useState<string | null>(null);
   const [custodialLive, setCustodialLive] = useState(false);
+  const [googleEnterprise, setGoogleEnterprise] = useState<boolean | null>(null);
+  const [createBusy, setCreateBusy] = useState(false);
   const custodialLiveRef = useRef(false);
   const [rememberedWallet, setRememberedWallet] = useState<WalletProfile | null>(() => judges ? null : loadWalletProfile());
   const [profileLinkBusy, setProfileLinkBusy] = useState(false);
@@ -822,6 +824,39 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     };
   }, [judges]);
 
+  useEffect(() => {
+    if (judges || !google.signedIn) {
+      setGoogleEnterprise(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchCustodialStatus().then((st) => {
+      if (!cancelled) setGoogleEnterprise(st.hasEnterprise);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [judges, google.signedIn, google.username]);
+
+  const googleNeedsSyndicate = !judges && google.signedIn && !account.authenticated && googleEnterprise === false;
+
+  const createGoogleSyndicate = async () => {
+    if (createBusy) return;
+    setCreateBusy(true);
+    try {
+      const raw = (google.username ?? "Syndicate").replace(/[^A-Za-z0-9 _-]/g, "").slice(0, 32);
+      const r = await custodialAction("create_enterprise", { name: raw.length >= 3 ? raw : "Syndicate", initial_deposit: "1000000000" });
+      if (!r.ok) {
+        pushToast("danger", "Could Not Create Syndicate", r.error ?? "Please try again.");
+        return;
+      }
+      setGoogleEnterprise(true);
+      pushToast("success", "Syndicate Created", "Your syndicate is live on Testnet.");
+    } finally {
+      setCreateBusy(false);
+    }
+  };
+
   const handleGoogleClaimed = (username: string) => {
     setGoogle((prev) => ({ ...prev, signedIn: true, username }));
     pushToast("success", "Username Claimed", "You are now known as " + username + ".");
@@ -829,7 +864,21 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
   /** Runs a custodial Testnet action first when Google-only live mode is on. */
   const custodialGate = async (action: string, params: Record<string, unknown>): Promise<boolean> => {
-    if (judges || !custodialLiveRef.current) return true;
+    if (judges) return true;
+    if (google.signedIn && !account.authenticated) {
+      if (googleEnterprise === false) {
+        pushToast("danger", "No Syndicate Yet", "No enterprise on this contract yet. Create your syndicate (needs Test USDC: claim the starter pack first).");
+        return false;
+      }
+      const gr = await custodialAction(action, params);
+      if (!gr.ok) {
+        pushToast("danger", "Testnet Action Failed", gr.error ?? "Please try again.");
+        if (/No enterprise on this contract/.test(gr.error ?? "")) setGoogleEnterprise(false);
+        return false;
+      }
+      return true;
+    }
+    if (!custodialLiveRef.current) return true;
     const r = await custodialAction(action, params);
     if (!r.ok) {
       pushToast("danger", "Testnet Action Failed", r.error ?? "Please try again.");
@@ -972,6 +1021,16 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       </nav>
 
       <main className="page-stage">
+        {googleNeedsSyndicate && (
+          <section className="play-signin-card" data-testid="create-syndicate" role="status">
+            <h2>Create your syndicate</h2>
+            <p className="card-sub">No enterprise on this contract yet. Creating one needs Test USDC: claim the starter pack first.</p>
+            <button type="button" className="btn btn-gold" disabled={createBusy} onClick={() => { void createGoogleSyndicate(); }} data-testid="create-syndicate-btn">
+              {createBusy ? "Creating…" : "Create your syndicate (100 Test USDC)"}
+            </button>
+          </section>
+        )}
+        {!googleNeedsSyndicate && (<>
         {activePage === "hq" && (
           <HqPanel
             view={view}
@@ -980,6 +1039,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             onNavigate={navigate}
             wallet={wallet}
             onOpenWallet={openWalletModal}
+            hideWalletChip={!judges && google.signedIn}
             depositCap={judges ? undefined : { deposited: capSnap?.deposited ?? 0n, roundId: capSnap?.roundId ?? world.roundId }}
             onDeposit={(amt) =>
               runAction(async () => {
@@ -1143,7 +1203,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         {activePage === "guide" && <GuidePanel onNavigate={navigate} />}
 
         {isLegalPage(activePage) && <LegalPages page={activePage} onNavigate={navigate} />}
-      </main>
+              </>)}
+</main>
 
       <footer className="site-footer" aria-label="Legal and Copyright">
         <div className="footer-links">

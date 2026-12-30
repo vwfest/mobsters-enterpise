@@ -189,7 +189,8 @@ export function buildTrustlineTx(i: { account: string; sequence: bigint; nowSec:
   w.raw(new TextEncoder().encode("USDC"));
   w.u32(0); w.raw(issuer);
   w.u64(9223372036854775807n); // max limit
-  w.u32(0);
+  w.u32(0); // transaction ext (v1)
+  w.u32(0); // signatures
   return bytesToB64(Uint8Array.from(w.p));
 }
 

@@ -25,6 +25,7 @@ export const ALLOWED_FUNCTIONS = [
   "claim_bounty",
   "attack",
   "scout_enterprise",
+  "get_my_enterprise", // read-only status check; never accepted from clients (parser has no case for it)
 ] as const;
 export type AllowedFunction = (typeof ALLOWED_FUNCTIONS)[number];
 
@@ -366,7 +367,7 @@ export function buildInvokeTransaction(input: BuildInput): string {
   w.u32(input.action.args.length);
   for (const a of input.action.args) writeScArg(w, a);
   writeAuth(w, input.authB64);
-  w.u32(0); // operation ext
+  // (no operation ext in TransactionV1)
   if (input.sorobanDataB64) {
     const sd = b64ToBytes(input.sorobanDataB64);
     if (!sd || sd.length > 16384) throw new Error("bad soroban data");

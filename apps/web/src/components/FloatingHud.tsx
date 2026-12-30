@@ -52,7 +52,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         <img src="/art/emblem.jpg" alt="mobsters-enterpise crest" className="hud-crest-img" width={36} height={36} />
         <span className="hud-title-wrap">
           <span className="hud-title">{PROJECT_NAME}</span>
-          <span className="hud-subtitle">Round #{view.roundId} · Real USDC Strategy</span>
+          <span className="hud-subtitle">Round #{view.roundId} · Test USDC Strategy</span>
         </span>
       </button>
 
