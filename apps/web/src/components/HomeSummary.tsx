@@ -1,3 +1,4 @@
+import { RoundHeader } from "./RoundHeader";
 import { formatUsdc, MAX_TURNS, RANK_TIER_SPECS } from "../engine/constants";
 import type { FogOfWarView } from "../engine/gameEngine";
 
@@ -41,7 +42,10 @@ export const HomeStats: React.FC<{ view: FogOfWarView }> = ({ view }) => {
 
 export const HomeSummary: React.FC<{ view: FogOfWarView }> = ({ view }) => (
   <div className="home-summary span-12">
-    <HomeJackpot view={view} />
+    <div className="home-overview">
+      <HomeJackpot view={view} />
+      <RoundHeader roundId={view.roundId} roundEnd={view.roundEnd} now={view.now} wallClockOffset={view.wallClockOffset} />
+    </div>
     <HomeStats view={view} />
   </div>
 );

@@ -1,3 +1,4 @@
+import { formatRoundCountdown, RoundHeader } from "../src/components/RoundHeader";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { HomeJackpot, HomeStats, HomeSummary } from "../src/components/HomeSummary";
@@ -54,5 +55,34 @@ describe("home stats strip", () => {
     expect(html).toContain('<dt>Defense</dt><dd class="emerald">' + view.myDefensePower.toLocaleString("en-US") + "</dd>");
     expect(html).toContain('<dt>Kill Points</dt><dd class="crimson">9</dd>');
     expect(html).toContain(RANK_TIER_SPECS[view.myRankTier].shortLabel);
+  });
+});
+
+describe("round countdown", () => {
+  it.each([
+    [0, { ended: true, urgent: false, days: 0, hours: 0, minutes: 0, seconds: 0 }],
+    [-120, { ended: true, urgent: false, days: 0, hours: 0, minutes: 0, seconds: 0 }],
+    [0.2, { ended: false, urgent: true, days: 0, hours: 0, minutes: 0, seconds: 1 }],
+    [1, { ended: false, urgent: true, days: 0, hours: 0, minutes: 0, seconds: 1 }],
+    [3599, { ended: false, urgent: true, days: 0, hours: 0, minutes: 59, seconds: 59 }],
+    [3600, { ended: false, urgent: false, days: 0, hours: 1, minutes: 0, seconds: 0 }],
+    [86400, { ended: false, urgent: false, days: 1, hours: 0, minutes: 0, seconds: 0 }],
+    [2 * 86400 + 3 * 3600 + 4 * 60 + 5, { ended: false, urgent: false, days: 2, hours: 3, minutes: 4, seconds: 5 }],
+    [Number.NaN, { ended: true, urgent: false, days: 0, hours: 0, minutes: 0, seconds: 0 }],
+    [Number.POSITIVE_INFINITY, { ended: true, urgent: false, days: 0, hours: 0, minutes: 0, seconds: 0 }],
+  ])("formats %s remaining seconds", (seconds, expected) => {
+    expect(formatRoundCountdown(seconds)).toEqual(expected);
+  });
+
+  it("renders round number, urgency, and ended states", () => {
+    const render = (left: number) => renderToStaticMarkup(
+      <RoundHeader roundId={3} roundEnd={10000} now={10000 - left} wallClockOffset={0} />
+    );
+    expect(render(90000)).toContain("Round #3");
+    expect(render(90000)).toContain("Days");
+    expect(render(59)).toContain("home-round urgent");
+    expect(render(3600)).not.toContain("urgent");
+    expect(render(0)).toContain("Round ended");
+    expect(render(-1)).toContain("home-round ended");
   });
 });
