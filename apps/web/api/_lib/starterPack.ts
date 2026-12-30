@@ -104,7 +104,7 @@ export function buildPackTransfer(i: TransferInput): string {
     if (!b || !b.length || b.length > 8192) throw new Error("bad auth");
     w.raw(b);
   }
-  w.u32(0);
+  // TransactionV1 operations have no extension; transaction ext follows directly.
   if (i.sorobanDataB64) {
     const sd = b64ToBytes(i.sorobanDataB64);
     if (!sd || sd.length > 16384) throw new Error("bad soroban data");
