@@ -17,6 +17,14 @@ import { TermsBanner } from "./components/TermsBanner";
 import { WalletModal } from "./components/WalletModal";
 import { UsernameGate } from "./components/UsernameGate";
 import {
+  CUSTODIAL_LABEL,
+  METHOD_TO_CHAIN,
+  REWARD_TO_CHAIN,
+  UNIT_TO_CHAIN,
+  custodialAction,
+  fetchCustodialStatus,
+} from "./engine/custodialClient";
+import {
   completeGoogleSignIn,
   fetchGoogleState,
   linkGoogleToWallet,
@@ -169,6 +177,9 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const liveReadyRef = useRef(liveReady);
   const [google, setGoogle] = useState<GoogleState>(GOOGLE_SIGNED_OUT);
   const [googleMsg, setGoogleMsg] = useState<string | null>(null);
+  const [custodialLive, setCustodialLive] = useState(false);
+  const custodialLiveRef = useRef(false);
+  custodialLiveRef.current = custodialLive && !wallet.connected;
   const [capSnap, setCapSnap] = useState<CapSnapshot | null>(null);
   const capRef = useRef<CapSnapshot | null>(null);
   const applyCap = (incoming: CapSnapshot | null) => {
@@ -398,9 +409,12 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const runAction = (fn: () => void) => {
+  const runAction = (fn: () => void | Promise<void>) => {
     try {
-      fn();
+      const r = fn();
+      if (r && typeof (r as Promise<void>).catch === "function") {
+        (r as Promise<void>).catch((err) => pushToast("danger", "Action Blocked", err instanceof Error ? err.message : "Operation failed."));
+      }
     } catch (err) {
       pushToast("danger", "Action Blocked", err instanceof Error ? err.message : "Operation failed.");
     }
@@ -566,6 +580,17 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     pushToast("success", "Username Claimed", "You are now known as " + username + ".");
   };
 
+  /** Runs a custodial Testnet action first when Google-only live mode is on. */
+  const custodialGate = async (action: string, params: Record<string, unknown>): Promise<boolean> => {
+    if (judges || !custodialLiveRef.current) return true;
+    const r = await custodialAction(action, params);
+    if (!r.ok) {
+      pushToast("danger", "Testnet Action Failed", r.error ?? "Please try again.");
+      return false;
+    }
+    return true;
+  };
+
   const resetJudges = () => {
     const fresh = resetJudgesDemo();
     clearJudgesAlerts();
@@ -628,7 +653,29 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
       {!judges && google.signedIn && google.username && !wallet.connected && (
         <div className="google-sandbox-note" role="status" data-testid="google-sandbox-note">
-          Signed in with Google as {google.username}. Connect Freighter to play live. Until then you are playing locally in Sandbox.
+          {custodialLive ? (
+            <>
+              <strong data-testid="custodial-label">{CUSTODIAL_LABEL}</strong>{" "}
+              Playing live on Testnet as {google.username} with a Testnet account held by the game.
+            </>
+          ) : (
+            <>
+              Signed in with Google as {google.username}. You are playing locally in Sandbox.{" "}
+              <button
+                type="button"
+                className="btn"
+                data-testid="custodial-live-btn"
+                onClick={() => {
+                  void fetchCustodialStatus().then((st) => {
+                    if (st.available && st.funded) setCustodialLive(true);
+                    else pushToast("gold", "Testnet Account Not Ready", "Your Testnet account is not ready yet. Connect Freighter to play live instead.");
+                  });
+                }}
+              >
+                Play live (Testnet account)
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -656,23 +703,26 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             onOpenWallet={openWalletModal}
             depositCap={judges ? undefined : { deposited: capSnap?.deposited ?? 0n, roundId: capSnap?.roundId ?? world.roundId }}
             onDeposit={(amt) =>
-              runAction(() => {
+              runAction(async () => {
                 if (!judges && !canDeposit(capRef.current?.deposited ?? 0n, amt)) {
                   throw new Error("Round limit reached ($1,000). Deposits reset when a new round starts.");
                 }
+                if (!(await custodialGate("deposit_cash", { amount: amt.toString() }))) return;
                 setWorld((w) => depositCash(w, w.activeProfileId, amt));
                 if (!judges) handleDepositRecorded(amt);
                 pushToast("success", "Deposit Complete", `Added ${formatUsdc(amt)} to your vault.`);
               })
             }
             onWithdraw={(amt) =>
-              runAction(() => {
+              runAction(async () => {
+                if (!(await custodialGate("withdraw_cash", { amount: amt.toString() }))) return;
                 setWorld((w) => withdrawCash(w, w.activeProfileId, amt));
                 pushToast("success", "Withdrawal Complete", `Withdrew ${formatUsdc(amt)} unlocked USDC.`);
               })
             }
             onLock={(amt) =>
-              runAction(() => {
+              runAction(async () => {
+                if (!(await custodialGate("lock_cash", { amount: amt.toString() }))) return;
                 setWorld((w) => lockCash(w, w.activeProfileId, amt));
                 pushToast("gold", "Vault Updated", `Locked balance set to ${formatUsdc(amt)}.`);
               })
@@ -684,7 +734,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
           <CrewPanel
             view={view}
             onHire={(unit: UnitType, qty: number) =>
-              runAction(() => {
+              runAction(async () => {
+                if (!(await custodialGate("hire_units", { unit_type: UNIT_TO_CHAIN[unit], amount: qty }))) return;
                 if (judges) {
                   const hired = hireUnits(syncRealTime(worldRef.current, Date.now()), worldRef.current.activeProfileId, unit, qty);
                   worldRef.current = hired;
@@ -705,8 +756,10 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             view={view}
             presenceById={presenceById}
             onScout={(targetId: string, fee: bigint) =>
-              runAction(() => {
+              runAction(async () => {
                 const current = syncRealTime(worldRef.current, Date.now());
+                const tName = current.enterprises[targetId]?.name ?? "";
+                if (!(await custodialGate("scout_enterprise", { target_username: tName, fee_usdc: fee.toString() }))) return;
                 const res = scoutEnterprise(current, current.activeProfileId, targetId, fee);
                 worldRef.current = res.world;
                 setWorld(res.world);
@@ -727,8 +780,17 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
               })
             }
             onAttack={(targetId: string, method: AttackMethod, force: UnitForce) =>
-              runAction(() => {
+              runAction(async () => {
                 const current = syncRealTime(worldRef.current, Date.now());
+                const dName = current.enterprises[targetId]?.name ?? "";
+                if (
+                  !(await custodialGate("attack", {
+                    defender_username: dName,
+                    method: METHOD_TO_CHAIN[method],
+                    sent_units: { hitmen: force.hitmen, thugs: force.thugs, bodyguards: force.bodyguards },
+                  }))
+                )
+                  return;
                 const res = attackEnterprise(current, current.activeProfileId, targetId, method, force);
                 worldRef.current = res.world;
                 setWorld(res.world);
@@ -773,7 +835,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
           <BountiesPanel
             view={view}
             onClaimBounty={(reward: BountyReward) =>
-              runAction(() => {
+              runAction(async () => {
+                if (!(await custodialGate("claim_bounty", { reward: REWARD_TO_CHAIN[reward] }))) return;
                 setWorld((w) => claimBounty(w, w.activeProfileId, reward));
                 pushToast(
                   "success",

@@ -211,10 +211,35 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     const body = parsed.data;
     const idem = body.idempotency_key;
     if (typeof idem !== "string" || !IDEM_RE.test(idem)) return sendJson(res, 400, { error: "A valid idempotency_key is required." });
-    const v = validateAction(row.public_key, body);
+    // Targets arrive as usernames (addresses are never exposed to clients). Resolve server-side.
+    let resolvedBody: Record<string, unknown> = body;
+    const paramsIn = body.params && typeof body.params === "object" && !Array.isArray(body.params) ? (body.params as Record<string, unknown>) : null;
+    if ((body.action === "attack" || body.action === "scout_enterprise") && paramsIn) {
+      const field = body.action === "attack" ? "defender" : "target";
+      const uname = paramsIn[field + "_username"];
+      if (typeof uname !== "string" || !/^[A-Za-z0-9_]{3,20}$/.test(uname) || field in paramsIn) {
+        return sendJson(res, 400, { error: "Choose a target player by username." });
+      }
+      try {
+        const rows = await sbSelect(fetchImpl, config, "me_usernames", "select=wallet_address,google_user_id&username_key=eq." + uname.toLowerCase() + "&limit=1");
+        const t = rows[0] as Record<string, unknown> | undefined;
+        let addr: string | null = t && typeof t.wallet_address === "string" ? t.wallet_address : null;
+        if (!addr && t && typeof t.google_user_id === "string") {
+          const c = await loadCustodial(fetchImpl, config, t.google_user_id);
+          addr = c?.public_key ?? null;
+        }
+        if (!addr) return sendJson(res, 404, { error: "That player has no live Testnet account." });
+        const { [field + "_username"]: _drop, ...rest } = paramsIn;
+        void _drop;
+        resolvedBody = { ...body, params: { ...rest, [field]: addr } };
+      } catch {
+        return sendJson(res, 502, { error: "Target lookup unavailable." });
+      }
+    }
+    const v = validateAction(row.public_key, resolvedBody);
     if (!v.ok) return sendJson(res, 400, { error: v.error });
     const action = v.action;
-    const requestHash = await sha256Hex(canonical(action.fn, body.params));
+    const requestHash = await sha256Hex(canonical(action.fn, paramsIn ?? body.params));
 
     // Idempotency: claim the key first; replays return the stored outcome.
     try {

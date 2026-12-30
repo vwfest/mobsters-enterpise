@@ -2266,3 +2266,4 @@ body::before {
 .google-signin-box { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid rgba(240,195,106,0.25); }
 .google-sandbox-note { margin: 8px 12px; padding: 8px 12px; font-size: 13px; border: 1px solid rgba(240,195,106,0.45); border-radius: 8px; color: var(--gold-bright, #f0c36a); }
 .google-signin-box .btn { background: transparent; color: var(--gold-bright, #f0c36a); border-color: rgba(240,195,106,0.45); }
+.google-sandbox-note .btn { margin-left: 8px; padding: 4px 10px; font-size: 12px; background: transparent; color: var(--gold-bright, #f0c36a); border-color: rgba(240,195,106,0.45); }
