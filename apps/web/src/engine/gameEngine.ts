@@ -145,6 +145,8 @@ export interface FogOfWarView {
   roundEnd: number;
   now: number;
   bountyPool: bigint;
+  /** Anonymous jackpot amount only; never identifies the holder. */
+  botThiefStash: bigint;
   myEnterprise: Enterprise;
   myAttackPower: number;
   myDefensePower: number;
@@ -1239,6 +1241,7 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
     roundEnd: world.roundEnd,
     now: world.now,
     bountyPool: world.bountyPool,
+    botThiefStash: world.enterprises[world.botThiefId]?.cash ?? 0n,
     myEnterprise,
     myAttackPower: computeAttackPower(myEnterprise),
     myDefensePower: computeDefensePower(myEnterprise),

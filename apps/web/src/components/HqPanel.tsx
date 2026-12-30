@@ -4,6 +4,7 @@ import type { FogOfWarView } from "../engine/gameEngine";
 import type { PageKey } from "../engine/router";
 import { ShieldArt, VaultArt } from "./Icons";
 import { HqTurnRegen } from "./TurnRegen";
+import { HomeSummary } from "./HomeSummary";
 import { shortenAddress, walletModeLabel, type WalletSession } from "../engine/wallet";
 
 interface HqPanelProps {
@@ -140,6 +141,8 @@ export const HqPanel: React.FC<HqPanelProps> = ({
           </div>
         </div>
       </section>
+
+      <HomeSummary view={view} />
 
       {/* Guided Next Move Banner */}
       {!nextMoveDismissed && (
