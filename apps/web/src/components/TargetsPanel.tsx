@@ -111,6 +111,9 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                         <ShieldArt size={12} /> {formatDuration(shieldLeft)}
                       </span>
                     )}
+                    {view.finalShieldsDown && !entry.publicInfo.settled && (
+                      <span className="tag crimson" data-testid="shields-down-tag">Shields down: final 24h</span>
+                    )}
                   </div>
                   <div className="card-sub">
                     Record: {entry.publicInfo.wins}W / {entry.publicInfo.losses}L

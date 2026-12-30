@@ -2271,3 +2271,8 @@ body::before {
 .starter-pack-label { color: var(--gold-bright, #f0c36a); font-weight: 700; }
 .starter-pack .btn { padding: 4px 10px; font-size: 12px; background: transparent; color: var(--gold-bright, #f0c36a); border-color: rgba(240,195,106,0.45); }
 .starter-pack a { color: var(--gold-bright, #f0c36a); }
+
+.final-shields-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 12px; padding: 8px 12px; font-size: 13px; border: 1px solid rgba(220, 60, 60, 0.55); border-radius: 8px; background: rgba(120, 20, 20, 0.25); }
+.final-shields-banner strong { color: #ff8a8a; }
+.final-shields-detail { opacity: 0.9; }
+.final-shields-countdown { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; }

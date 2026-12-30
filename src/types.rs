@@ -22,6 +22,9 @@ pub const STARTING_TURNS: u32 = 25;
 /// New-enterprise attack protection window: 24 hours (86,400 seconds).
 pub const PROTECTION_DURATION_SECS: u64 = 86_400;
 
+/// Final stretch of a round during which every new-enterprise shield is down: 24 hours.
+pub const FINAL_SHIELDS_DOWN_SECS: u64 = 86_400;
+
 /// Exact duration of a competitive round: 3 days / 72 hours (259,200 seconds).
 pub const ROUND_DURATION_SECS: u64 = 259_200;
 

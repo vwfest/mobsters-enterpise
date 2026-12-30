@@ -128,3 +128,32 @@ describe("redeploy-testnet.sh guards", () => {
     expect(code).not.toMatch(/set -x|keys show|keys secret|--secret/i);
   });
 });
+
+describe("redeploy-testnet.sh --reuse-sac issuer guard", () => {
+  const script = path.join(ROOT, "scripts/redeploy-testnet.sh");
+  const ids = ["--admin", "me-admin-1798619469", "--bot", "me-bot-1798619469", "--alice", "me-alice-1798619469", "--bob", "me-bob-1798619469"];
+  it("dry run advertises SAC reuse and changes nothing", () => {
+    const before = execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" });
+    const r = spawnSync("bash", [script, "--reuse-sac"], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("Reuse the Test USDC SAC");
+    expect(execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" })).toBe(before);
+  });
+  it("refuses --reuse-sac when the issuer identity is not the recorded Test USDC issuer", () => {
+    const before = execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" });
+    const manifestBefore = fs.readFileSync(path.join(ROOT, "testnet-deployment.json"), "utf8");
+    const r = spawnSync("bash", [script, "--execute", "--reuse-sac", "--issuer", "me-issuer-1798574889", ...ids], { encoding: "utf8", timeout: 240000 });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("is not the issuer of the recorded Test USDC");
+    expect(fs.existsSync(path.join(ROOT, ".redeploy-testnet-state.json"))).toBe(false);
+    expect(fs.readFileSync(path.join(ROOT, "testnet-deployment.json"), "utf8")).toBe(manifestBefore);
+    expect(execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" })).toBe(before);
+  });
+  it("checks the reused SAC reports the recorded asset before deploying", () => {
+    const src = fs.readFileSync(script, "utf8");
+    const guard = src.indexOf("does not report asset");
+    const deploy = src.indexOf("stellar contract deploy");
+    expect(guard).toBeGreaterThan(0);
+    expect(deploy).toBeGreaterThan(guard);
+  });
+});

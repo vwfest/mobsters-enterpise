@@ -52,7 +52,8 @@ use crate::types::{
     BOT_THIEF_MIN_BODYGUARDS, BOT_THIEF_MIN_THUGS, BOT_THIEF_REBUILD_SLICE_PCT,
     BOT_THIEF_SIPHON_PCT, BOT_THIEF_UNIT_REBUILD_COST, BOUNTY_BONUS_TURNS, BOUNTY_COST_TURNS,
     BOUNTY_BOOST_DURATION_SECS, BOUNTY_COOLDOWN_SECS, DEFAULT_BOUNTY_USDC_COST, DEFAULT_HIRE_USDC_COST, DEFAULT_MIN_SCOUT_FEE,
-    MAX_NAME_LEN, MAX_PENDING_BONUS_TURNS, MAX_TURNS, PROTECTION_DURATION_SECS,
+    FINAL_SHIELDS_DOWN_SECS, MAX_NAME_LEN, MAX_PENDING_BONUS_TURNS, MAX_TURNS,
+    PROTECTION_DURATION_SECS,
     ROUND_DURATION_SECS, SCOUT_BPS_DENOMINATOR, SCOUT_MAX_CHANCE_BPS, SCOUT_MIN_CHANCE_BPS,
     STARTING_TURNS, THUG_DEFENSE, TURNS_PER_CYCLE, TURN_CYCLE_SECS,
 };
@@ -150,9 +151,7 @@ impl MobstersEnterpiseContract {
                 return Err(Error::EnterpriseAlreadyExists);
             }
 
-            let protection_until = now
-                .checked_add(PROTECTION_DURATION_SECS)
-                .ok_or(Error::ArithmeticOverflow)?;
+            let protection_until = new_enterprise_protection_until(now, config.round_end)?;
 
             let enterprise = Enterprise {
                 owner: owner.clone(),
@@ -712,8 +711,9 @@ impl MobstersEnterpiseContract {
             return Err(Error::AlreadySettled);
         }
 
-        // Enforce defender's 24-hour new-enterprise protection.
-        if now < defender.protection_until {
+        // Enforce defender's 24-hour new-enterprise protection, except during the final
+        // 24 hours of the round, when every new-enterprise shield is down.
+        if !final_shields_down(now, config.round_end) && now < defender.protection_until {
             return Err(Error::TargetProtected);
         }
 
@@ -1164,6 +1164,25 @@ impl MobstersEnterpiseContract {
 // Internal Helpers (Turn Accrual, Bot Thief Siphon/Maintenance, Scout Roll)
 // ---------------------------------------------------------------------------
 
+/// Returns true during the final 24 hours of a round: now >= round_end - 24h.
+/// In that window the 24-hour new-enterprise shield does not stop attacks.
+/// Syndicate Rank (+/-1 tier) protection is unaffected. Uses saturating
+/// subtraction so a malformed round_end can never underflow.
+pub fn final_shields_down(now: u64, round_end: u64) -> bool {
+    now >= round_end.saturating_sub(FINAL_SHIELDS_DOWN_SECS)
+}
+
+/// 24-hour shield for a newly created enterprise (or the respawned Bot Thief), unless the
+/// round is already in its final 24 hours, in which case the enterprise gets no shield
+/// (protection_until = now).
+fn new_enterprise_protection_until(now: u64, round_end: u64) -> Result<u64, Error> {
+    if final_shields_down(now, round_end) {
+        return Ok(now);
+    }
+    now.checked_add(PROTECTION_DURATION_SECS)
+        .ok_or(Error::ArithmeticOverflow)
+}
+
 /// Validates that an enterprise name is non-empty and within `MAX_NAME_LEN` bytes.
 fn validate_name(name: &String) -> Result<(), Error> {
     if name.is_empty() || name.len() > MAX_NAME_LEN {
@@ -1175,9 +1194,7 @@ fn validate_name(name: &String) -> Result<(), Error> {
 /// Spawns the disguised Bot Thief enterprise for `config.round_id` with its minimum
 /// garrison floor (8 Bodyguards + 6 Thugs = 110 defense power) and 24-hour protection.
 fn spawn_bot_thief(env: &Env, config: &mut GameConfig, now: u64) -> Result<(), Error> {
-    let protection_until = now
-        .checked_add(PROTECTION_DURATION_SECS)
-        .ok_or(Error::ArithmeticOverflow)?;
+    let protection_until = new_enterprise_protection_until(now, config.round_end)?;
 
     let mut bot_enterprise = Enterprise {
         owner: config.bot_thief.clone(),

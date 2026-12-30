@@ -506,6 +506,8 @@ fn test_anti_smurfing_peak_power_floor_blocks_tier_drop_farming() {
 fn test_bot_thief_huntable_by_all_tiers_and_disguised_rank() {
     let h = Harness::new();
     let don = h.create_player("High Roller", 1_000 * ONE_USDC);
+    // The victim joins at round start, so its shield has expired before the later rank check.
+    let victim = h.create_player("Unshielded Runner", 100 * ONE_USDC);
 
     h.advance_secs(PROTECTION_DURATION_SECS + 10 * 3600);
 
@@ -527,8 +529,8 @@ fn test_bot_thief_huntable_by_all_tiers_and_disguised_rank() {
     assert!(outcome.attacker_won);
 
     // Also verify a protected attacker blocked by RankGapTooLarge does NOT forfeit their 24h protection
-    let victim = h.create_player("Unshielded Runner", 100 * ONE_USDC);
-    h.advance_secs(PROTECTION_DURATION_SECS + 60); // Victim protection expired
+    // The victim is created at round start, so its shield has expired by now (34h10m),
+    // and the shielded capo is created before the final 24h window begins (48h).
     let shielded_capo = h.create_player("Shielded Capo", 500 * ONE_USDC);
     // Advance 6 hours (shielded_capo still has 18h protection left and accrues 900 turns)
     h.advance_secs(6 * 3600);

@@ -77,6 +77,8 @@ fi
 command -v stellar >/dev/null || { echo "ERROR: stellar CLI not found" >&2; exit 1; }
 command -v node >/dev/null || { echo "ERROR: node not found" >&2; exit 1; }
 
+STATE_EXISTED=0
+if [ -f "$STATE" ]; then STATE_EXISTED=1; fi
 if [ $FRESH -eq 1 ]; then rm -f "$STATE"; fi
 [ -f "$STATE" ] || echo '{}' > "$STATE"
 
@@ -111,10 +113,30 @@ echo "Admin: $ADMIN_ADDR | Issuer: $ISSUER_ADDR | Bot: $BOT_ADDR | A: $ALICE_ADD
 
 echo "=== [3/8] Test USDC SAC ==="
 USDC_ASSET="USDC:$ISSUER_ADDR"
+if [ $REUSE_SAC -eq 1 ]; then
+    # Reuse the Test USDC SAC recorded in testnet-deployment.json. Refuse unless the --issuer
+    # identity is that SAC's issuer and the SAC on-chain reports the same asset, so the
+    # manifest can never be rewritten to a different issuer or token.
+    REUSE_SAC_ID="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync("testnet-deployment.json","utf8")).contracts.usdcSac || "")')"
+    MANIFEST_ASSET="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync("testnet-deployment.json","utf8")).contracts.usdcAsset || "")')"
+    [[ "$REUSE_SAC_ID" =~ ^C[A-Z2-7]{55}$ ]] || { echo "ERROR: --reuse-sac: testnet-deployment.json has no valid usdcSac" >&2; exit 1; }
+    if [ "$MANIFEST_ASSET" != "$USDC_ASSET" ]; then
+      echo "ERROR: --reuse-sac: --issuer identity is not the issuer of the recorded Test USDC ($MANIFEST_ASSET). Nothing was deployed." >&2
+      if [ "$STATE_EXISTED" = "0" ]; then rm -f "$STATE"; fi
+      exit 1
+    fi
+    SAC_NAME="$(stellar contract invoke --id "$REUSE_SAC_ID" --source "$ADMIN_KEY" --network testnet --send=no -- name 2>/dev/null | tail -n 1 | tr -d '"[:space:]')"
+    if [ "$SAC_NAME" != "$MANIFEST_ASSET" ]; then
+      echo "ERROR: --reuse-sac: SAC $REUSE_SAC_ID does not report asset $MANIFEST_ASSET. Nothing was deployed." >&2
+      if [ "$STATE_EXISTED" = "0" ]; then rm -f "$STATE"; fi
+      exit 1
+    fi
+fi
+
 SAC_ID="$(state_get sac)"
 if [ -z "$SAC_ID" ]; then
   if [ $REUSE_SAC -eq 1 ]; then
-    SAC_ID="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync("testnet-deployment.json","utf8")).contracts.usdcSac)')"
+    SAC_ID="$REUSE_SAC_ID"
   else
     SAC_ID="$(stellar contract id asset --asset "$USDC_ASSET" --network testnet 2>/dev/null | tail -n 1 | tr -d '[:space:]')"
     if ! stellar contract invoke --id "$SAC_ID" --source "$ADMIN_KEY" --network testnet --send=no -- decimals >/dev/null 2>&1; then

@@ -171,6 +171,8 @@ export interface FogOfWarView {
   myNextTurnInSecs: number;
   wallClockOffset: number;
   myProtectionActive: boolean;
+  /** True during the final 24h of the round, when all new-enterprise shields are down. */
+  finalShieldsDown: boolean;
   /** Public directory — Bot Thief looks 100% identical to human syndicates. */
   directory: Array<{
     publicInfo: PublicEnterprise;
@@ -648,6 +650,27 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
   return seeded;
 }
 
+/**
+ * Final-24h rule: during the last 24 hours of a round (now >= roundEnd - 24h) every
+ * 24-hour new-enterprise shield is down, so anyone can be raided. Syndicate Rank
+ * (+/-1 tier) protection is unchanged. Mirrors final_shields_down in the contract.
+ */
+export const FINAL_SHIELDS_DOWN_SECS = PROTECTION_DURATION_SECS;
+
+export function isFinalShieldsDown(now: number, roundEnd: number): boolean {
+  if (!Number.isFinite(now) || !Number.isFinite(roundEnd)) return false;
+  return now >= roundEnd - FINAL_SHIELDS_DOWN_SECS && now < roundEnd;
+}
+
+/** True when an enterprise's 24h shield actually blocks raids right now. */
+export function isShieldActive(
+  now: number,
+  roundEnd: number,
+  protectionUntil: number
+): boolean {
+  return !isFinalShieldsDown(now, roundEnd) && now < protectionUntil;
+}
+
 export function createProfile(world: GameWorld, rawName: string, initialDeposit: bigint): GameWorld {
   if (world.now >= world.roundEnd) {
     throw new Error("Round has ended. Start a new round before creating a syndicate.");
@@ -677,7 +700,9 @@ export function createProfile(world: GameWorld, rawName: string, initialDeposit:
     turns: STARTING_TURNS,
     pendingBonusTurns: 0,
     lastTurnTs: next.now,
-    protectionUntil: next.now + PROTECTION_DURATION_SECS,
+    protectionUntil: isFinalShieldsDown(next.now, next.roundEnd)
+      ? next.now
+      : next.now + PROTECTION_DURATION_SECS,
     hitmen: 0,
     thugs: 0,
     bodyguards: 0,
@@ -1022,7 +1047,7 @@ export function attackEnterprise(
   if (!defender || defender.settled) {
     throw new Error("Target syndicate not active.");
   }
-  if (next.now < defender.protectionUntil) {
+  if (isShieldActive(next.now, next.roundEnd, defender.protectionUntil)) {
     throw new Error(`${defender.name} is under 24-hour protection.`);
   }
 
@@ -1303,7 +1328,7 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
       return {
         publicInfo,
         isSelf,
-        protectionActive: world.now < ent.protectionUntil,
+        protectionActive: isShieldActive(world.now, world.roundEnd, ent.protectionUntil),
         intel,
         canRaidByRank,
         rankStatus,
@@ -1334,7 +1359,8 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
       typeof world.wallClockSyncedAtMs === "number" && Number.isFinite(world.wallClockSyncedAtMs)
         ? world.now - world.wallClockSyncedAtMs / 1000
         : 0,
-    myProtectionActive: world.now < myEnterprise.protectionUntil,
+    myProtectionActive: isShieldActive(world.now, world.roundEnd, myEnterprise.protectionUntil),
+    finalShieldsDown: isFinalShieldsDown(world.now, world.roundEnd),
     directory,
     visibleLogs,
     solvency: checkSolvency(world),

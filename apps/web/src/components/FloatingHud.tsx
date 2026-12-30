@@ -96,7 +96,9 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         >
           <ShieldArt size={14} />
           <span>
-            {view.myProtectionActive ? `Shield ${formatDuration(shieldRemaining)}` : "Exposed"}
+            {view.finalShieldsDown
+              ? "Shields down: final 24h"
+              : view.myProtectionActive ? `Shield ${formatDuration(shieldRemaining)}` : "Exposed"}
           </span>
         </div>
 

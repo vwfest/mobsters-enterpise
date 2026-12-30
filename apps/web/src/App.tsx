@@ -5,6 +5,7 @@ import { BountiesPanel } from "./components/BountiesPanel";
 import { CrewPanel } from "./components/CrewPanel";
 import { DemoProofDrawer } from "./components/DemoProofDrawer";
 import { FloatingHud } from "./components/FloatingHud";
+import { FinalShieldsBanner } from "./components/FinalShieldsBanner";
 import { FloatingToasts, pushToastItem, type ToastItem } from "./components/FloatingToasts";
 import { GuidePanel } from "./components/GuidePanel";
 import { HqPanel } from "./components/HqPanel";
@@ -879,6 +880,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
           />
         }
       />
+
+      <FinalShieldsBanner view={view} />
 
       <FloatingToasts toasts={toasts} onDismiss={dismissToast} />
 

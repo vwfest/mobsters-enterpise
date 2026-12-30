@@ -70,7 +70,7 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
               <strong>3. 24-Hour New-Player Shield</strong>
             </div>
             <p className="card-sub">
-              Every new syndicate gets <strong>24 hours of full raid protection</strong> while building up. It drops early <strong>only</strong> if you choose to attack someone.
+              Every new syndicate gets <strong>24 hours of full raid protection</strong> while building up. It drops early <strong>only</strong> if you choose to attack someone. In the <strong>final 24 hours</strong> of each 72-hour round, every new-player shield goes down, so anyone can be raided, and syndicates that join during those final 24 hours get no shield. Syndicate Rank protection still applies.
             </p>
           </div>
         </div>
