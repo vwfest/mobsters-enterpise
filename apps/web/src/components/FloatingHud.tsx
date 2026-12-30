@@ -15,6 +15,7 @@ interface FloatingHudProps {
   onOpenLive: () => void;
   wallet: WalletSession;
   onOpenWallet: () => void;
+  alerts?: React.ReactNode;
 }
 
 export const FloatingHud: React.FC<FloatingHudProps> = ({
@@ -27,6 +28,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   onOpenLive,
   wallet,
   onOpenWallet,
+  alerts,
 }) => {
   const roundRemaining = Math.max(0, view.roundEnd - view.now);
   const myRank = RANK_TIER_SPECS[view.myRankTier];
@@ -92,6 +94,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           <span className="presence-dot online" aria-hidden="true" />
           <span>{onlineCount} Online</span>
         </button>
+
+        {alerts}
 
         <div className="hud-pill hud-round-pill" title="72-hour Round Clock">
           <ClockArt size={14} />

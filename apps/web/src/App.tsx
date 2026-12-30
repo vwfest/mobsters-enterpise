@@ -1,3 +1,5 @@
+import { RaidAlerts } from "./components/RaidAlerts";
+import { clearJudgesAlerts, collectRaidAlerts } from "./engine/raidAlerts";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BountiesPanel } from "./components/BountiesPanel";
 import { CrewPanel } from "./components/CrewPanel";
@@ -326,6 +328,14 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     return map;
   }, [presence]);
 
+  const raidAlerts = useMemo(() => collectRaidAlerts({
+    mode: judges ? "judges" : "play",
+    world,
+    remote: judges ? [] : remoteAttacks,
+    live: !judges && syncStatus === "live",
+    liveId: judges ? undefined : liveSyncPlayerId(world.activeProfileId, wallet),
+  }), [judges, world.activeProfileId, world.attackHistory, remoteAttacks, syncStatus, wallet]);
+
   const playableProfiles = useMemo(
     () =>
       world.enterpriseOrder
@@ -411,6 +421,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
   const resetJudges = () => {
     const fresh = resetJudgesDemo();
+    clearJudgesAlerts();
     worldRef.current = fresh;
     setWorld(fresh);
     setJudgesSteps([]);
@@ -443,6 +454,23 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         onOpenLive={() => navigate("live")}
         wallet={wallet}
         onOpenWallet={openWalletModal}
+        alerts={
+          <RaidAlerts
+            key={(judges ? "judges" : "play") + ":" + world.activeProfileId + ":" + (judges ? targetsVersion : 0)}
+            mode={judges ? "judges" : "play"}
+            profileId={world.activeProfileId}
+            profileName={view.myEnterprise.name}
+            alerts={raidAlerts}
+            now={view.now}
+            onNewHits={(fresh) => {
+              const a = fresh[0];
+              pushToast(a.won ? "success" : "danger", "Incoming Raid",
+                fresh.length === 1
+                  ? a.attackerName + " · " + a.method + " · " + (a.won ? "You defended your syndicate." : "Lost " + formatUsdc(a.lost) + " test USDC.")
+                  : fresh.length + " new raids targeted your syndicate.");
+            }}
+          />
+        }
       />
 
       <FloatingToasts toasts={toasts} onDismiss={dismissToast} />
