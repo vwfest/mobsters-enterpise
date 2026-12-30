@@ -1,3 +1,4 @@
+import { isJudgesPath } from "./judgesDemo";
 import type { RankTier } from "./constants";
 import type { AttackHistoryEntry } from "./attackHistory";
 import {
@@ -44,6 +45,8 @@ export interface RemoteAttackRecord {
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 function defaultFetch(): FetchLike | null {
+  // Defense in depth: the judges demo never reads or writes live feeds.
+  if (isJudgesPath()) return null;
   return typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null;
 }
 

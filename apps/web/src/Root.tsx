@@ -46,5 +46,5 @@ export const Root: React.FC<{ location?: RootLocation }> = ({ location }) => {
   }, [location, current, route]);
 
   if (route === "landing") return <LandingPage />;
-  return <App key={route} />;
+  return <App key={route} judges={route === "judges"} />;
 };

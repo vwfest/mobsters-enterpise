@@ -82,6 +82,11 @@ import {
   type PresenceStatus,
 } from "./engine/presence";
 import { connectFreighter } from "./engine/testnet";
+import { JudgesPanel } from "./components/JudgesPanel";
+import {
+  judgesAdapter, loadJudgesChecklist, loadJudgesWorld,
+  resetJudgesDemo, saveJudgesChecklist, saveJudgesWorld, type JudgesStep,
+} from "./engine/judgesDemo";
 import {
   aliasWalletSelf,
   bindAttackIdsToWallet,
@@ -107,8 +112,13 @@ const DESKTOP_TABS: Array<{ id: GameplayPageKey; label: string }> = [
   { id: "guide", label: "📖 How to Play" },
 ];
 
-export const App: React.FC = () => {
-  const [world, setWorld] = useState<GameWorld>(() => syncRealTime(loadWorld(), Date.now()));
+export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
+  const modeStorage = useMemo(() => (judges ? judgesAdapter() : undefined), [judges]);
+  const [world, setWorld] = useState<GameWorld>(() =>
+    judges ? loadJudgesWorld() : syncRealTime(loadWorld(), Date.now())
+  );
+  const [judgesSteps, setJudgesSteps] = useState<JudgesStep[]>(() => judges ? loadJudgesChecklist() : []);
+  const [targetsVersion, setTargetsVersion] = useState(0);
   const worldRef = useRef(world);
   worldRef.current = world;
   const [activePage, setActivePage] = useState<PageKey>(() =>
@@ -116,17 +126,15 @@ export const App: React.FC = () => {
   );
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [demoDrawerOpen, setDemoDrawerOpen] = useState(false);
-  const [termsAccepted, setTermsAccepted] = useState<boolean>(() => hasAcceptedTerms());
-  const [nextMoveDismissed, setNextMoveDismissedState] = useState<boolean>(() =>
-    isNextMoveDismissed()
-  );
+  const [termsAccepted, setTermsAccepted] = useState<boolean>(() => judges ? true : hasAcceptedTerms());
+  const [nextMoveDismissed, setNextMoveDismissedState] = useState<boolean>(() => judges ? true : isNextMoveDismissed());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [presenceBeats, setPresenceBeats] = useState<PresenceBeats>(() => loadPresence());
+  const [presenceBeats, setPresenceBeats] = useState<PresenceBeats>(() => judges ? {} : loadPresence());
   const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
   const [remotePlayers, setRemotePlayers] = useState<RemotePresencePlayer[]>([]);
   const [remoteAttacks, setRemoteAttacks] = useState<AttackHistoryEntry[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
-  const [wallet, setWallet] = useState<WalletSession>(() => loadWalletSession());
+  const [wallet, setWallet] = useState<WalletSession>(() => judges ? DISCONNECTED_WALLET : loadWalletSession());
   const walletRef = useRef(wallet);
   walletRef.current = wallet;
   const [walletModalOpen, setWalletModalOpen] = useState(false);
@@ -134,8 +142,23 @@ export const App: React.FC = () => {
   const [freighterError, setFreighterError] = useState<string | null>(null);
 
   useEffect(() => {
-    saveWorld(world);
-  }, [world]);
+    if (judges) saveJudgesWorld(world);
+    else saveWorld(world);
+  }, [world, judges]);
+
+  useEffect(() => {
+    if (judges && activePage === "live") {
+      setJudgesSteps((prev) => prev.includes("history") ? prev : [...prev, "history"]);
+    }
+  }, [judges, activePage]);
+  useEffect(() => {
+    if (judges) saveJudgesChecklist(judgesSteps);
+  }, [judges, judgesSteps]);
+
+  const completeJudgesStep = (step: JudgesStep) => {
+    if (!judges) return;
+    setJudgesSteps((prev) => (prev.includes(step) ? prev : [...prev, step]));
+  };
 
   useEffect(() => {
     const tick = () => {
@@ -159,6 +182,7 @@ export const App: React.FC = () => {
 
   // Live presence: heartbeat the active profile, sync across tabs via BroadcastChannel + storage events.
   useEffect(() => {
+    if (judges) return;
     let channel: BroadcastChannel | null = null;
     try {
       if (typeof BroadcastChannel !== "undefined") channel = new BroadcastChannel(PRESENCE_CHANNEL);
@@ -205,10 +229,11 @@ export const App: React.FC = () => {
       channel?.removeEventListener("message", onMessage);
       channel?.close();
     };
-  }, [world.activeProfileId]);
+  }, [world.activeProfileId, judges]);
 
   // Cross-device Supabase live sync: heartbeat + poll presence & past attacks every 30s.
   useEffect(() => {
+    if (judges) return;
     let cancelled = false;
     const syncRemote = async () => {
       const currentWorld = worldRef.current;
@@ -249,7 +274,7 @@ export const App: React.FC = () => {
       cancelled = true;
       window.clearInterval(remoteTimer);
     };
-  }, [world.activeProfileId, wallet.connected, wallet.publicKey]);
+  }, [world.activeProfileId, wallet.connected, wallet.publicKey, judges]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -271,12 +296,12 @@ export const App: React.FC = () => {
   }, []);
 
   const handleAcceptTerms = () => {
-    acceptTerms();
+    acceptTerms(modeStorage);
     setTermsAccepted(true);
   };
 
   const handleDismissNextMove = () => {
-    setNextMoveDismissed(true);
+    setNextMoveDismissed(true, modeStorage);
     setNextMoveDismissedState(true);
   };
 
@@ -336,6 +361,7 @@ export const App: React.FC = () => {
   };
 
   const handleConnectFreighter = async () => {
+    if (judges) return;
     setFreighterBusy(true);
     setFreighterError(null);
     try {
@@ -358,6 +384,7 @@ export const App: React.FC = () => {
   };
 
   const handleLinkPublicAddress = (raw: string): { ok: boolean; error?: string } => {
+    if (judges) return { ok: false, error: "Wallets are not used in the judges demo." };
     const { session, check } = linkPublicAddress(raw);
     if (!session || !check.ok) {
       return { ok: false, error: check.ok ? "Could not link that address." : check.error };
@@ -369,6 +396,7 @@ export const App: React.FC = () => {
   };
 
   const handleDisconnectWallet = () => {
+    if (judges) return;
     clearWalletSession();
     setWallet(DISCONNECTED_WALLET);
     setFreighterError(null);
@@ -376,12 +404,35 @@ export const App: React.FC = () => {
   };
 
   const openWalletModal = () => {
+    if (judges) return;
     setFreighterError(null);
     setWalletModalOpen(true);
   };
 
+  const resetJudges = () => {
+    const fresh = resetJudgesDemo();
+    worldRef.current = fresh;
+    setWorld(fresh);
+    setJudgesSteps([]);
+    setToasts([]);
+    setProfileModalOpen(false);
+    setDemoDrawerOpen(false);
+    setTargetsVersion((v) => v + 1);
+    navigate("hq");
+  };
+
   return (
-    <div className="app-shell">
+    <div className={judges ? "app-shell judges-mode" : "app-shell"}>
+      {judges && (
+        <JudgesPanel
+          view={view}
+          completed={judgesSteps}
+          onComplete={completeJudgesStep}
+          onGo={navigate}
+          onReset={resetJudges}
+          onOpenProof={() => setDemoDrawerOpen(true)}
+        />
+      )}
       <FloatingHud
         view={view}
         profileCount={playableProfiles.length}
@@ -448,7 +499,14 @@ export const App: React.FC = () => {
             view={view}
             onHire={(unit: UnitType, qty: number) =>
               runAction(() => {
-                setWorld((w) => hireUnits(w, w.activeProfileId, unit, qty));
+                if (judges) {
+                  const hired = hireUnits(syncRealTime(worldRef.current, Date.now()), worldRef.current.activeProfileId, unit, qty);
+                  worldRef.current = hired;
+                  setWorld(hired);
+                  completeJudgesStep("hire");
+                } else {
+                  setWorld((w) => hireUnits(w, w.activeProfileId, unit, qty));
+                }
                 pushToast("success", "Crew Recruited", `Hired ${qty} ${unit}(s).`);
               })
             }
@@ -457,6 +515,7 @@ export const App: React.FC = () => {
 
         {activePage === "rivals" && (
           <TargetsPanel
+            key={judges ? targetsVersion : undefined}
             view={view}
             presenceById={presenceById}
             onScout={(targetId: string, fee: bigint) =>
@@ -465,6 +524,7 @@ export const App: React.FC = () => {
                 const res = scoutEnterprise(current, current.activeProfileId, targetId, fee);
                 worldRef.current = res.world;
                 setWorld(res.world);
+                if (res.outcome.succeeded) completeJudgesStep("scout");
                 if (res.outcome.succeeded && res.outcome.intel) {
                   pushToast(
                     "success",
@@ -487,7 +547,8 @@ export const App: React.FC = () => {
                 worldRef.current = res.world;
                 setWorld(res.world);
                 const newestAttack = res.world.attackHistory?.[0];
-                if (newestAttack) {
+                completeJudgesStep(targetId === current.botThiefId ? "thief" : "raid");
+                if (newestAttack && !judges) {
                   void postAttackRecord(
                     bindAttackIdsToWallet(newestAttack, current.activeProfileId, walletRef.current),
                     "sandbox",
@@ -613,6 +674,7 @@ export const App: React.FC = () => {
           });
         }}
         onResetWorld={() => {
+          if (judges) { resetJudges(); return; }
           setWorld(freshRealTimeWorld());
           pushToast("gold", "Sandbox Reset", "Fresh Round #1 world initialized.");
           setProfileModalOpen(false);
@@ -643,6 +705,7 @@ export const App: React.FC = () => {
           })
         }
         onResetWorld={() => {
+          if (judges) { resetJudges(); return; }
           setWorld(freshRealTimeWorld());
           pushToast("gold", "Sandbox Reset", "Fresh Round #1 world initialized.");
         }}
@@ -651,7 +714,7 @@ export const App: React.FC = () => {
       />
 
       <WalletModal
-        open={walletModalOpen}
+        open={!judges && walletModalOpen}
         wallet={wallet}
         syndicateName={view.myEnterprise.name}
         freighterBusy={freighterBusy}

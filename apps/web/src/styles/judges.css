@@ -1,0 +1,34 @@
+.judges-panel { margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--border-gold-strong); border-radius: var(--radius-md); background: linear-gradient(120deg, rgba(224,60,82,.13), rgba(16,19,28,.96) 45%), var(--bg-surface); }
+.judges-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
+.judges-top h1 { margin: 0; font-size: 1.15rem; color: var(--gold-bright); }
+.judges-top p, .judges-hint { margin: 3px 0 0; font-size: .78rem; color: var(--text-secondary); line-height: 1.4; }
+.judges-actions { display: flex; gap: 8px; }
+.judges-actions > * { padding: 7px 12px; text-decoration: none; }
+.judges-checklist { margin-top: 10px; }
+.judges-checklist summary { cursor: pointer; font-size: .85rem; font-weight: 700; }
+.judges-checklist summary span { margin-left: 8px; color: var(--text-secondary); font-weight: 500; }
+.judges-checklist ol { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.judges-checklist button { width: 100%; height: 100%; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 6px 8px; text-align: left; font-size: .8rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: rgba(255,255,255,.03); }
+.judges-checklist button:hover { border-color: var(--border-gold-strong); }
+.judges-check { flex: none; width: 21px; height: 21px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(226,182,89,.12); color: var(--gold-bright); font-size: .72rem; font-weight: 800; }
+.judges-checklist .done .judges-check { background: rgba(47,208,138,.16); color: var(--emerald); }
+.judges-checklist .done { color: var(--text-secondary); }
+.judges-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+.judges-proof { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border-subtle); font-size: .8rem; color: var(--text-secondary); }
+.judges-proof button { background: none; border: 0; padding: 0; color: var(--gold-bright); font-size: inherit; }
+.judges-proof button:hover, .judges-proof a:hover { text-decoration: underline; }
+.judges-rankings { margin-top: 10px; }
+.judges-rankings h2 { margin: 0 0 6px; font-size: .92rem; }
+.judges-rankings ol { padding: 0; margin: 0; list-style: none; }
+.judges-rankings li { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); font-size: .8rem; }
+.judges-rankings li > span:first-child { overflow-wrap: anywhere; }
+.judges-mode [data-testid="hud-wallet-btn"],
+.judges-mode [data-testid="hq-wallet-badge"],
+.judges-mode [data-testid="proof-wallet-btn"] { display: none; }
+@media (min-width: 768px) {
+  .judges-checklist ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 1100px) {
+  .judges-checklist ol { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .judges-checklist button { font-size: .76rem; }
+}
