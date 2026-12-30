@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { formatDuration, formatUsdc, ONE_USDC, RANK_TIER_SPECS } from "../engine/constants";
+import { formatDuration, formatUsdc, ONE_USDC } from "../engine/constants";
 import type { FogOfWarView } from "../engine/gameEngine";
 import type { PageKey } from "../engine/router";
 import { ShieldArt, VaultArt } from "./Icons";
@@ -40,7 +40,6 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   const ent = view.myEnterprise;
   const roundEnded = view.now >= view.roundEnd;
   const shieldLeft = Math.max(0, ent.protectionUntil - view.now);
-  const myRank = RANK_TIER_SPECS[view.myRankTier];
   const floorActive = view.myEffectivePower > view.myPowerRating;
 
   const totalUnits = ent.hitmen + ent.thugs + ent.bodyguards;
@@ -113,12 +112,6 @@ export const HqPanel: React.FC<HqPanelProps> = ({
             </p>
           </div>
           <div className="hq-hero-status">
-            <span className={`hq-hero-chip rank t${myRank.tier}`}>
-              Tier {myRank.tier} · {myRank.name}
-            </span>
-            <span className="hq-hero-chip emerald">
-              Vault {formatUsdc(ent.cash)}
-            </span>
             <button
               type="button"
               className={`hq-hero-chip hq-wallet-chip ${wallet.connected ? "emerald" : ""}`}
@@ -288,7 +281,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
           <div>
             <h2 className="card-title">Your Crew &amp; Shield</h2>
             <div className="card-sub">
-              {ent.name} · Record {ent.wins}W / {ent.losses}L
+              {ent.name} · {ent.losses} lost
             </div>
           </div>
           <button type="button" className="btn btn-ghost" onClick={() => onNavigate("crew")}>
@@ -298,9 +291,6 @@ export const HqPanel: React.FC<HqPanelProps> = ({
 
         <div className="hq-rank-strip" aria-label="Syndicate Rank">
           <div className="hq-rank-left">
-            <span className={`rank-badge t${myRank.tier}`}>
-              Tier {myRank.tier} · {myRank.name}
-            </span>
             <span className="hq-rank-power">
               Power {view.myPowerRating.toLocaleString()}
               {floorActive
@@ -315,10 +305,6 @@ export const HqPanel: React.FC<HqPanelProps> = ({
           <div className="stat-box">
             <div className="stat-label">Attack Power</div>
             <div className="stat-value crimson">{view.myAttackPower}</div>
-          </div>
-          <div className="stat-box">
-            <div className="stat-label">Defense Power</div>
-            <div className="stat-value emerald">{view.myDefensePower}</div>
           </div>
         </div>
 

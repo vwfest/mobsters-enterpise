@@ -1,4 +1,4 @@
-import { formatUsdc } from "../engine/constants";
+import { formatUsdc, MAX_TURNS, RANK_TIER_SPECS } from "../engine/constants";
 import type { FogOfWarView } from "../engine/gameEngine";
 
 export const HomeJackpot: React.FC<{ view: FogOfWarView }> = ({ view }) => (
@@ -16,8 +16,32 @@ export const HomeJackpot: React.FC<{ view: FogOfWarView }> = ({ view }) => (
   </section>
 );
 
+export const HomeStats: React.FC<{ view: FogOfWarView }> = ({ view }) => {
+  const ent = view.myEnterprise;
+  const rank = RANK_TIER_SPECS[view.myRankTier];
+  const stats = [
+    { label: "Turns", value: ent.turns.toLocaleString("en-US") + "/" + MAX_TURNS.toLocaleString("en-US"), title: "Available turns", tone: "gold" },
+    { label: "Cash on Hand", value: formatUsdc(view.myUnlockedCash), title: "Unlocked test USDC", tone: "emerald" },
+    { label: "Locked Cash", value: formatUsdc(ent.lockedCash), title: "Total vault: " + formatUsdc(ent.cash) + " test USDC", tone: "gold" },
+    { label: "Defense", value: view.myDefensePower.toLocaleString("en-US"), title: "Your defense power", tone: "emerald" },
+    { label: "Kill Points", value: ent.wins.toLocaleString("en-US"), title: "One point per battle won", tone: "crimson" },
+    { label: "Rank", value: rank.shortLabel, title: "Tier " + rank.tier + " · " + rank.name, tone: "gold" },
+  ];
+  return (
+    <dl className="home-stats" aria-label="Your syndicate stats" data-testid="home-stats">
+      {stats.map((s) => (
+        <div className="home-stat" key={s.label} title={s.title}>
+          <dt>{s.label}</dt>
+          <dd className={s.tone}>{s.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+};
+
 export const HomeSummary: React.FC<{ view: FogOfWarView }> = ({ view }) => (
   <div className="home-summary span-12">
     <HomeJackpot view={view} />
+    <HomeStats view={view} />
   </div>
 );

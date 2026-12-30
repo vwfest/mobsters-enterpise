@@ -2126,3 +2126,20 @@ body::before {
   .home-jackpot { padding: 10px 12px; gap: 8px; }
   .home-jackpot-stash { padding-left: 10px; }
 }
+
+/* Home stats strip */
+.home-stats {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0; padding: 8px 4px; gap: 4px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.home-stat { min-width: 0; text-align: center; padding: 2px 5px; }
+.home-stat + .home-stat { border-left: 1px solid var(--border-subtle); }
+.home-stat dt { color: var(--text-secondary); font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; }
+.home-stat dd { margin: 2px 0 0; font-size: .95rem; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .home-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 0; }
+  .home-stat:nth-child(3n+1) { border-left: 0; }
+  .home-stat dd { font-size: .85rem; }
+}
