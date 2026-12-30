@@ -1,19 +1,25 @@
 # mobsters-enterpise
 
-> **A real-USDC Soroban strategy game with fog-of-war scouting and a disguised autonomous Bot Thief jackpot — built for the Stellar Hacks: Full Orbit hackathon.**
+> **A Stellar Testnet Soroban strategy game with fog-of-war scouting and a disguised autonomous Bot Thief jackpot — built for the Stellar Hacks: Full Orbit hackathon.**
 
 [![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA)
-[![Tests](https://img.shields.io/badge/Tests-25%20Rust%20%2B%2056%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
+[![Tests](https://img.shields.io/badge/Tests-52%20Rust%20%2B%20332%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+---
+
+**Live site:** [Landing page](https://mobsters-enterpise.vercel.app/) · [Play](https://mobsters-enterpise.vercel.app/play) · [Judges sandbox (no sign-in)](https://mobsters-enterpise.vercel.app/judges) · [Privacy](https://mobsters-enterpise.vercel.app/privacy) · [Terms](https://mobsters-enterpise.vercel.app/terms)
+
+The live game runs on **Stellar Testnet**. Its Test USDC has no real value.
 
 ---
 
 ## Overview
 
-**mobsters-enterpise** brings classic territory-and-syndicate strategy games on-chain with **real 1:1 USDC stakes**, deterministic ledger-driven gameplay, and zero off-chain servers:
+**mobsters-enterpise** brings classic territory-and-syndicate strategy games on-chain with **1:1 Test USDC backing** and deterministic ledger-driven gameplay. The contract settles without a keeper; the hosted website uses Vercel APIs and Supabase for sign-in, usernames, presence, and game-held Testnet accounts.
 
-- **Real USDC at all times**: Deposit real SEP-41 / SAC USDC to launch your syndicate, raid rival enterprises for percentage cash loot, and withdraw unlocked USDC straight to your wallet at any time.
-- **Tactical turn & unit economy**: Earn **25 turns every 10 minutes** (capped at **1,500 turns / 10 hours**) to hire **Hitmen**, **Thugs**, and **Bodyguards**, or run **bounties** (2 turns + 0.50 USDC, once per 24 hours) for a perk: +100 bonus turns, +15% attack for 5 min, or +15% defense for 5 min.
+- **Test USDC backing**: Deposit SEP-41 / SAC Test USDC to launch your syndicate, raid rival enterprises for percentage cash loot, and withdraw unlocked Test USDC to your wallet. Locked funds remain locked until the round is settled.
+- **Tactical turn & unit economy**: Earn **25 turns every 10 minutes** (capped at **1,500 turns / 10 hours**) to hire **Hitmen**, **Thugs**, and **Bodyguards**, or run **bounties** (2 turns + 0.50 USDC, with separate 24-hour cooldowns) for a perk: +100 bonus turns, +15% attack for 5 min, or +15% defense for 5 min.
 - **Three distinct attack methods**: Choose between surgical **Drive-by** raids (Thugs only, safest), **Hack** operations (Bodyguards only, medium risk), or all-out **Invade HQ** assaults (any mix, 15% loot / 35% risk).
 - **Disguised Bot Thief jackpot**: An autonomous syndicate blends into public listings, siphons **3%** of all player USDC spent on hiring & bounties, maintains ~40% of average active player defense (minimum 8 Bodyguards + 6 Thugs), gradually rebuilds after losses, and pays out its **entire remaining USDC pot** as a bonus jackpot if reduced to **0 defending units**.
 - **Syndicate Rank fair-play tiers**: Every enterprise earns a public Rank Tier (1–5) from its Offense + Defense power rating with **±1 tier downward protection** (big accounts cannot farm smaller players), **punching up allowed**, an anti-smurfing `peak_power / 2` floor, and full Bot Thief + scouting openness.
@@ -43,7 +49,7 @@ For storage design, Soroban footprint symmetry, and security invariants, see **[
 
 ### Key Mechanics
 - **Turn Regeneration**: **25 turns every 10 minutes (600s)**, starting with 25 turns and capping at **1,500 turns (10 hours)**.
-- **24-Hour Protection**: New enterprises cannot be attacked for 24 hours. Attacking anyone during your own protection window forfeits your protection immediately.
+- **24-Hour Protection**: New enterprises cannot be attacked for 24 hours, except during the final 24 hours of a round. Attacking anyone during your own protection window forfeits your protection immediately.
 - **Final 24 Hours: Shields Down**: During the last 24 hours of each 72-hour round (`now >= round_end - 24h`), the 24-hour new-enterprise shield no longer stops attacks, so anyone can be raided, and enterprises created in that window get no shield (`protection_until = now`). Syndicate Rank (±1 tier) protection is unchanged, and scouting is unaffected.
 - **Bounties**: Cost **2 turns** (+ `0.50 USDC` spend, split 3% Bot Thief / 97% bounty pool) → player chooses one perk: **+100 turns next cycle**, **+15% attack power for 5 min**, or **+15% defense power for 5 min**. **Limits: Bonus Turns and Attack Boost share 1 "Daily pick" claim per 24 hours; Defense Boost has its own separate 24-hour cooldown** (`Error::BountyCooldownActive`). Bounties never pay USDC out of the bounty pool. Boosts round down, never stack, and never affect Syndicate Rank (rank uses base power). The cooldown is stored per round, so it starts fresh in a new round.
 - **Bot Thief**: Receives **3%** of all player USDC spend on hiring units and bounties (97% goes to the bounty pool); disguised in listings; maintains ~40% of average active player defense (min 8 Bodyguards + 6 Thugs); never attacks; slowly rebuilds from incoming funds; reducing its defending units to **0** pays the attacker its **entire remaining USDC balance** on top of normal attack loot, then resets its balance to `0`.
@@ -73,7 +79,7 @@ mobsters-enterpise/
 ├── src/
 │   ├── lib.rs                    # Main MobstersEnterpiseContract entrypoints
 │   ├── types.rs                  # Game constants & contract structs/enums
-│   ├── errors.rs                 # 26 explicit #[contracterror] variants
+│   ├── errors.rs                 # 28 explicit #[contracterror] variants
 │   ├── storage.rs                # Instance/persistent/temporary storage & TTL helpers
 │   ├── combat.rs                 # Deterministic combat, casualties & Bot Thief jackpot logic
 │   └── events.rs                 # Fog-of-war safe #[contractevent] definitions
@@ -82,6 +88,9 @@ mobsters-enterpise/
 │   ├── unit_tests.rs             # 12 unit tests covering every game rule, Syndicate Rank, Bot Thief & Scout
 │   ├── security_edge_tests.rs    # 11 adversarial exploit-regression, rank-gap, boundary & stress tests
 │   └── fuzz_invariants.rs        # 250 randomized multi-player scenarios + 1,000-step formula fuzz
+│   └── bounty_perks.rs           # 16 bounty perk and cooldown tests
+│   └── final_24h_shields.rs      # 9 final-24-hour shield tests
+│   └── gauntlet_stress.rs        # 2 stress tests
 └── scripts/
     ├── test.sh                   # Format check + full unit/security/fuzz test run
     ├── build.sh                  # Optimized wasm32v1-none release build
@@ -91,40 +100,42 @@ mobsters-enterpise/
 
 ---
 
-## Contract Interface (22 Exported Functions)
+## Contract Interface (23 Exported Functions)
 
 | Category | Function | Description |
 | :--- | :--- | :--- |
 | **Lifecycle** | `initialize(admin, usdc_token, bot_thief, bot_thief_name)` | Initializes Round 1 (72h) and spawns the disguised Bot Thief. |
 | | `start_new_round()` | Admin starts next 72h round after all enterprises settle. |
-| **Treasury** | `create_enterprise(owner, name, initial_deposit)` | Joins active round with real USDC deposit, 25 turns, 24h protection. |
-| | `deposit_cash(owner, amount)` | Deposits additional real USDC into enterprise. |
-| | `lock_cash(owner, amount)` | Voluntarily locks USDC until round settlement. |
-| | `withdraw_cash(owner, amount)` | Immediately withdraws unlocked real USDC to player wallet. |
+| **Treasury** | `create_enterprise(owner, name, initial_deposit)` | Joins active round with Test USDC deposit and 25 turns; 24h protection except in the final 24 hours of a round. |
+| | `deposit_cash(owner, amount)` | Deposits additional Test USDC into enterprise. |
+| | `lock_cash(owner, amount)` | Adds to the locked balance; locked until round settlement. |
+| | `withdraw_cash(owner, amount)` | Immediately withdraws unlocked Test USDC to player wallet. |
 | | `fund_bounty_pool(funder, amount)` | Tops up the segregated USDC bounty pool. |
 | | `settle_player(player)` | Permissionlessly settles final USDC balance after 72h round end. |
 | **Gameplay** | `hire_units(owner, unit_type, amount)` | Spends turns + USDC (3% Bot Thief siphon, 97% bounty pool). |
-| | `claim_bounty(owner, reward)` | Spends 2 turns + 0.50 USDC for one perk (+100 next-cycle turns, +15% attack 5 min, or +15% defense 5 min); 1 claim per 24h. |
-| | `attack(attacker, defender, method, sent_units)` | Executes Hack, Invade HQ, or Drive-by (incl. Bot Thief jackpot). |
+| | `claim_bounty(owner, reward)` | Spends 2 turns + 0.50 USDC for one perk (+100 next-cycle turns, +15% attack 5 min, or +15% defense 5 min); Bonus Turns and Attack Boost share one 24h cooldown; Defense Boost has a separate 24h cooldown. |
+| | `attack(attacker_addr, defender_addr, method, sent_units)` | Executes Hack, Invade HQ, or Drive-by (incl. Bot Thief jackpot). |
 | | `scout_enterprise(caller, target, fee_usdc)` | Pays USDC to infiltrate target (success: intel; fail: 100% fee to target). |
 | | `maintain_bot_thief()` | Permissionless gradual Bot Thief defense rebuild tick (max 2 units). |
 | **Views** | `get_config()` / `get_bounty_pool()` / `get_solvency()` | Inspect global state and live 1:1 USDC solvency. |
 | | `list_enterprises()` / `get_public_enterprise(target)` | Fog-of-war safe public directory (hides cash & defense). |
 | | `get_my_enterprise(owner)` / `preview_turns(owner)` | Owner-authenticated full enterprise state & accrued turns. |
 | | `get_intel(viewer, target)` / `calculate_scout_chance_bps(fee)` | Read revealed fog-of-war intel and scout probability curve. |
+| | `get_rank_tier(owner)` | Returns an enterprise's Syndicate Rank tier. |
 
 ---
 
 ## Security & Testing Spotlight
 
-`mobsters-enterpise` was engineered and audited with Mainnet real-USDC safety as the top priority:
+`mobsters-enterpise` includes automated security, boundary, stress, and invariant tests:
 
 - **12 Unit Tests** (`tests/unit_tests.rs`): Initialization & disguised Bot Thief listing, USDC deposit/lock/withdraw, 25 turns/10 min + exact 1,500-turn (10h) cap, hiring + 3% siphon, BonusTurns & AttackBoost bounties, all 3 attack methods, Syndicate Rank tier progression & punching up, protection forfeit-on-attack, Bot Thief 40% scaling + gradual rebuild + 0-unit wipeout jackpot, Scout fog-of-war (both success & failure paths + chance curve), and 72h round settlement + Round 2 lifecycle.
 - **11 Adversarial Security, Boundary & Stress Tests** (`tests/security_edge_tests.rs`): Double-init rejection, missing-auth panic verification (without `mock_all_auths`), zero/negative & over-withdrawal rejection, bounty-pool insolvency isolation (proving player deposits are never touched), exact 24h (`86,399s` vs `86,400s`) and 72h (`259,199s` vs `259,200s`) boundaries, ±1 tier downward protection (`Error::RankGapTooLarge`) & anti-smurf `peak_power / 2` floor checks, invalid unit mixes / self-attack / Bot Thief cannot attack, scout edge cases, 1-stroop dust & 100-year timestamp jump overflow safety, and a 15-player high-frequency round stress test.
 - **2 Fuzz / Invariant Suites** (`tests/fuzz_invariants.rs`):
   - **250 randomized multi-player scenarios** executing arbitrary sequences of deposits, locks, withdrawals, hires, bounties, scouts, attacks (including Bot Thief wipeouts), and settlements — asserting **exact 1:1 USDC conservation down to the single stroop** at every checkpoint and after full round settlement.
   - **1,000-step monotonic probability fuzz test** on `calculate_scout_chance_bps`.
-- **56 Web Engine, UI & Live Backend Tests** (`apps/web/tests/`): Covers game engine parity + 250-scenario USDC stroop conservation fuzzing, Syndicate Rank tiers, live turn regen countdowns, Who's Online & Past Attacks, and adversarial API security tests (XSS rejection, self-attack blocking, oversized JSON > 2 KB rejection, per-IP rate limiting, Fog-of-War field stripping, offline graceful fallback, and 100 randomized API fuzz inputs).
+- **16 Bounty Tests** (`tests/bounty_perks.rs`), **9 Final-24-Hour Shield Tests** (`tests/final_24h_shields.rs`), and **2 Stress Tests** (`tests/gauntlet_stress.rs`). Together with the other Rust suites, that is **52 Rust tests**.
+- **332 Web Engine, UI & Live Backend Tests** (`apps/web/tests/`): Covers game engine parity + 250-scenario USDC stroop conservation fuzzing, Syndicate Rank tiers, live turn regen countdowns, Who's Online & Past Attacks, and adversarial API security tests (XSS rejection, self-attack blocking, oversized JSON > 2 KB rejection, per-player gameplay rate limits (per serverless instance) and per-IP limits for anonymous or public requests, Fog-of-War field stripping, offline graceful fallback, and 100 randomized API fuzz inputs).
 
 ---
 
@@ -141,6 +152,9 @@ mobsters-enterpise/
 ```
 Expected output:
 ```text
+running 16 tests  (tests/bounty_perks.rs)          -> 16 passed; 0 failed
+running 9 tests   (tests/final_24h_shields.rs)     -> 9 passed; 0 failed
+running 2 tests   (tests/gauntlet_stress.rs)       -> 2 passed; 0 failed
 running 2 tests   (tests/fuzz_invariants.rs)      -> 2 passed; 0 failed
 running 11 tests  (tests/security_edge_tests.rs)  -> 11 passed; 0 failed
 running 12 tests  (tests/unit_tests.rs)           -> 12 passed; 0 failed
@@ -153,9 +167,7 @@ running 12 tests  (tests/unit_tests.rs)           -> 12 passed; 0 failed
 ```
 Expected output:
 ```text
-Wasm File: target/wasm32v1-none/release/mobsters_enterpise.wasm (50694 bytes optimized)
-Exported Functions: 22 found
-✅ Build Complete
+=== Build complete: target/wasm32v1-none/release/mobsters_enterpise.wasm ===
 ```
 
 ### 3. Verify the Live Stellar Testnet Deployment (Zero Setup Required)
@@ -172,17 +184,19 @@ Verification Summary: 10/10 Testnet transactions verified live.
 Recorded On-Chain Solvency: is_solvent=true | contract_usdc_balance=2300000000 | required_balance=2300000000
 ```
 
+The verifier prints the solvency snapshot recorded in `testnet-deployment.json` at deployment; call the contract's `get_solvency` for the current balance.
+
 ### 4. Web UI & Live Backend Quick-Start
 ```bash
 cd apps/web
 npm install
-npm test      # 56/56 Vitest unit, security, edge-case & fuzz tests
-npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallback if Supabase env vars are unset)
+npm test      # 332 Vitest unit, security, edge-case & fuzz tests
+npm run dev   # Opens the web UI locally; /judges runs without Supabase
 ```
 
 #### Honest Architecture Note (On-Chain Proof + Sandbox + Live Sync)
 - **Stellar Testnet Soroban Contract (`CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`)**: Authoritative on-chain game rules, 1:1 USDC solvency, Syndicate Rank enforcement, Fog-of-War scouting, and Bot Thief jackpot — verified live via `node scripts/verify-testnet.mjs`.
-- **Playable Web UI (`apps/web`)**: Runs a deterministic local **Sandbox** mirroring the exact Soroban rules in browser storage so judges and players can test every loop immediately with zero wallet friction or real-money risk.
+- **Playable Web UI (`apps/web`)**: `/play` requires sign-in. Google players use a game-held Testnet account to claim a starter pack, create an enterprise, and send game actions on-chain; the Google UI still displays its browser-stored game state, which does not automatically resynchronize with the on-chain enterprise. Freighter wallet sign-in verifies the player's identity and connects live presence and attack records, while that player's browser game remains local. `/judges` is a separate local sandbox with no sign-in.
 - **Cross-Device Live Presence & Past Attacks Backend (`apps/web/api/` + Supabase)**: Vercel Serverless API routes (`/api/presence` and `/api/attacks`) sync active player presence (`me_presence`) and battle logs (`me_attacks`) across devices via a dedicated Supabase Postgres database with forced Row-Level Security (server-only access via `SUPABASE_SERVICE_ROLE_KEY`, no public policies, zero Fog-of-War leakage). If Supabase env vars are omitted in local dev or offline testing, the API routes cleanly return `{ configured: false, mode: "local" }` and the UI falls back to local browser presence without errors.
 
 ### 5. Deploy Your Own Fresh Testnet Instance (Optional)
@@ -197,7 +211,7 @@ npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallba
 - **Network**: Stellar Testnet (`https://soroban-testnet.stellar.org`)
 - **mobsters-enterpise Contract ID**: [`CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA)
 - **Testnet USDC SAC Contract ID**: [`CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE`](https://stellar.expert/explorer/testnet/contract/CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE)
-- **Live Solvency Check**: `is_solvent: true` (`contract_usdc_balance == required_balance == 230.0000000 USDC`)
+- **Recorded Solvency Check** (Dec 30, 2026): `is_solvent: true` (`contract_usdc_balance == required_balance == 685.0000000 USDC`). The balance changes as players deposit and withdraw; call `get_solvency` for the current value.
 
 | # | Action | Ledger | Verified Stellar Testnet Transaction |
 | :-: | :--- | :---: | :--- |
@@ -210,7 +224,7 @@ npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallba
 | 7 | `claim_bounty` (BonusTurns: +100 next cycle) | `6526655` | [`c458819f…72a1`](https://stellar.expert/explorer/testnet/tx/c458819f68696c2e5be73b14f26523650aea3c24298f326a0da8aaf1a07a72a1) |
 | 8 | `claim_bounty` (AttackBoost: +15% attack for 5 min) | `6526656` | [`a2705810…ac1f`](https://stellar.expert/explorer/testnet/tx/a27058106acdac02519b794d0a6258aee1cdac4bb9060a13927434f3a7dfac1f) |
 | 9 | `scout_enterprise` (2 USDC fog-of-war infiltration) | `6526657` | [`85ed7511…fab1`](https://stellar.expert/explorer/testnet/tx/85ed75119998cea36a0165f76754414e1eb0b44965d79595bc63b9d8a7edfab1) |
-| 10 | `withdraw_cash` (10 unlocked real USDC to wallet) | `6526661` | [`580729f8…4524`](https://stellar.expert/explorer/testnet/tx/580729f8b9a7df525963d43db41d7039b1e20630a7e3c1af90662f5c59e54524) |
+| 10 | `withdraw_cash` (10 unlocked Test USDC to wallet) | `6526661` | [`580729f8…4524`](https://stellar.expert/explorer/testnet/tx/580729f8b9a7df525963d43db41d7039b1e20630a7e3c1af90662f5c59e54524) |
 
 ---
 
@@ -219,10 +233,12 @@ npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallba
 - **Required usernames**: Every player picks a unique username (3–20 characters, case-insensitive uniqueness) before joining Live Sync. Public lists show usernames, never wallet addresses.
 - **Hidden wallets**: `/api/presence` and `/api/attacks` return opaque per-player ids (`p_…`) instead of Stellar `G…` addresses. The presence and attacks tables are server-only (Row-Level Security on, no public policies).
 - **Signed wallet sessions**: Wallet sign-in uses a one-time nonce and a signed message that never approves a transaction. The server issues an HttpOnly, HMAC-signed session cookie (`ME_SESSION_SECRET`); writes to presence, attacks, usernames and the deposit log require a valid session and reject cross-site requests.
-- **Google sign-in (coming online)**: Google sign-in through Supabase Auth (PKCE) is built in, with server-side verification of the Google identity token. A Google account is its own player profile, separate from any wallet. The button stays hidden until the Supabase Google provider and public anon key are configured.
+- **Google sign-in**: Google sign-in through Supabase Auth (PKCE) is enabled on the live site, with server-side verification of the Google identity token. Google players play on Testnet by default. A Google account is its own player profile, separate from any wallet.
 - **Game-held Testnet accounts**: Google-only players can get a Stellar **Testnet** account held by the game server. Keys are generated server-side and stored only as AES-256-GCM ciphertext (`ME_CUSTODY_KEY`), bound to the player. The server builds and signs only allowlisted Testnet contract calls, uses idempotency keys with lease recovery, and gives every transaction a short time bound so an unknown send cannot land later.
 - **Starter packs**: A Google-signed-in player can claim one **Beta starter pack of 100 Test USDC** (no real value), sent from a server-held distributor account. Limit: one pack per Google account and 50 packs per UTC day, enforced atomically in Postgres. Unknown send results are recovered by checking the saved transaction hash on-chain, never by sending twice.
-- **$1,000 round deposit cap**: The website limits deposits to **$1,000 of Test USDC per player per round**. Custodial deposits reserve their amount atomically (advisory lock per wallet and round) before sending, so concurrent deposits cannot exceed the cap.
+- **$1,000 round deposit cap**: The website limits deposits to **$1,000 of Test USDC per player per round**, including the initial deposit when creating a Google player's enterprise. Withdrawals do not free up deposit room. Custodial deposits reserve their amount atomically (advisory lock per wallet and round) before sending, so concurrent deposits cannot exceed the cap. `/api/deposit-cap` returns the total for the signed-in wallet or Google player's custodial account. This cap is enforced by the website; direct calls to the contract are not subject to it.
+
+- **Gameplay rate limits**: Gameplay writes allow a burst of **3 actions per signed-in player**, refilling at **3 actions per second**, with a ceiling of **120 accepted actions per minute per player on each endpoint** as abuse protection. Limits use the Google subject or verified wallet address; anonymous requests remain limited by IP. These counters are **per serverless instance** (acceptable for Testnet). The UI disables only the button whose action is in progress. See [Architecture](docs/ARCHITECTURE.md#gameplay-action-limits).
 - **Sign-in required to play**: signed-out visitors to `/play` see only a sign-in screen with **Connect Freighter wallet** and **Sign in with Google**, plus a small **Judges: try the sandbox** link. No game UI is shown until the visitor signs in. The server rejects game actions (presence and attack writes, custodial actions, starter packs, deposit caps, username claims) unless the request carries a valid wallet or Google session; forged cookies are rejected. Public read-only feeds stay readable. The landing page has one primary **Play** button, which leads to that sign-in screen, and a secondary **Judges sandbox** link.
 - **Judges demo**: `/judges` stays a separate local sandbox with no sign-in and no backend API calls.
 - **One-click Testnet redeploy script**: `scripts/redeploy-testnet.sh` rebuilds, deploys and initializes the contract, sets up the Test USDC asset, funds the bounty pool, runs the standard demo transactions, checks solvency, and rewrites the contract and SAC ids in `testnet-deployment.json`, this README and the web config. It is **dry-run by default** (add `--execute` to run), refuses any network other than Testnet, refers to Stellar CLI identities by name only, and records progress in a local state file so a re-run can resume safely.
@@ -233,7 +249,7 @@ npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallba
 node --experimental-strip-types --test scripts/tests/redeployScript.test.ts   # config-rewrite tests
 ```
 
-Server environment variables used by these features: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ME_SESSION_SECRET`, `ME_CUSTODY_KEY`, `ME_DISTRIBUTOR_SECRET`, `ME_DISTRIBUTOR_PUBLIC`, and (once Google sign-in is enabled) `SUPABASE_ANON_KEY`. Secrets are never committed.
+Server environment variables used by these features: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ME_SESSION_SECRET`, `ME_CUSTODY_KEY`, `ME_DISTRIBUTOR_SECRET`, `ME_DISTRIBUTOR_PUBLIC`, and `SUPABASE_ANON_KEY`. Secrets are never committed.
 
 ---
 
