@@ -182,7 +182,7 @@ npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallba
 #### Honest Architecture Note (On-Chain Proof + Sandbox + Live Sync)
 - **Stellar Testnet Soroban Contract (`CDSEANISRTBJ4A7U56CC4Z4UMZS2QR3F6NGPWIK5ODHCHROGY6TAFCPP`)**: Authoritative on-chain game rules, 1:1 USDC solvency, Syndicate Rank enforcement, Fog-of-War scouting, and Bot Thief jackpot — verified live via `node scripts/verify-testnet.mjs`.
 - **Playable Web UI (`apps/web`)**: Runs a deterministic local **Sandbox** mirroring the exact Soroban rules in browser storage so judges and players can test every loop immediately with zero wallet friction or real-money risk.
-- **Cross-Device Live Presence & Past Attacks Backend (`apps/web/api/` + Supabase)**: Vercel Serverless API routes (`/api/presence` and `/api/attacks`) sync active player presence (`me_presence`) and battle logs (`me_attacks`) across devices via a dedicated Supabase Postgres database with forced Row-Level Security (public `SELECT`, writes strictly via server-side `SUPABASE_SERVICE_ROLE_KEY`, zero Fog-of-War leakage). If Supabase env vars are omitted in local dev or offline testing, the API routes cleanly return `{ configured: false, mode: "local" }` and the UI falls back to local browser presence without errors.
+- **Cross-Device Live Presence & Past Attacks Backend (`apps/web/api/` + Supabase)**: Vercel Serverless API routes (`/api/presence` and `/api/attacks`) sync active player presence (`me_presence`) and battle logs (`me_attacks`) across devices via a dedicated Supabase Postgres database with forced Row-Level Security (server-only access via `SUPABASE_SERVICE_ROLE_KEY`, no public policies, zero Fog-of-War leakage). If Supabase env vars are omitted in local dev or offline testing, the API routes cleanly return `{ configured: false, mode: "local" }` and the UI falls back to local browser presence without errors.
 
 ### 5. Deploy Your Own Fresh Testnet Instance (Optional)
 ```bash
@@ -210,6 +210,28 @@ npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallba
 | 8 | `claim_bounty` (AttackBoost: +15% attack for 5 min) | `6519183` | [`11ceb914…9977`](https://stellar.expert/explorer/testnet/tx/11ceb9145b306472bb5d1a16daffaadc1ea6bab9ba8fbfc46abbb1798e709977) |
 | 9 | `scout_enterprise` (2 USDC fog-of-war infiltration) | `6519184` | [`4c587b6f…3311`](https://stellar.expert/explorer/testnet/tx/4c587b6fc80f5811486c07f53a62de0133bee413b41ba91ba1a79387dbe53311) |
 | 10 | `withdraw_cash` (10 unlocked real USDC to wallet) | `6519185` | [`59322cd9…75ec`](https://stellar.expert/explorer/testnet/tx/59322cd9140d778888d45893a3c0e2548dc71461ce5adbdbf61b0137070d75ec) |
+
+---
+
+## Player Accounts, Privacy & Beta Features
+
+- **Required usernames**: Every player picks a unique username (3–20 characters, case-insensitive uniqueness) before joining Live Sync. Public lists show usernames, never wallet addresses.
+- **Hidden wallets**: `/api/presence` and `/api/attacks` return opaque per-player ids (`p_…`) instead of Stellar `G…` addresses. The presence and attacks tables are server-only (Row-Level Security on, no public policies).
+- **Signed wallet sessions**: Wallet sign-in uses a one-time nonce and a signed message that never approves a transaction. The server issues an HttpOnly, HMAC-signed session cookie (`ME_SESSION_SECRET`); writes to presence, attacks, usernames and the deposit log require a valid session and reject cross-site requests.
+- **Google sign-in (coming online)**: Google sign-in through Supabase Auth (PKCE) is built in, with server-side verification of the Google identity token and one-to-one linking between a Google account and a wallet. The button stays hidden until the Supabase Google provider and public anon key are configured.
+- **Game-held Testnet accounts**: Google-only players can get a Stellar **Testnet** account held by the game server. Keys are generated server-side and stored only as AES-256-GCM ciphertext (`ME_CUSTODY_KEY`), bound to the player. The server builds and signs only allowlisted Testnet contract calls, uses idempotency keys with lease recovery, and gives every transaction a short time bound so an unknown send cannot land later.
+- **Starter packs**: A Google-signed-in player can claim one **Beta starter pack of 100 Test USDC** (no real value), sent from a server-held distributor account. Limit: one pack per Google account and 50 packs per UTC day, enforced atomically in Postgres. Unknown send results are recovered by checking the saved transaction hash on-chain, never by sending twice.
+- **$1,000 round deposit cap**: The website limits deposits to **$1,000 of Test USDC per player per round**. Custodial deposits reserve their amount atomically (advisory lock per wallet and round) before sending, so concurrent deposits cannot exceed the cap.
+- **Judges demo**: `/judges` stays a separate local sandbox with no sign-in and no backend API calls.
+- **One-click Testnet redeploy script**: `scripts/redeploy-testnet.sh` rebuilds, deploys and initializes the contract, sets up the Test USDC asset, funds the bounty pool, runs the standard demo transactions, checks solvency, and rewrites the contract and SAC ids in `testnet-deployment.json`, this README and the web config. It is **dry-run by default** (add `--execute` to run), refuses any network other than Testnet, refers to Stellar CLI identities by name only, and records progress in a local state file so a re-run can resume safely.
+
+```bash
+./scripts/redeploy-testnet.sh --admin <identity> --issuer <identity> --bot <identity> --alice <identity> --bob <identity>            # dry run
+./scripts/redeploy-testnet.sh --admin <identity> --issuer <identity> --bot <identity> --alice <identity> --bob <identity> --execute  # perform the reset
+node --experimental-strip-types --test scripts/tests/redeployScript.test.ts   # config-rewrite tests
+```
+
+Server environment variables used by these features: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ME_SESSION_SECRET`, `ME_CUSTODY_KEY`, `ME_DISTRIBUTOR_SECRET`, `ME_DISTRIBUTOR_PUBLIC`, and (once Google sign-in is enabled) `SUPABASE_ANON_KEY`. Secrets are never committed.
 
 ---
 
