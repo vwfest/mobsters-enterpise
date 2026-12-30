@@ -278,7 +278,7 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
         <div className="card-header">
           <div>
             <h3 className="card-title">Bounties (Fast Fuel)</h3>
-            <div className="card-sub">Spend 2 turns (+ $0.20 mission fee) for one of two instant contracts:</div>
+            <div className="card-sub">Spend 2 turns + $0.50 mission fee for one of three perks. Limit: 1 bounty claim per 24 hours.</div>
           </div>
         </div>
         <ul className="guide-list">
@@ -286,7 +286,13 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
             <strong>+3 Bonus Turns:</strong> Credits automatically on your next 10-minute cycle so you can hire faster.
           </li>
           <li>
-            <strong>+$2.00 Real USDC:</strong> Paid straight into your unlocked vault from the city bounty pool.
+            <strong>+15% Attack for 24h:</strong> Your raids hit 15% harder for 24 hours after the claim.
+          </li>
+          <li>
+            <strong>+15% Defense for 24h:</strong> Your defenses are 15% stronger for 24 hours after the claim.
+          </li>
+          <li>
+            Bounty perks never change your Syndicate Rank, and bounties never pay out USDC.
           </li>
         </ul>
       </section>

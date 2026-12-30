@@ -1,6 +1,7 @@
+import React from "react";
 import { RoundHeader } from "./RoundHeader";
 import { formatUsdc, MAX_TURNS, RANK_TIER_SPECS } from "../engine/constants";
-import type { FogOfWarView } from "../engine/gameEngine";
+import { formatCooldown, type FogOfWarView } from "../engine/gameEngine";
 
 export const HomeJackpot: React.FC<{ view: FogOfWarView }> = ({ view }) => (
   <section className="home-jackpot" aria-label="City jackpots" data-testid="home-jackpot">
@@ -40,6 +41,20 @@ export const HomeStats: React.FC<{ view: FogOfWarView }> = ({ view }) => {
   );
 };
 
+/** Compact active bounty perk timers (private to the owner). */
+export const BoostChips: React.FC<{ view: FogOfWarView }> = ({ view }) => {
+  const ent = view.myEnterprise;
+  const atk = Math.max(0, (ent.attackBoostUntil ?? 0) - view.now);
+  const def = Math.max(0, (ent.defenseBoostUntil ?? 0) - view.now);
+  if (atk <= 0 && def <= 0) return null;
+  return (
+    <div className="boost-chips" data-testid="boost-chips" aria-label="Active bounty perks">
+      {atk > 0 && <span className="boost-chip atk">+15% Attack · {formatCooldown(atk)}</span>}
+      {def > 0 && <span className="boost-chip def">+15% Defense · {formatCooldown(def)}</span>}
+    </div>
+  );
+};
+
 export const HomeSummary: React.FC<{ view: FogOfWarView }> = ({ view }) => (
   <div className="home-summary span-12">
     <div className="home-overview">
@@ -47,5 +62,6 @@ export const HomeSummary: React.FC<{ view: FogOfWarView }> = ({ view }) => (
       <RoundHeader roundId={view.roundId} roundEnd={view.roundEnd} now={view.now} wallClockOffset={view.wallClockOffset} />
     </div>
     <HomeStats view={view} />
+    <BoostChips view={view} />
   </div>
 );

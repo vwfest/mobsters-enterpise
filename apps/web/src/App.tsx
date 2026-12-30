@@ -5,7 +5,7 @@ import { BountiesPanel } from "./components/BountiesPanel";
 import { CrewPanel } from "./components/CrewPanel";
 import { DemoProofDrawer } from "./components/DemoProofDrawer";
 import { FloatingHud } from "./components/FloatingHud";
-import { FloatingToasts, type ToastItem } from "./components/FloatingToasts";
+import { FloatingToasts, pushToastItem, type ToastItem } from "./components/FloatingToasts";
 import { GuidePanel } from "./components/GuidePanel";
 import { HqPanel } from "./components/HqPanel";
 import { LegalPages } from "./components/LegalPages";
@@ -346,7 +346,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
   const pushToast = (kind: ToastItem["kind"], title: string, detail: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [{ id, kind, title, detail }, ...prev].slice(0, 3));
+    setToasts((prev) => pushToastItem(prev, { id, kind, title, detail }));
   };
 
   // Auto-dismiss toasts so they never keep covering action buttons (e.g. Launch Raid on phones).
@@ -620,7 +620,9 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                   "Bounty Claimed",
                   reward === "bonus_turns"
                     ? "+3 bonus turns queued for your next 10-minute cycle."
-                    : "+$2.00 real USDC credited to your unlocked vault."
+                    : reward === "attack_boost"
+                    ? "+15% attack power for the next 24 hours."
+                    : "+15% defense power for the next 24 hours."
                 );
               })
             }

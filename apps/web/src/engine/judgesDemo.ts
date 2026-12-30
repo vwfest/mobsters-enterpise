@@ -4,7 +4,7 @@ import {
   computePowerRating, createInitialWorld, createProfile, depositCash, getFogOfWarView,
   hireUnits, switchProfile, syncRealTime, type GameWorld,
 } from "./gameEngine";
-import { isValidWorld, NEXT_MOVE_DISMISSED_KEY, saveWorld, STORAGE_KEY, TERMS_ACK_KEY } from "./storage";
+import { isValidWorld, migrateBountyFields, NEXT_MOVE_DISMISSED_KEY, saveWorld, STORAGE_KEY, TERMS_ACK_KEY } from "./storage";
 
 export const JUDGES_STORAGE_KEY = "mobsters_enterpise_judges_world_v1";
 export const JUDGES_CHECKLIST_KEY = "mobsters_enterpise_judges_checklist_v1";
@@ -138,7 +138,7 @@ export function loadJudgesWorld(store: JudgesStorage = browserStorage(), nowMs: 
       });
       if (isValidWorld(parsed) && structurallySound(parsed)) {
         parsed.attackHistory = normalizeAttackHistory(parsed.attackHistory);
-        return syncRealTime(parsed, nowMs);
+        return syncRealTime(migrateBountyFields(parsed), nowMs);
       }
     }
   } catch {

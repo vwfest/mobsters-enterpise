@@ -99,7 +99,7 @@ TX_HIRE_BOB="$(run_invoke "hire_units (6 Bodyguards -> 3% Bot Thief siphon)"   -
 
 TX_BOUNTY_TURNS="$(run_invoke "claim_bounty (BonusTurns +3 next cycle)"   --id "$CONTRACT_ID" --source "$ALICE_KEY" --network "$NETWORK" --   claim_bounty --owner "$ALICE_ADDR" --reward 0)"
 
-TX_BOUNTY_USDC="$(run_invoke "claim_bounty (2 USDC real payout)"   --id "$CONTRACT_ID" --source "$BOB_KEY" --network "$NETWORK" --   claim_bounty --owner "$BOB_ADDR" --reward 1)"
+TX_BOUNTY_USDC="$(run_invoke "claim_bounty (AttackBoost +15% attack for 24h)"   --id "$CONTRACT_ID" --source "$BOB_KEY" --network "$NETWORK" --   claim_bounty --owner "$BOB_ADDR" --reward 1)"
 
 TX_SCOUT="$(run_invoke "scout_enterprise (Player A scouts Player B for 2 USDC)"   --id "$CONTRACT_ID" --source "$ALICE_KEY" --network "$NETWORK" --   scout_enterprise --caller "$ALICE_ADDR" --target "$BOB_ADDR" --fee_usdc 20000000)"
 
@@ -137,7 +137,7 @@ cat > "$OUT_JSON" <<EOF
     { "step": "hire_units_a", "description": "Player A hires 5 Hitmen (3% USDC siphon to Bot Thief, 97% to bounty pool)", "hash": "$TX_HIRE_ALICE" },
     { "step": "hire_units_b", "description": "Player B hires 6 Bodyguards (3% USDC siphon to Bot Thief, 97% to bounty pool)", "hash": "$TX_HIRE_BOB" },
     { "step": "claim_bounty_turns", "description": "Player A claims BonusTurns bounty (+3 turns next cycle)", "hash": "$TX_BOUNTY_TURNS" },
-    { "step": "claim_bounty_usdc", "description": "Player B claims 2 USDC bounty from segregated bounty pool", "hash": "$TX_BOUNTY_USDC" },
+    { "step": "claim_bounty_usdc", "description": "Player B claims AttackBoost bounty (+15% attack power for 24h)", "hash": "$TX_BOUNTY_USDC" },
     { "step": "scout_enterprise", "description": "Player A pays 2 USDC to scout Player B (fog-of-war intel)", "hash": "$TX_SCOUT" },
     { "step": "withdraw_cash", "description": "Player A withdraws 10 unlocked real USDC back to wallet", "hash": "$TX_WITHDRAW" }
   ],

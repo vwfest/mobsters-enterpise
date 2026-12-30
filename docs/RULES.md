@@ -33,7 +33,7 @@ Players spend **turns** plus a small per-unit USDC fee (default `0.10 USDC / uni
 | **Bodyguard** | 2 turns | 2 | **10** | Premier defensive wall; **required for Hack** |
 
 > **Where does the USDC spend go?**
-> **3%** of every USDC amount spent on hiring units or bounties is siphoned to the disguised **Bot Thief** enterprise. The remaining **97%** flows directly into the segregated **USDC Bounty Pool**, organically funding 2 USDC bounty payouts for players.
+> **3%** of every USDC amount spent on hiring units or bounties is siphoned to the disguised **Bot Thief** enterprise. The remaining **97%** flows directly into the segregated **USDC Bounty Pool**, building a segregated reserve (bounties pay perks, never USDC).
 
 ---
 
@@ -68,10 +68,13 @@ Once a defender's 24-hour protection has expired, any rival enterprise may attac
 
 ## 6. Bounties
 
-- **Cost**: **2 turns** (plus the configurable bounty USDC fee, default `0.20 USDC`, split 3% to Bot Thief / 97% to Bounty Pool).
-- **Player Choice of Reward**:
+- **Cost**: **2 turns** (plus the configurable bounty USDC fee, default `0.50 USDC`, split 3% to Bot Thief / 97% to Bounty Pool).
+- **Daily limit**: each enterprise may claim **1 bounty per 24 hours**, shared across all perk types. A second claim inside the window fails with `Error::BountyCooldownActive` and changes nothing. The cooldown is stored on the enterprise record for the current round, so it starts fresh in a new round.
+- **Player Choice of Perk** (bounties never pay USDC):
   - **`BonusTurns`**: Credits **+3 bonus turns** on your very next 10-minute turn cycle.
-  - **`Usdc`**: Credits **2.00 real USDC** immediately from the segregated bounty pool into your withdrawable enterprise balance (fails cleanly with `Error::InsufficientBountyPool` if the pool has less than 2 USDC — never touches player deposits).
+  - **`AttackBoost`**: **+15% attack power** for 24 hours from the claim.
+  - **`DefenseBoost`**: **+15% defense power** for 24 hours from the claim.
+- **Boost math**: `power * 11_500 / 10_000`, rounded down. A boost is set to claim time + 24h and never stacks above +15%. Boosts do not affect Syndicate Rank or `peak_power`, which always use base power. Boosts are private; scouting or a winning attack reveals the defender's effective (boosted) defense power.
 
 ---
 

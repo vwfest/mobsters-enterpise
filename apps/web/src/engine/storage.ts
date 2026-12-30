@@ -1,4 +1,5 @@
 import { checkSolvency, computePowerRating, createInitialWorld, type GameWorld } from "./gameEngine";
+import { DEFAULT_BOUNTY_USDC_COST } from "./constants";
 import {
   applySeedRecords,
   createSeedAttackHistory,
@@ -26,6 +27,23 @@ function deserializeBigInt(_key: string, value: unknown): unknown {
     }
   }
   return value;
+}
+
+/**
+ * Migrates saves created before daily bounty perks: missing cooldown/boost timestamps
+ * default to 0, and the stored bounty fee is brought to the current contract default
+ * (0.50 USDC). Touches no cash, pool, or balance fields, so solvency is unchanged.
+ */
+export function migrateBountyFields(world: GameWorld): GameWorld {
+  world.bountyUsdcCost = DEFAULT_BOUNTY_USDC_COST;
+  for (const ent of Object.values(world.enterprises ?? {})) {
+    if (!ent) continue;
+    for (const key of ["lastBountyClaimTs", "attackBoostUntil", "defenseBoostUntil"] as const) {
+      const v = ent[key];
+      if (typeof v !== "number" || !Number.isFinite(v) || v < 0) ent[key] = 0;
+    }
+  }
+  return world;
 }
 
 export function isValidWorld(candidate: unknown): candidate is GameWorld {
@@ -59,6 +77,7 @@ export function loadWorld(storage?: Pick<Storage, "getItem">): GameWorld {
     if (!raw) return createInitialWorld();
     const parsed: unknown = JSON.parse(raw, deserializeBigInt);
     if (isValidWorld(parsed)) {
+      migrateBountyFields(parsed);
       for (const ent of Object.values(parsed.enterprises)) {
         if (typeof ent.peakPower !== "number" || !Number.isFinite(ent.peakPower)) {
           ent.peakPower = computePowerRating(ent);

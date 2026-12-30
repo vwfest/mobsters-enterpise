@@ -80,7 +80,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
     : {
         stepNum: 3,
         title: "Keep growing your syndicate",
-        detail: "Run 2-turn Bounties for extra turns or +$2 USDC, reinforce your crew, and watch the 72h round clock.",
+        detail: "Run Bounties (2 turns + $0.50, once per 24h) for extra turns or +15% attack/defense perks, reinforce your crew, and watch the 72h round clock.",
         cta: "View Bounties →",
         target: "bounties",
       };

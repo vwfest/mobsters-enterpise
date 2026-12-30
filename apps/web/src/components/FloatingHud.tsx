@@ -1,7 +1,7 @@
 import React from "react";
 import { formatDuration, formatUsdc, PROJECT_NAME, RANK_TIER_SPECS } from "../engine/constants";
 import { HudTurns } from "./TurnRegen";
-import type { FogOfWarView } from "../engine/gameEngine";
+import { formatCooldown, type FogOfWarView } from "../engine/gameEngine";
 import { ClockArt, ShieldArt, VaultArt } from "./Icons";
 import { shortenAddress, type WalletSession } from "../engine/wallet";
 
@@ -75,6 +75,17 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           <VaultArt size={15} />
           <span>{formatUsdc(view.myEnterprise.cash)}</span>
         </div>
+        {(() => {
+          const atk = Math.max(0, (view.myEnterprise.attackBoostUntil ?? 0) - view.now);
+          const def = Math.max(0, (view.myEnterprise.defenseBoostUntil ?? 0) - view.now);
+          if (atk <= 0 && def <= 0) return null;
+          return (
+            <div className="hud-pill" data-testid="hud-boosts" title="Active bounty perks">
+              {atk > 0 && <span className="boost-chip atk">ATK +15% {formatCooldown(atk)}</span>}
+              {def > 0 && <span className="boost-chip def">DEF +15% {formatCooldown(def)}</span>}
+            </div>
+          );
+        })()}
 
         <HudTurns view={view} />
 

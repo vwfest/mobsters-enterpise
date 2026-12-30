@@ -16,10 +16,12 @@ export const ROUND_DURATION_SECS = 259_200; // 72 hours (3 days)
 
 export const BOUNTY_COST_TURNS = 2;
 export const BOUNTY_BONUS_TURNS = 3;
-export const BOUNTY_USDC_REWARD = 2n * ONE_USDC;
+export const BOUNTY_COOLDOWN_SECS = 86_400; // 1 bounty claim per enterprise per 24h (all perk types)
+export const BOUNTY_BOOST_DURATION_SECS = 86_400; // +15% attack/defense perk lasts 24h
+export const BOUNTY_BOOST_BPS = 11_500; // +15%, rounded down, never stacks
 
 export const DEFAULT_HIRE_USDC_COST = 1_000_000n; // 0.10 USDC per unit
-export const DEFAULT_BOUNTY_USDC_COST = 2_000_000n; // 0.20 USDC per bounty
+export const DEFAULT_BOUNTY_USDC_COST = 5_000_000n; // 0.50 USDC per bounty
 export const DEFAULT_MIN_SCOUT_FEE = 5_000_000n; // 0.50 USDC min scout fee
 
 export const BOT_THIEF_SIPHON_PCT = 3n;
@@ -39,7 +41,7 @@ export const MAX_NAME_LEN = 32;
 
 export type UnitType = "hitman" | "thug" | "bodyguard";
 export type AttackMethod = "drive_by" | "hack" | "invade_hq";
-export type BountyReward = "bonus_turns" | "usdc";
+export type BountyReward = "bonus_turns" | "attack_boost" | "defense_boost";
 
 export interface UnitSpec {
   id: UnitType;

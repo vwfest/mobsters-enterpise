@@ -364,7 +364,7 @@ pub struct GameConfig {
     pub round_end: u64,
     /// Real USDC fee per unit hired (default 0.10 USDC). 3% siphons to Bot Thief, 97% to bounty pool.
     pub hire_usdc_cost: i128,
-    /// Real USDC fee per bounty executed (default 0.20 USDC). 3% siphons to Bot Thief, 97% to bounty pool.
+    /// Real USDC fee per bounty executed (default 0.50 USDC). 3% siphons to Bot Thief, 97% to bounty pool.
     pub bounty_usdc_cost: i128,
     /// Minimum USDC fee to scout another enterprise (default 0.50 USDC).
     pub min_scout_fee: i128,

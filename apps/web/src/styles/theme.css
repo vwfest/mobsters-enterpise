@@ -2228,3 +2228,24 @@ body::before {
   .home-stat dd { font-size: .78rem; }
   .home-stat { padding-left: 2px; padding-right: 2px; }
 }
+
+/* Daily bounty perks */
+.bounty-choice-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bounty-big-num.crimson { color: var(--crimson, #e5484d); }
+.bounty-cooldown {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 0.86rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.bounty-cooldown.ready { color: var(--emerald); }
+.bounty-cooldown.active { color: var(--gold-bright); }
+.boost-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.boost-chip { font-size: 0.72rem; font-weight: 800; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); }
+.boost-chip.atk { color: var(--crimson, #e5484d); }
+.boost-chip.def { color: var(--emerald); }
+@media (max-width: 900px) {
+  .bounty-choice-grid-3 { grid-template-columns: 1fr; }
+}

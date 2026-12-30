@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BOT_THIEF_MIN_BODYGUARDS,
   BOT_THIEF_MIN_THUGS,
-  BOUNTY_USDC_REWARD,
+  DEFAULT_BOUNTY_USDC_COST,
   MAX_TURNS,
   ONE_USDC,
   PROTECTION_DURATION_SECS,
@@ -10,6 +10,7 @@ import {
   SCOUT_MAX_CHANCE_BPS,
   SCOUT_MIN_CHANCE_BPS,
   TURN_CYCLE_SECS,
+  BOUNTY_COOLDOWN_SECS,
   type AttackMethod,
   type UnitType,
 } from "../src/engine/constants";
@@ -186,7 +187,7 @@ describe("mobsters-enterpise web engine — core, Bot Thief, Scout, Multi-Profil
     expect(checkSolvency(sFail.world).exactMatch).toBe(true);
   });
 
-  it("handles Bounties (+3 turns next cycle & 2 USDC) and segregates bountyPool insolvency", () => {
+  it("handles Bounties (+3 turns next cycle & +15% attack perk, 1 per 24h) and segregates bountyPool insolvency", () => {
     let w = createInitialWorld(1_000_000);
     const crimson = "ent_crimson_cartel";
 
@@ -198,9 +199,14 @@ describe("mobsters-enterpise web engine — core, Bot Thief, Scout, Multi-Profil
     expect(w.enterprises[crimson].turns).toBe(turnsBefore + 25 + 3);
     expect(w.enterprises[crimson].pendingBonusTurns).toBe(0);
 
+    expect(() => claimBounty(w, crimson, "attack_boost")).toThrow(/cooldown/);
+    w = advanceTime(w, BOUNTY_COOLDOWN_SECS);
     const cashBefore = w.enterprises[crimson].cash;
-    w = claimBounty(w, crimson, "usdc");
-    expect(w.enterprises[crimson].cash).toBe(cashBefore - w.bountyUsdcCost + BOUNTY_USDC_REWARD);
+    const poolBefore = w.bountyPool;
+    w = claimBounty(w, crimson, "attack_boost");
+    expect(w.enterprises[crimson].cash).toBe(cashBefore - DEFAULT_BOUNTY_USDC_COST);
+    expect(w.bountyPool).toBe(poolBefore + DEFAULT_BOUNTY_USDC_COST - (DEFAULT_BOUNTY_USDC_COST * 3n) / 100n);
+    expect(w.enterprises[crimson].attackBoostUntil).toBe(w.now + BOUNTY_COOLDOWN_SECS);
     expect(checkSolvency(w).exactMatch).toBe(true);
   });
 
@@ -271,7 +277,7 @@ describe("mobsters-enterpise web engine — core, Bot Thief, Scout, Multi-Profil
           } else if (op === 3) {
             w = hireUnits(w, actorId, units[rand() % 3], 1 + (rand() % 5));
           } else if (op === 4) {
-            w = claimBounty(w, actorId, rand() % 2 === 0 ? "bonus_turns" : "usdc");
+            w = claimBounty(w, actorId, rand() % 2 === 0 ? "bonus_turns" : "attack_boost");
           } else if (op === 5) {
             const targetId = w.enterpriseOrder[rand() % w.enterpriseOrder.length];
             if (targetId !== actorId) {

@@ -10,7 +10,9 @@ import {
   BOT_THIEF_UNIT_REBUILD_COST,
   BOUNTY_BONUS_TURNS,
   BOUNTY_COST_TURNS,
-  BOUNTY_USDC_REWARD,
+  BOUNTY_BOOST_BPS,
+  BOUNTY_BOOST_DURATION_SECS,
+  BOUNTY_COOLDOWN_SECS,
   DEFAULT_BOUNTY_USDC_COST,
   DEFAULT_HIRE_USDC_COST,
   DEFAULT_MIN_SCOUT_FEE,
@@ -69,6 +71,12 @@ export interface Enterprise {
   losses: number;
   /** Highest Offense + Defense power reached in the current round (anti-smurf floor: max(current, peak / 2)). */
   peakPower: number;
+  /** Timestamp of the last bounty claim (0 if never this round); shared 24h cooldown across perks. */
+  lastBountyClaimTs: number;
+  /** Timestamp until which the +15% attack perk is active (0 if none). Private to the owner. */
+  attackBoostUntil: number;
+  /** Timestamp until which the +15% defense perk is active (0 if none). Private to the owner. */
+  defenseBoostUntil: number;
   /** True only for player-created/playable profiles; false for hidden Bot Thief. Never exposed in public views. */
   isPlayable: boolean;
 }
@@ -552,6 +560,9 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
         wins: 0,
         losses: 0,
         peakPower: BOT_THIEF_MIN_THUGS * 10 + BOT_THIEF_MIN_BODYGUARDS * 12,
+        lastBountyClaimTs: 0,
+        attackBoostUntil: 0,
+        defenseBoostUntil: 0,
         isPlayable: false,
       },
       [crimsonId]: {
@@ -571,6 +582,9 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
         wins: 0,
         losses: 0,
         peakPower: 0,
+        lastBountyClaimTs: 0,
+        attackBoostUntil: 0,
+        defenseBoostUntil: 0,
         isPlayable: true,
       },
       [harborId]: {
@@ -590,6 +604,9 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
         wins: 0,
         losses: 0,
         peakPower: 0,
+        lastBountyClaimTs: 0,
+        attackBoostUntil: 0,
+        defenseBoostUntil: 0,
         isPlayable: true,
       },
     },
@@ -660,6 +677,9 @@ export function createProfile(world: GameWorld, rawName: string, initialDeposit:
     wins: 0,
     losses: 0,
     peakPower: 0,
+    lastBountyClaimTs: 0,
+    attackBoostUntil: 0,
+    defenseBoostUntil: 0,
     isPlayable: true,
   };
   next.enterpriseOrder.push(id);
@@ -801,23 +821,61 @@ export function hireUnits(
   return next;
 }
 
+/** Seconds until this enterprise may claim a bounty again (0 if available now). */
+export function bountyCooldownRemaining(ent: Pick<Enterprise, "lastBountyClaimTs">, now: number): number {
+  const last = typeof ent.lastBountyClaimTs === "number" && Number.isFinite(ent.lastBountyClaimTs) ? ent.lastBountyClaimTs : 0;
+  if (last <= 0) return 0;
+  return Math.max(0, last + BOUNTY_COOLDOWN_SECS - now);
+}
+
+/** +15% bounty perk multiplier, rounded down (matches apply_boost in src/combat.rs). */
+export function applyBoost(power: number): number {
+  return Math.floor((power * BOUNTY_BOOST_BPS) / 10_000);
+}
+
+/** Combat attack power including an active attack perk. Never used for Syndicate Rank. */
+export function effectiveAttackPower(sent: UnitForce, attacker: Pick<Enterprise, "attackBoostUntil">, now: number): number {
+  const base = computeAttackPower(sent);
+  return now < (attacker.attackBoostUntil ?? 0) ? applyBoost(base) : base;
+}
+
+/** Defense power including an active defense perk (combat + revealed intel). Rank uses base defense. */
+export function effectiveDefensePower(defender: Pick<Enterprise, "hitmen" | "thugs" | "bodyguards" | "defenseBoostUntil">, now: number): number {
+  const base = computeDefensePower(defender);
+  return now < (defender.defenseBoostUntil ?? 0) ? applyBoost(base) : base;
+}
+
 export function claimBounty(world: GameWorld, ownerId: string, reward: BountyReward): GameWorld {
   if (world.now >= world.roundEnd) throw new Error("Round has ended.");
   const next = cloneWorld(world);
   const ent = next.enterprises[ownerId];
   if (!ent || !ent.isPlayable || ent.settled) throw new Error("Syndicate not active.");
 
+  // Shared 24h cooldown across all perk types (matches src/lib.rs claim_bounty).
+  const cooldown = bountyCooldownRemaining(ent, next.now);
+  if (cooldown > 0) {
+    throw new Error(`Bounty cooldown active. Next claim in ${formatCooldown(cooldown)}.`);
+  }
+
   accrueTurns(ent, next.now, next.roundEnd);
   if (ent.turns < BOUNTY_COST_TURNS) {
     throw new Error(`Need ${BOUNTY_COST_TURNS} turns to run a bounty.`);
+  }
+
+  if (reward !== "bonus_turns" && reward !== "attack_boost" && reward !== "defense_boost") {
+    throw new Error("Unknown bounty perk.");
   }
 
   const usdcCost = next.bountyUsdcCost;
   if (ent.cash < usdcCost) {
     throw new Error("Insufficient USDC for bounty mission fee.");
   }
+  if (reward === "bonus_turns" && ent.pendingBonusTurns + BOUNTY_BONUS_TURNS > MAX_PENDING_BONUS_TURNS) {
+    throw new Error("Bonus turn cap reached.");
+  }
 
-  // Deduct turn & USDC fee, route 3% siphon / 97% bountyPool first (matches src/lib.rs).
+  // Deduct turn & USDC fee, route 3% siphon / 97% bountyPool (matches src/lib.rs).
+  // Bounties pay perks only; nothing is ever paid out of the bounty pool.
   ent.turns -= BOUNTY_COST_TURNS;
   ent.cash -= usdcCost;
   if (ent.lockedCash > ent.cash) ent.lockedCash = ent.cash;
@@ -832,22 +890,25 @@ export function claimBounty(world: GameWorld, ownerId: string, reward: BountyRew
       "Bounty Complete (+3 Turns)",
       "Queued +3 bonus turns for your next 10-minute cycle."
     );
-  } else {
-    if (next.bountyPool < BOUNTY_USDC_REWARD) {
-      throw new Error("Segregated USDC bounty pool does not have enough funds for a 2 USDC payout.");
-    }
-    next.bountyPool -= BOUNTY_USDC_REWARD;
-    ent.cash += BOUNTY_USDC_REWARD;
-    pushLog(
-      next,
-      ownerId,
-      "gold",
-      "Bounty Complete (+2.00 USDC)",
-      "Collected 2.00 USDC from the segregated bounty pool."
-    );
+  } else if (reward === "attack_boost") {
+    ent.attackBoostUntil = next.now + BOUNTY_BOOST_DURATION_SECS;
+    pushLog(next, ownerId, "gold", "Bounty Complete (+15% Attack)", "Your attacks hit 15% harder for the next 24 hours.");
+  } else if (reward === "defense_boost") {
+    ent.defenseBoostUntil = next.now + BOUNTY_BOOST_DURATION_SECS;
+    pushLog(next, ownerId, "gold", "Bounty Complete (+15% Defense)", "Your defenses are 15% stronger for the next 24 hours.");
   }
+  ent.lastBountyClaimTs = next.now;
 
   return next;
+}
+
+export function formatCooldown(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m`;
+  return `${s}s`;
 }
 
 export function scoutEnterprise(
@@ -885,7 +946,7 @@ export function scoutEnterprise(
     next.bountyPool += feeUsdc;
     intel = {
       targetId,
-      defensePower: computeDefensePower(target),
+      defensePower: effectiveDefensePower(target, next.now),
       cash: target.cash,
       revealedAt: next.now,
       source: "scout",
@@ -984,8 +1045,9 @@ export function attackEnterprise(
   }
 
   const spec = ATTACK_METHOD_SPECS[method];
-  const attackPower = computeAttackPower(sent);
-  const defensePower = computeDefensePower(defender);
+  // Bounty perks: +15% attack / defense while active (rounded down, never stacked).
+  const attackPower = effectiveAttackPower(sent, attacker, next.now);
+  const defensePower = effectiveDefensePower(defender, next.now);
   const attackerWon = attackPower > defensePower;
 
   const cashStolen =
@@ -1054,7 +1116,7 @@ export function attackEnterprise(
   let revealedDefensePower: number | null = null;
   let revealedDefenderCash: bigint | null = null;
   if (attackerWon) {
-    revealedDefensePower = computeDefensePower(defender);
+    revealedDefensePower = effectiveDefensePower(defender, next.now);
     revealedDefenderCash = defender.cash;
     if (!next.intelByViewer[attackerId]) next.intelByViewer[attackerId] = {};
     next.intelByViewer[attackerId][defenderId] = {
