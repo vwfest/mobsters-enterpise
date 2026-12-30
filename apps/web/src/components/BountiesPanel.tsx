@@ -17,13 +17,16 @@ export const BountiesPanel: React.FC<BountiesPanelProps> = ({ view, onClaimBount
   const ent = view.myEnterprise;
   const roundEnded = view.now >= view.roundEnd;
   const cooldown = bountyCooldownRemaining(ent, view.now);
+  const defenseCooldown = bountyCooldownRemaining(ent, view.now, "defense_boost");
   const onCooldown = cooldown > 0;
+  const defenseOnCooldown = defenseCooldown > 0;
   const canAfford =
     !roundEnded &&
     !ent.settled &&
     !onCooldown &&
     ent.turns >= BOUNTY_COST_TURNS &&
     ent.cash >= DEFAULT_BOUNTY_USDC_COST;
+  const canAffordDefense = !roundEnded && !ent.settled && !defenseOnCooldown && ent.turns >= BOUNTY_COST_TURNS && ent.cash >= DEFAULT_BOUNTY_USDC_COST;
   const attackLeft = Math.max(0, (ent.attackBoostUntil ?? 0) - view.now);
   const defenseLeft = Math.max(0, (ent.defenseBoostUntil ?? 0) - view.now);
   const costLabel = `${BOUNTY_COST_TURNS} turns + ${formatUsdc(DEFAULT_BOUNTY_USDC_COST)}`;
@@ -35,21 +38,28 @@ export const BountiesPanel: React.FC<BountiesPanelProps> = ({ view, onClaimBount
           <div>
             <h2 className="card-title">Bounties</h2>
             <div className="card-sub">
-              Every contract costs <strong>{costLabel}</strong> mission fee. Pick one perk. Limit:{" "}
-              <strong>1 bounty claim per 24 hours</strong>.
+              Every contract costs <strong>{costLabel}</strong> mission fee. Pick a perk. Limit:{" "}
+              <strong>1 Daily pick (Turns or Attack) per 24 hours</strong>, plus <strong>1 Defense boost per 24 hours</strong>.
             </div>
           </div>
           <span className="tag emerald">Bounty Pool: {formatUsdc(view.bountyPool)}</span>
         </div>
 
-        <div
-          className={`bounty-cooldown ${onCooldown ? "active" : "ready"}`}
-          data-testid="bounty-cooldown"
-          role="status"
-        >
-          {onCooldown
-            ? `Next claim in ${formatCooldown(cooldown)}`
-            : "Bounty available now"}
+        <div className="bounty-cooldown-row">
+          <div
+            className={`bounty-cooldown ${onCooldown ? "active" : "ready"}`}
+            data-testid="bounty-cooldown"
+            role="status"
+          >
+            {onCooldown ? `Daily pick: next in ${formatCooldown(cooldown)}` : "Daily pick available now"}
+          </div>
+          <div
+            className={`bounty-cooldown ${defenseOnCooldown ? "active" : "ready"}`}
+            data-testid="defense-cooldown"
+            role="status"
+          >
+            {defenseOnCooldown ? `Defense: next in ${formatCooldown(defenseCooldown)}` : "Defense available now"}
+          </div>
         </div>
 
         <div className="bounty-choice-grid bounty-choice-grid-3">
@@ -76,9 +86,9 @@ export const BountiesPanel: React.FC<BountiesPanelProps> = ({ view, onClaimBount
 
           <article className="bounty-choice-card">
             <div className="bounty-big-num crimson">+15% Attack</div>
-            <h3 style={{ margin: 0 }}>Attack Boost · 24h</h3>
+            <h3 style={{ margin: 0 }}>Attack Boost · 5 min</h3>
             <p className="card-sub" style={{ margin: 0, lineHeight: 1.55 }}>
-              Your raids hit 15% harder for 24 hours. Does not change your Syndicate Rank.
+              Your raids hit 15% harder for 5 minutes, and your name glows. Does not change your Syndicate Rank.
             </p>
             <div className="unit-stats">
               <span className="tag crimson">{attackLeft > 0 ? `Active: ${formatCooldown(attackLeft)} left` : "Not active"}</span>
@@ -97,9 +107,9 @@ export const BountiesPanel: React.FC<BountiesPanelProps> = ({ view, onClaimBount
 
           <article className="bounty-choice-card">
             <div className="bounty-big-num emerald">+15% Defense</div>
-            <h3 style={{ margin: 0 }}>Defense Boost · 24h</h3>
+            <h3 style={{ margin: 0 }}>Defense Boost · 5 min</h3>
             <p className="card-sub" style={{ margin: 0, lineHeight: 1.55 }}>
-              Your defenses are 15% stronger for 24 hours. Does not change your Syndicate Rank.
+              Your defenses are 15% stronger for 5 minutes, and your name glows. Does not change your Syndicate Rank.
             </p>
             <div className="unit-stats">
               <span className="tag emerald">{defenseLeft > 0 ? `Active: ${formatCooldown(defenseLeft)} left` : "Not active"}</span>
@@ -109,10 +119,10 @@ export const BountiesPanel: React.FC<BountiesPanelProps> = ({ view, onClaimBount
               type="button"
               className="btn btn-emerald"
               style={{ width: "100%", marginTop: "auto" }}
-              disabled={!canAfford}
+              disabled={!canAffordDefense}
               onClick={() => onClaimBounty("defense_boost")}
             >
-              {onCooldown ? `Next claim in ${formatCooldown(cooldown)}` : "Claim +15% Defense"}
+              {defenseOnCooldown ? `Next in ${formatCooldown(defenseCooldown)}` : "Claim +15% Defense"}
             </button>
           </article>
         </div>

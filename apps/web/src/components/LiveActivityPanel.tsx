@@ -1,3 +1,4 @@
+import { BoostName } from "./BoostName";
 import React, { useMemo, useState } from "react";
 import { formatUsdc, RANK_TIER_SPECS, type RankTier } from "../engine/constants";
 import type { FogOfWarView, UnitForce } from "../engine/gameEngine";
@@ -108,7 +109,7 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
               <PresenceDot status={p.status} />
               <div className="presence-main">
                 <div className="presence-name">
-                  <span>{p.name}</span>
+                  <span><BoostName view={view} id={p.id} name={p.name} /></span>
                   <span className={`rank-badge t${p.rankTier}`}>
                     {RANK_TIER_SPECS[p.rankTier as RankTier].shortLabel}
                   </span>
@@ -164,12 +165,12 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
                 <div className="battle-top">
                   <div className="battle-sides">
                     <span className="battle-side">
-                      <span className={e.attackerId === me ? "battle-me" : ""}>{e.attackerName}</span>
+                      <span className={e.attackerId === me ? "battle-me" : ""}><BoostName view={view} id={e.attackerId} name={e.attackerName} /></span>
                       <span className={`rank-badge t${e.attackerTier}`}>T{e.attackerTier}</span>
                     </span>
                     <span className="battle-vs" aria-label="attacked">⚔</span>
                     <span className="battle-side">
-                      <span className={e.defenderId === me ? "battle-me" : ""}>{e.defenderName}</span>
+                      <span className={e.defenderId === me ? "battle-me" : ""}><BoostName view={view} id={e.defenderId} name={e.defenderName} /></span>
                       <span className={`rank-badge t${e.defenderTier}`}>T{e.defenderTier}</span>
                     </span>
                   </div>

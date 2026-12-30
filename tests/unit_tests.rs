@@ -129,14 +129,14 @@ fn test_bounties_bonus_turns_and_attack_boost_perks() {
     h.fund_bounty(20 * ONE_USDC);
     let alice = h.create_player("Bounty Crew", 50 * ONE_USDC);
 
-    // Claim BonusTurns bounty (costs 2 turns + 0.50 USDC -> queues +3 turns for next cycle)
+    // Claim BonusTurns bounty (costs 2 turns + 0.50 USDC -> queues +100 turns for next cycle)
     let ent1 = h.bounty(&alice, BountyReward::BonusTurns);
     assert_eq!(ent1.turns, 23);
-    assert_eq!(ent1.pending_bonus_turns, 3);
+    assert_eq!(ent1.pending_bonus_turns, 100);
 
-    // Advance 10 minutes: receives 25 base + 3 bonus = 28 turns -> total 51
+    // Advance 10 minutes: receives 25 base + 100 bonus = 125 turns -> total 148
     h.advance_secs(TURN_CYCLE_SECS);
-    assert_eq!(h.client.preview_turns(&alice), 51);
+    assert_eq!(h.client.preview_turns(&alice), 148);
 
     // Second claim is blocked by the shared 24h cooldown.
     let err = h

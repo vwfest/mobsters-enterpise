@@ -187,16 +187,16 @@ describe("mobsters-enterpise web engine — core, Bot Thief, Scout, Multi-Profil
     expect(checkSolvency(sFail.world).exactMatch).toBe(true);
   });
 
-  it("handles Bounties (+3 turns next cycle & +15% attack perk, 1 per 24h) and segregates bountyPool insolvency", () => {
+  it("handles Bounties (+100 turns next cycle & +15% attack perk, 1 per 24h) and segregates bountyPool insolvency", () => {
     let w = createInitialWorld(1_000_000);
     const crimson = "ent_crimson_cartel";
 
     w = claimBounty(w, crimson, "bonus_turns");
-    expect(w.enterprises[crimson].pendingBonusTurns).toBe(3);
+    expect(w.enterprises[crimson].pendingBonusTurns).toBe(100);
 
     const turnsBefore = w.enterprises[crimson].turns;
     w = advanceTime(w, TURN_CYCLE_SECS);
-    expect(w.enterprises[crimson].turns).toBe(turnsBefore + 25 + 3);
+    expect(w.enterprises[crimson].turns).toBe(turnsBefore + 25 + 100);
     expect(w.enterprises[crimson].pendingBonusTurns).toBe(0);
 
     expect(() => claimBounty(w, crimson, "attack_boost")).toThrow(/cooldown/);
@@ -206,7 +206,7 @@ describe("mobsters-enterpise web engine — core, Bot Thief, Scout, Multi-Profil
     w = claimBounty(w, crimson, "attack_boost");
     expect(w.enterprises[crimson].cash).toBe(cashBefore - DEFAULT_BOUNTY_USDC_COST);
     expect(w.bountyPool).toBe(poolBefore + DEFAULT_BOUNTY_USDC_COST - (DEFAULT_BOUNTY_USDC_COST * 3n) / 100n);
-    expect(w.enterprises[crimson].attackBoostUntil).toBe(w.now + BOUNTY_COOLDOWN_SECS);
+    expect(w.enterprises[crimson].attackBoostUntil).toBe(w.now + 300);
     expect(checkSolvency(w).exactMatch).toBe(true);
   });
 

@@ -278,18 +278,18 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
         <div className="card-header">
           <div>
             <h3 className="card-title">Bounties (Fast Fuel)</h3>
-            <div className="card-sub">Spend 2 turns + $0.50 mission fee for one of three perks. Limit: 1 bounty claim per 24 hours.</div>
+            <div className="card-sub">Spend 2 turns + $0.50 mission fee for one of three perks. Limits: 1 Daily pick (Turns or Attack) per 24 hours, plus 1 Defense boost per 24 hours. Active boosts make your syndicate name glow for everyone.</div>
           </div>
         </div>
         <ul className="guide-list">
           <li>
-            <strong>+3 Bonus Turns:</strong> Credits automatically on your next 10-minute cycle so you can hire faster.
+            <strong>+100 Bonus Turns:</strong> Credits automatically on your next 10-minute cycle so you can hire faster.
           </li>
           <li>
-            <strong>+15% Attack for 24h:</strong> Your raids hit 15% harder for 24 hours after the claim.
+            <strong>+15% Attack for 5 min:</strong> Your raids hit 15% harder for 5 minutes after the claim.
           </li>
           <li>
-            <strong>+15% Defense for 24h:</strong> Your defenses are 15% stronger for 24 hours after the claim.
+            <strong>+15% Defense for 5 min:</strong> Your defenses are 15% stronger for 5 minutes after the claim.
           </li>
           <li>
             Bounty perks never change your Syndicate Rank, and bounties never pay out USDC.

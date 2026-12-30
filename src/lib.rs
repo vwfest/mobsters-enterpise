@@ -172,6 +172,7 @@ impl MobstersEnterpiseContract {
                 losses: 0,
                 peak_power: 0,
                 last_bounty_claim_ts: 0,
+                last_defense_claim_ts: 0,
                 attack_boost_until: 0,
                 defense_boost_until: 0,
             };
@@ -530,11 +531,12 @@ impl MobstersEnterpiseContract {
 
     /// Completes a bounty mission costing 2 turns and `config.bounty_usdc_cost` (default 0.50 USDC),
     /// awarding one perk:
-    /// - `BountyReward::BonusTurns`: +3 extra turns on the next 10-minute cycle
-    /// - `BountyReward::AttackBoost`: +15% attack power for 24 hours
-    /// - `BountyReward::DefenseBoost`: +15% defense power for 24 hours
+    /// - `BountyReward::BonusTurns`: +100 extra turns on the next 10-minute cycle
+    /// - `BountyReward::AttackBoost`: +15% attack power for 5 minutes
+    /// - `BountyReward::DefenseBoost`: +15% defense power for 5 minutes
     ///
-    /// **Daily limit**: each enterprise may claim at most one bounty (of any type) per 24 hours
+    /// **Daily limits**: `BonusTurns` and `AttackBoost` share one 24-hour "daily pick" cooldown,
+    /// and `DefenseBoost` has its own separate 24-hour cooldown
     /// (`Error::BountyCooldownActive` otherwise). The cooldown is tracked per `(round_id, owner)`,
     /// so it starts fresh for each enterprise in a new round.
     ///
@@ -564,12 +566,18 @@ impl MobstersEnterpiseContract {
             return Err(Error::AlreadySettled);
         }
 
-        // Shared 24-hour cooldown across all reward types. Checked before any mutation.
+        // Two independent 24-hour cooldowns, checked before any mutation:
+        // - `BonusTurns` and `AttackBoost` share the "daily pick" cooldown (`last_bounty_claim_ts`).
+        // - `DefenseBoost` has its own cooldown (`last_defense_claim_ts`).
         // A never-claimed enterprise stores 0, which can never be inside a cooldown window
         // because ledger timestamps are far larger than 86,400.
-        if enterprise.last_bounty_claim_ts != 0 {
-            let next_claim_at = enterprise
-                .last_bounty_claim_ts
+        let last_claim_ts = if reward == BountyReward::DefenseBoost {
+            enterprise.last_defense_claim_ts
+        } else {
+            enterprise.last_bounty_claim_ts
+        };
+        if last_claim_ts != 0 {
+            let next_claim_at = last_claim_ts
                 .checked_add(BOUNTY_COOLDOWN_SECS)
                 .ok_or(Error::ArithmeticOverflow)?;
             if now < next_claim_at {
@@ -626,7 +634,7 @@ impl MobstersEnterpiseContract {
         // Route 3% siphon to Bot Thief and 97% to bounty pool.
         route_spend_with_bot_thief_siphon(&env, &mut config, usdc_spent)?;
 
-        // Credit chosen bounty perk. Boosts are set (never extended or stacked) to now + 24h.
+        // Credit chosen bounty perk. Boosts are set (never extended or stacked) to now + 5 min.
         match reward {
             BountyReward::BonusTurns => {
                 enterprise.pending_bonus_turns = enterprise
@@ -641,7 +649,11 @@ impl MobstersEnterpiseContract {
                 enterprise.defense_boost_until = boost_until;
             }
         }
-        enterprise.last_bounty_claim_ts = now;
+        if reward == BountyReward::DefenseBoost {
+            enterprise.last_defense_claim_ts = now;
+        } else {
+            enterprise.last_bounty_claim_ts = now;
+        }
 
         write_enterprise(&env, &enterprise);
         write_config(&env, &config);
@@ -1185,6 +1197,7 @@ fn spawn_bot_thief(env: &Env, config: &mut GameConfig, now: u64) -> Result<(), E
         losses: 0,
         peak_power: 0,
         last_bounty_claim_ts: 0,
+        last_defense_claim_ts: 0,
         attack_boost_until: 0,
         defense_boost_until: 0,
     };

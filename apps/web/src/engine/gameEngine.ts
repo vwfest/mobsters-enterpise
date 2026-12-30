@@ -73,6 +73,8 @@ export interface Enterprise {
   peakPower: number;
   /** Timestamp of the last bounty claim (0 if never this round); shared 24h cooldown across perks. */
   lastBountyClaimTs: number;
+  /** Timestamp of the last DefenseBoost claim (0 if never this round); separate 24h cooldown. */
+  lastDefenseClaimTs: number;
   /** Timestamp until which the +15% attack perk is active (0 if none). Private to the owner. */
   attackBoostUntil: number;
   /** Timestamp until which the +15% defense perk is active (0 if none). Private to the owner. */
@@ -92,6 +94,9 @@ export interface PublicEnterprise {
   losses: number;
   /** Public Syndicate Rank Tier (1..=5) without exposing exact defense power or cash. */
   rankTier: RankTier;
+  /** Boost glow expiry timestamps, intentionally public (matches contract PublicEnterprise). */
+  attackBoostUntil: number;
+  defenseBoostUntil: number;
 }
 
 export interface ScoutIntel {
@@ -561,6 +566,7 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
         losses: 0,
         peakPower: BOT_THIEF_MIN_THUGS * 10 + BOT_THIEF_MIN_BODYGUARDS * 12,
         lastBountyClaimTs: 0,
+        lastDefenseClaimTs: 0,
         attackBoostUntil: 0,
         defenseBoostUntil: 0,
         isPlayable: false,
@@ -583,6 +589,7 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
         losses: 0,
         peakPower: 0,
         lastBountyClaimTs: 0,
+        lastDefenseClaimTs: 0,
         attackBoostUntil: 0,
         defenseBoostUntil: 0,
         isPlayable: true,
@@ -605,6 +612,7 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
         losses: 0,
         peakPower: 0,
         lastBountyClaimTs: 0,
+        lastDefenseClaimTs: 0,
         attackBoostUntil: 0,
         defenseBoostUntil: 0,
         isPlayable: true,
@@ -678,6 +686,7 @@ export function createProfile(world: GameWorld, rawName: string, initialDeposit:
     losses: 0,
     peakPower: 0,
     lastBountyClaimTs: 0,
+    lastDefenseClaimTs: 0,
     attackBoostUntil: 0,
     defenseBoostUntil: 0,
     isPlayable: true,
@@ -822,7 +831,12 @@ export function hireUnits(
 }
 
 /** Seconds until this enterprise may claim a bounty again (0 if available now). */
-export function bountyCooldownRemaining(ent: Pick<Enterprise, "lastBountyClaimTs">, now: number): number {
+export function bountyCooldownRemaining(ent: Pick<Enterprise, "lastBountyClaimTs"> & Partial<Pick<Enterprise, "lastDefenseClaimTs">>, now: number, reward?: BountyReward): number {
+  if (reward === "defense_boost") {
+    const lastDef = typeof ent.lastDefenseClaimTs === "number" && Number.isFinite(ent.lastDefenseClaimTs) ? ent.lastDefenseClaimTs : 0;
+    if (lastDef <= 0) return 0;
+    return Math.max(0, lastDef + BOUNTY_COOLDOWN_SECS - now);
+  }
   const last = typeof ent.lastBountyClaimTs === "number" && Number.isFinite(ent.lastBountyClaimTs) ? ent.lastBountyClaimTs : 0;
   if (last <= 0) return 0;
   return Math.max(0, last + BOUNTY_COOLDOWN_SECS - now);
@@ -851,8 +865,8 @@ export function claimBounty(world: GameWorld, ownerId: string, reward: BountyRew
   const ent = next.enterprises[ownerId];
   if (!ent || !ent.isPlayable || ent.settled) throw new Error("Syndicate not active.");
 
-  // Shared 24h cooldown across all perk types (matches src/lib.rs claim_bounty).
-  const cooldown = bountyCooldownRemaining(ent, next.now);
+  // Turns/Attack share the daily-pick cooldown; Defense has its own (matches src/lib.rs).
+  const cooldown = bountyCooldownRemaining(ent, next.now, reward);
   if (cooldown > 0) {
     throw new Error(`Bounty cooldown active. Next claim in ${formatCooldown(cooldown)}.`);
   }
@@ -887,17 +901,18 @@ export function claimBounty(world: GameWorld, ownerId: string, reward: BountyRew
       next,
       ownerId,
       "success",
-      "Bounty Complete (+3 Turns)",
-      "Queued +3 bonus turns for your next 10-minute cycle."
+      "Bounty Complete (+100 Turns)",
+      "Queued +100 bonus turns for your next 10-minute cycle."
     );
   } else if (reward === "attack_boost") {
     ent.attackBoostUntil = next.now + BOUNTY_BOOST_DURATION_SECS;
-    pushLog(next, ownerId, "gold", "Bounty Complete (+15% Attack)", "Your attacks hit 15% harder for the next 24 hours.");
+    pushLog(next, ownerId, "gold", "Bounty Complete (+15% Attack)", "Your attacks hit 15% harder for the next 5 minutes.");
   } else if (reward === "defense_boost") {
     ent.defenseBoostUntil = next.now + BOUNTY_BOOST_DURATION_SECS;
-    pushLog(next, ownerId, "gold", "Bounty Complete (+15% Defense)", "Your defenses are 15% stronger for the next 24 hours.");
+    pushLog(next, ownerId, "gold", "Bounty Complete (+15% Defense)", "Your defenses are 15% stronger for the next 5 minutes.");
   }
-  ent.lastBountyClaimTs = next.now;
+  if (reward === "defense_boost") ent.lastDefenseClaimTs = next.now;
+  else ent.lastBountyClaimTs = next.now;
 
   return next;
 }
@@ -1273,6 +1288,8 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
         wins: ent.wins,
         losses: ent.losses,
         rankTier,
+        attackBoostUntil: ent.attackBoostUntil ?? 0,
+        defenseBoostUntil: ent.defenseBoostUntil ?? 0,
       };
       const isSelf = ent.id === viewerId;
       const intel = isSelf ? null : viewerIntel[ent.id] ? { ...viewerIntel[ent.id] } : null;

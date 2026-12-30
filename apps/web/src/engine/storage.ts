@@ -38,7 +38,7 @@ export function migrateBountyFields(world: GameWorld): GameWorld {
   world.bountyUsdcCost = DEFAULT_BOUNTY_USDC_COST;
   for (const ent of Object.values(world.enterprises ?? {})) {
     if (!ent) continue;
-    for (const key of ["lastBountyClaimTs", "attackBoostUntil", "defenseBoostUntil"] as const) {
+    for (const key of ["lastBountyClaimTs", "lastDefenseClaimTs", "attackBoostUntil", "defenseBoostUntil"] as const) {
       const v = ent[key];
       if (typeof v !== "number" || !Number.isFinite(v) || v < 0) ent[key] = 0;
     }

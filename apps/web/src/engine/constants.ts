@@ -9,15 +9,15 @@ export const TURN_CYCLE_SECS = 600; // 10 minutes
 export const TURNS_PER_CYCLE = 25;
 export const STARTING_TURNS = 25;
 export const MAX_TURNS = 1_500; // 10 hours (60 cycles * 25 turns)
-export const MAX_PENDING_BONUS_TURNS = 3_000;
+export const MAX_PENDING_BONUS_TURNS = 100;
 
 export const PROTECTION_DURATION_SECS = 86_400; // 24 hours
 export const ROUND_DURATION_SECS = 259_200; // 72 hours (3 days)
 
 export const BOUNTY_COST_TURNS = 2;
-export const BOUNTY_BONUS_TURNS = 3;
+export const BOUNTY_BONUS_TURNS = 100;
 export const BOUNTY_COOLDOWN_SECS = 86_400; // 1 bounty claim per enterprise per 24h (all perk types)
-export const BOUNTY_BOOST_DURATION_SECS = 86_400; // +15% attack/defense perk lasts 24h
+export const BOUNTY_BOOST_DURATION_SECS = 300; // +15% attack/defense perk lasts 5 minutes
 export const BOUNTY_BOOST_BPS = 11_500; // +15%, rounded down, never stacks
 
 export const DEFAULT_HIRE_USDC_COST = 1_000_000n; // 0.10 USDC per unit

@@ -1,3 +1,4 @@
+import { BoostName } from "./BoostName";
 import React, { useMemo, useState } from "react";
 import {
   ATTACK_METHOD_SPECS,
@@ -94,7 +95,7 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                     {presenceById?.[entry.publicInfo.id] && (
                       <PresenceDot status={presenceById[entry.publicInfo.id]} />
                     )}
-                    <span>{entry.publicInfo.name}</span>
+                    <BoostName view={view} id={entry.publicInfo.id} name={entry.publicInfo.name} />
                     <span className={`rank-badge t${entry.publicInfo.rankTier}`}>
                       {RANK_TIER_SPECS[entry.publicInfo.rankTier].shortLabel}
                     </span>
@@ -137,7 +138,7 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
           <>
             <div className="card-header">
               <div>
-                <h2 className="card-title">Target: {activeTarget.publicInfo.name}</h2>
+                <h2 className="card-title">Target: <BoostName view={view} id={activeTarget.publicInfo.id} name={activeTarget.publicInfo.name} /></h2>
                 <div className="card-sub">
                   {activeTarget.intel
                     ? `Scouted Intel: DEF ${activeTarget.intel.defensePower} · Vault ${formatUsdc(activeTarget.intel.cash)}`

@@ -1,3 +1,4 @@
+import { BoostName } from "./BoostName";
 import React from "react";
 import { formatDuration, formatUsdc, PROJECT_NAME, RANK_TIER_SPECS } from "../engine/constants";
 import { HudTurns } from "./TurnRegen";
@@ -61,7 +62,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           title="Switch or manage syndicate profiles"
         >
           <span className="profile-dot" />
-          <span>{view.myEnterprise.name}</span>
+          <span><BoostName view={view} id={view.myEnterprise.id} name={view.myEnterprise.name} showTimer /></span>
           <span
             className={`hud-rank-chip t${myRank.tier}`}
             title={`Tier ${myRank.tier} · ${myRank.name} (Effective Power: ${view.myEffectivePower})`}

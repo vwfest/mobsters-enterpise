@@ -29,15 +29,15 @@ pub const ROUND_DURATION_SECS: u64 = 259_200;
 pub const BOUNTY_COST_TURNS: u32 = 2;
 
 /// Bonus turns credited on the next 10-minute cycle when choosing `BountyReward::BonusTurns`.
-pub const BOUNTY_BONUS_TURNS: u32 = 3;
+pub const BOUNTY_BONUS_TURNS: u32 = 100;
 
 /// Minimum time between two bounty claims by the same enterprise: 24 hours (86,400 seconds).
 /// Shared across every `BountyReward` type. Resets naturally each round because enterprises
 /// are stored per `(round_id, owner)`.
 pub const BOUNTY_COOLDOWN_SECS: u64 = 86_400;
 
-/// Duration of an `AttackBoost` or `DefenseBoost` bounty perk: 24 hours (86,400 seconds).
-pub const BOUNTY_BOOST_DURATION_SECS: u64 = 86_400;
+/// Duration of an `AttackBoost` or `DefenseBoost` bounty perk: 5 minutes (300 seconds).
+pub const BOUNTY_BOOST_DURATION_SECS: u64 = 300;
 
 /// Bounty perk multiplier in basis points: +15% (11,500 / 10,000), rounded DOWN.
 /// Boosts never stack: an active boost is always exactly this multiplier.
@@ -90,7 +90,7 @@ pub const MAX_NAME_LEN: u32 = 32;
 pub const MAX_TURNS: u32 = 1_500;
 
 /// Overflow-safe upper bound on queued next-cycle bonus turns.
-pub const MAX_PENDING_BONUS_TURNS: u32 = 3_000;
+pub const MAX_PENDING_BONUS_TURNS: u32 = 100;
 
 // Unit costs and combat stats
 pub const HITMAN_COST_TURNS: u32 = 2;
@@ -194,7 +194,7 @@ pub enum AttackMethod {
 #[contracttype]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum BountyReward {
-    /// Receive +3 extra turns on the next 10-minute turn cycle.
+    /// Receive +100 extra turns on the next 10-minute turn cycle.
     BonusTurns = 0,
     /// +15% attack power for 24 hours from the claim (non-stacking).
     AttackBoost = 1,
@@ -262,12 +262,15 @@ pub struct Enterprise {
     /// Highest Offense + Defense power rating reached by this enterprise in the current round.
     /// Used for the anti-smurfing rank floor: `effective_power = max(current_power, peak_power / 2)`.
     pub peak_power: u64,
-    /// Ledger timestamp of this enterprise's last bounty claim (0 if never claimed this round).
-    /// Enforces the shared 24-hour bounty cooldown across all reward types.
+    /// Ledger timestamp of this enterprise's last "daily pick" bounty claim, i.e. `BonusTurns`
+    /// or `AttackBoost` (0 if never claimed this round). Enforces their shared 24-hour cooldown.
     pub last_bounty_claim_ts: u64,
-    /// Ledger timestamp until which the +15% attack boost is active (0 if none). Private.
+    /// Ledger timestamp of this enterprise's last `DefenseBoost` claim (0 if never this round).
+    /// `DefenseBoost` has its own separate 24-hour cooldown.
+    pub last_defense_claim_ts: u64,
+    /// Ledger timestamp until which the +15% attack boost is active (0 if none). Public so the name glow is verifiable.
     pub attack_boost_until: u64,
-    /// Ledger timestamp until which the +15% defense boost is active (0 if none). Private.
+    /// Ledger timestamp until which the +15% defense boost is active (0 if none). Public so the name glow is verifiable.
     pub defense_boost_until: u64,
 }
 
@@ -288,6 +291,10 @@ pub struct PublicEnterprise {
     pub losses: u32,
     /// Public Syndicate Rank Tier (1..=5) without exposing exact defense power or cash.
     pub rank_tier: u32,
+    /// Ledger timestamp until which the +15% attack boost glow is active (0 if none). Intentionally public.
+    pub attack_boost_until: u64,
+    /// Ledger timestamp until which the +15% defense boost glow is active (0 if none). Intentionally public.
+    pub defense_boost_until: u64,
 }
 
 impl Enterprise {
@@ -303,6 +310,8 @@ impl Enterprise {
             wins: self.wins,
             losses: self.losses,
             rank_tier,
+            attack_boost_until: self.attack_boost_until,
+            defense_boost_until: self.defense_boost_until,
         })
     }
 

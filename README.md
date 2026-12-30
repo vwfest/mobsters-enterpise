@@ -13,7 +13,7 @@
 **mobsters-enterpise** brings classic territory-and-syndicate strategy games on-chain with **real 1:1 USDC stakes**, deterministic ledger-driven gameplay, and zero off-chain servers:
 
 - **Real USDC at all times**: Deposit real SEP-41 / SAC USDC to launch your syndicate, raid rival enterprises for percentage cash loot, and withdraw unlocked USDC straight to your wallet at any time.
-- **Tactical turn & unit economy**: Earn **25 turns every 10 minutes** (capped at **1,500 turns / 10 hours**) to hire **Hitmen**, **Thugs**, and **Bodyguards**, or run **bounties** (2 turns + 0.50 USDC, once per 24 hours) for a perk: +3 bonus turns, +15% attack for 24h, or +15% defense for 24h.
+- **Tactical turn & unit economy**: Earn **25 turns every 10 minutes** (capped at **1,500 turns / 10 hours**) to hire **Hitmen**, **Thugs**, and **Bodyguards**, or run **bounties** (2 turns + 0.50 USDC, once per 24 hours) for a perk: +100 bonus turns, +15% attack for 5 min, or +15% defense for 5 min.
 - **Three distinct attack methods**: Choose between surgical **Drive-by** raids (Thugs only, safest), **Hack** operations (Bodyguards only, medium risk), or all-out **Invade HQ** assaults (any mix, 15% loot / 35% risk).
 - **Disguised Bot Thief jackpot**: An autonomous syndicate blends into public listings, siphons **3%** of all player USDC spent on hiring & bounties, maintains ~40% of average active player defense (minimum 8 Bodyguards + 6 Thugs), gradually rebuilds after losses, and pays out its **entire remaining USDC pot** as a bonus jackpot if reduced to **0 defending units**.
 - **Syndicate Rank fair-play tiers**: Every enterprise earns a public Rank Tier (1–5) from its Offense + Defense power rating with **±1 tier downward protection** (big accounts cannot farm smaller players), **punching up allowed**, an anti-smurfing `peak_power / 2` floor, and full Bot Thief + scouting openness.
@@ -44,7 +44,7 @@ For storage design, Soroban footprint symmetry, and security invariants, see **[
 ### Key Mechanics
 - **Turn Regeneration**: **25 turns every 10 minutes (600s)**, starting with 25 turns and capping at **1,500 turns (10 hours)**.
 - **24-Hour Protection**: New enterprises cannot be attacked for 24 hours. Attacking anyone during your own protection window forfeits your protection immediately.
-- **Bounties**: Cost **2 turns** (+ `0.50 USDC` spend, split 3% Bot Thief / 97% bounty pool) → player chooses one perk: **+3 turns next cycle**, **+15% attack power for 24h**, or **+15% defense power for 24h**. **Limit: 1 claim per enterprise per 24 hours**, shared across all perks (`Error::BountyCooldownActive`). Bounties never pay USDC out of the bounty pool. Boosts round down, never stack, and never affect Syndicate Rank (rank uses base power). The cooldown is stored per round, so it starts fresh in a new round.
+- **Bounties**: Cost **2 turns** (+ `0.50 USDC` spend, split 3% Bot Thief / 97% bounty pool) → player chooses one perk: **+100 turns next cycle**, **+15% attack power for 5 min**, or **+15% defense power for 5 min**. **Limits: Bonus Turns and Attack Boost share 1 "Daily pick" claim per 24 hours; Defense Boost has its own separate 24-hour cooldown** (`Error::BountyCooldownActive`). Bounties never pay USDC out of the bounty pool. Boosts round down, never stack, and never affect Syndicate Rank (rank uses base power). The cooldown is stored per round, so it starts fresh in a new round.
 - **Bot Thief**: Receives **3%** of all player USDC spend on hiring units and bounties (97% goes to the bounty pool); disguised in listings; maintains ~40% of average active player defense (min 8 Bodyguards + 6 Thugs); never attacks; slowly rebuilds from incoming funds; reducing its defending units to **0** pays the attacker its **entire remaining USDC balance** on top of normal attack loot, then resets its balance to `0`.
 - **Scout**: Pay a USDC fee (min `0.50 USDC`, 0 turns, does not lift protection). Success chance scales linearly from **35%** (`0.50 USDC`) to **85%** (`5.00+ USDC`). Success reveals target defense power + exact USDC (fee → bounty pool); failure kills the scout and transfers **100% of the fee to the target**.
 
@@ -103,7 +103,7 @@ mobsters-enterpise/
 | | `fund_bounty_pool(funder, amount)` | Tops up the segregated USDC bounty pool. |
 | | `settle_player(player)` | Permissionlessly settles final USDC balance after 72h round end. |
 | **Gameplay** | `hire_units(owner, unit_type, amount)` | Spends turns + USDC (3% Bot Thief siphon, 97% bounty pool). |
-| | `claim_bounty(owner, reward)` | Spends 2 turns + 0.50 USDC for one perk (+3 next-cycle turns, +15% attack 24h, or +15% defense 24h); 1 claim per 24h. |
+| | `claim_bounty(owner, reward)` | Spends 2 turns + 0.50 USDC for one perk (+100 next-cycle turns, +15% attack 5 min, or +15% defense 5 min); 1 claim per 24h. |
 | | `attack(attacker, defender, method, sent_units)` | Executes Hack, Invade HQ, or Drive-by (incl. Bot Thief jackpot). |
 | | `scout_enterprise(caller, target, fee_usdc)` | Pays USDC to infiltrate target (success: intel; fail: 100% fee to target). |
 | | `maintain_bot_thief()` | Permissionless gradual Bot Thief defense rebuild tick (max 2 units). |

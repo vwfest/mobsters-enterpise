@@ -46,7 +46,9 @@ describe("daily bounty perks", () => {
   it("blocks a second claim within 24h across perk types, allows it at exactly +24h", () => {
     let w = createInitialWorld(1_000_000);
     w = claimBounty(w, crimson, "bonus_turns");
-    expect(() => claimBounty(w, crimson, "defense_boost")).toThrow(/Next claim in 24h 0m|Next claim in 23h/);
+    // Defense has its own cooldown: claimable the same day.
+    w = claimBounty(w, crimson, "defense_boost");
+    expect(() => claimBounty(w, crimson, "defense_boost")).toThrow(/cooldown/);
     w = advanceTime(w, BOUNTY_COOLDOWN_SECS - 1);
     expect(bountyCooldownRemaining(w.enterprises[crimson], w.now)).toBe(1);
     expect(() => claimBounty(w, crimson, "attack_boost")).toThrow(/cooldown/);
@@ -94,7 +96,7 @@ describe("daily bounty perks", () => {
     expect(computeRankTier(w.enterprises[crimson])).toBe(rankBefore);
     expect(w.enterprises[crimson].peakPower).toBe(peakBefore);
     const view = getFogOfWarView(w, harbor);
-    expect(JSON.stringify(view.directory.find((d) => d.publicInfo.id === crimson)?.publicInfo)).not.toMatch(/Boost/);
+    expect(JSON.stringify(view.directory.find((d) => d.publicInfo.id === crimson)?.publicInfo)).not.toMatch(/cash/);
     const sent = { hitmen: 0, thugs: 10, bodyguards: 0 };
     const r1 = attackEnterprise(w, crimson, harbor, "drive_by", sent);
     expect(r1.outcome.attackPower).toBe(57);
@@ -111,12 +113,13 @@ describe("daily bounty perks", () => {
     w = claimBounty(w, crimson, "bonus_turns");
     w = advanceTime(w, 48 * 60);
     const html = renderToStaticMarkup(React.createElement(BountiesPanel, { view: getFogOfWarView(w), onClaimBounty: () => {} }));
-    expect(html).toContain("Next claim in 23h 12m");
+    expect(html).toContain("Daily pick: next in 23h 12m");
     expect(html).toContain("2 turns + $0.50");
     expect(html).toContain("+15% Attack");
     expect(html).toContain("+15% Defense");
     expect(html).not.toContain("Real USDC Payout");
-    expect((html.match(/disabled=""/g) ?? []).length).toBe(3);
+    expect((html.match(/disabled=""/g) ?? []).length).toBe(2);
+    expect(html).toContain("Defense available now");
   });
 
   it("collapses identical consecutive toasts and caps visible toasts at 2", () => {

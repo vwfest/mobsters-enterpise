@@ -4,7 +4,7 @@ use common::Harness;
 use mobsters_enterpise::combat::{apply_boost, compute_rank_tier};
 use mobsters_enterpise::errors::Error;
 use mobsters_enterpise::types::{
-    AttackMethod, BountyReward, UnitForce, UnitType, BOUNTY_COOLDOWN_SECS, DEFAULT_BOUNTY_USDC_COST,
+    AttackMethod, BountyReward, UnitForce, UnitType, BOUNTY_BOOST_DURATION_SECS, BOUNTY_COOLDOWN_SECS, DEFAULT_BOUNTY_USDC_COST, MAX_TURNS, TURN_CYCLE_SECS,
     MAX_PENDING_BONUS_TURNS, ONE_USDC, PROTECTION_DURATION_SECS, ROUND_DURATION_SECS,
 };
 use soroban_sdk::testutils::Address as _;
@@ -36,12 +36,19 @@ fn drive_by(thugs: u32) -> UnitForce {
 fn exploit_regression_second_claim_within_24h_rejected_for_all_reward_pairs() {
     for first in ALL {
         for second in ALL {
+            let shared = (first == BountyReward::DefenseBoost) == (second == BountyReward::DefenseBoost);
             let h = Harness::new();
             let alice = h.create_player("Drainer", 1_000 * ONE_USDC);
             h.bounty(&alice, first);
             let before = h.client.get_my_enterprise(&alice);
             let pool_before = h.client.get_bounty_pool();
 
+            if !shared {
+                // DefenseBoost has its own cooldown: claimable the same day.
+                h.bounty(&alice, second);
+                h.assert_strict_solvency();
+                continue;
+            }
             // Immediate repeat
             assert_eq!(err_of(h.client.try_claim_bounty(&alice, &second)), Error::BountyCooldownActive);
             // Just under 24h later (boundary 86,399)
@@ -81,9 +88,9 @@ fn exploit_regression_drain_loop_cannot_reduce_pool() {
         h.advance_secs(600);
         let _ = i;
     }
-    assert_eq!(ok, 1, "only one claim allowed per 24h window");
-    assert_eq!(h.client.get_bounty_pool(), pool_start + pool_inflow());
-    assert_eq!(h.client.get_my_enterprise(&alice).cash, cash_start - DEFAULT_BOUNTY_USDC_COST);
+    assert_eq!(ok, 2, "one daily pick plus one defense claim per 24h window");
+    assert_eq!(h.client.get_bounty_pool(), pool_start + 2 * pool_inflow());
+    assert_eq!(h.client.get_my_enterprise(&alice).cash, cash_start - 2 * DEFAULT_BOUNTY_USDC_COST);
     h.assert_strict_solvency();
 }
 
@@ -206,7 +213,7 @@ fn attack_boost_applies_only_inside_window_with_floor_rounding() {
 
     // Boundary: one second before expiry still boosted.
     let now = h.env.ledger().timestamp();
-    h.advance_secs(claimed + BOUNTY_COOLDOWN_SECS - 1 - now);
+    h.advance_secs(claimed + BOUNTY_BOOST_DURATION_SECS - 1 - now);
     let out = h.client.attack(&alice, &bob, &AttackMethod::DriveBy, &drive_by(8));
     assert_eq!(out.attack_power, 46); // floor(40 * 1.15)
 
@@ -228,7 +235,7 @@ fn defense_boost_applies_only_inside_window_and_scout_sees_effective_defense() {
     h.hire(&bob, UnitType::Thug, 10); // 50 DEF -> boosted 57
 
     h.bounty(&bob, BountyReward::DefenseBoost);
-    let claimed = h.client.get_my_enterprise(&bob).last_bounty_claim_ts;
+    let claimed = h.client.get_my_enterprise(&bob).last_defense_claim_ts;
 
     let scout = h.client.scout_enterprise(&alice, &bob, &(5 * ONE_USDC));
     if scout.success {
@@ -239,7 +246,7 @@ fn defense_boost_applies_only_inside_window_and_scout_sees_effective_defense() {
     assert!(!out.attacker_won, "55 ATK cannot beat boosted 57 DEF");
 
     let now = h.env.ledger().timestamp();
-    h.advance_secs(claimed + BOUNTY_COOLDOWN_SECS - now);
+    h.advance_secs(claimed + BOUNTY_BOOST_DURATION_SECS - now);
     // Boost expired exactly at +24h: fresh defender comparison via scout intel is not needed;
     // send fewer thugs than remain and check the defender's boost no longer changes outcomes.
     let bob_def = h.client.get_my_enterprise(&bob);
@@ -320,6 +327,7 @@ fn fuzz_multi_player_multi_day_bounty_invariants() {
             players.push(h.create_player(&name, 300 * ONE_USDC));
         }
         let mut last_ok = [None::<u64>; 12];
+        let mut last_def = [None::<u64>; 12];
         let mut successes = 0u32;
         for _step in 0..400u32 {
             let idx = rng.range(12) as usize;
@@ -333,15 +341,16 @@ fn fuzz_multi_player_multi_day_bounty_invariants() {
                     let res = h.client.try_claim_bounty(p, &reward);
                     if res.is_ok() {
                         successes += 1;
-                        if let Some(prev) = last_ok[idx] {
+                        let slot = if reward == BountyReward::DefenseBoost { &mut last_def[idx] } else { &mut last_ok[idx] };
+                        if let Some(prev) = *slot {
                             assert!(now - prev >= BOUNTY_COOLDOWN_SECS, "cooldown bypassed");
                         }
-                        last_ok[idx] = Some(now);
+                        *slot = Some(now);
                         assert!(h.client.get_bounty_pool() >= pool_before, "claim reduced pool");
                         assert!(h.client.get_my_enterprise(p).cash <= cash_before, "claim paid USDC");
                         let e = h.client.get_my_enterprise(p);
                         for until in [e.attack_boost_until, e.defense_boost_until] {
-                            assert!(until <= now + BOUNTY_COOLDOWN_SECS, "boost stacked beyond 24h");
+                            assert!(until <= now + BOUNTY_BOOST_DURATION_SECS, "boost stacked beyond 5 min");
                         }
                     } else {
                         assert_eq!(h.client.get_bounty_pool(), pool_before);
@@ -375,4 +384,91 @@ fn fuzz_multi_player_multi_day_bounty_invariants() {
         assert!(successes > 0);
         h.assert_strict_solvency();
     }
+}
+
+#[test]
+fn defense_boost_has_its_own_cooldown_separate_from_daily_pick() {
+    let h = Harness::new();
+    let alice = h.create_player("Split", 1_000 * ONE_USDC);
+    h.bounty(&alice, BountyReward::AttackBoost);
+    // Defense claimable the same day as the attack boost.
+    let ent = h.bounty(&alice, BountyReward::DefenseBoost);
+    assert!(ent.attack_boost_until > 0 && ent.defense_boost_until > 0);
+    // Second defense within 24h rejected; boundary 86,399 rejected, 86,400 allowed.
+    assert_eq!(err_of(h.client.try_claim_bounty(&alice, &BountyReward::DefenseBoost)), Error::BountyCooldownActive);
+    // Shared daily-pick cooldown still blocks turns after attack.
+    assert_eq!(err_of(h.client.try_claim_bounty(&alice, &BountyReward::BonusTurns)), Error::BountyCooldownActive);
+    h.advance_secs(BOUNTY_COOLDOWN_SECS - 1);
+    assert_eq!(err_of(h.client.try_claim_bounty(&alice, &BountyReward::DefenseBoost)), Error::BountyCooldownActive);
+    h.advance_secs(1);
+    h.bounty(&alice, BountyReward::DefenseBoost);
+    h.bounty(&alice, BountyReward::BonusTurns);
+    let e = h.client.get_my_enterprise(&alice);
+    assert_eq!(e.pending_bonus_turns, 100);
+    h.assert_strict_solvency();
+
+    // Reverse order: defense first does not block the daily pick.
+    let bob = h.create_player("Split2", 1_000 * ONE_USDC);
+    h.bounty(&bob, BountyReward::DefenseBoost);
+    h.bounty(&bob, BountyReward::BonusTurns);
+    assert_eq!(err_of(h.client.try_claim_bounty(&bob, &BountyReward::AttackBoost)), Error::BountyCooldownActive);
+    h.assert_strict_solvency();
+}
+
+#[test]
+fn bonus_turns_plus_100_applies_next_cycle_and_clamps_at_max_turns() {
+    let h = Harness::new();
+    let alice = h.create_player("Bonus", 100 * ONE_USDC);
+    h.bounty(&alice, BountyReward::BonusTurns);
+    assert_eq!(h.client.get_my_enterprise(&alice).pending_bonus_turns, 100);
+    h.advance_secs(TURN_CYCLE_SECS);
+    // 23 left + 25 cycle + 100 bonus
+    assert_eq!(h.client.preview_turns(&alice), 148);
+
+    // Fill turns to the cap, then claim bonus: result must clamp at 1,500.
+    let bob = h.create_player("Capped", 100 * ONE_USDC);
+    h.advance_secs(60 * TURN_CYCLE_SECS);
+    assert_eq!(h.client.preview_turns(&bob), MAX_TURNS);
+    h.bounty(&bob, BountyReward::BonusTurns);
+    assert_eq!(h.client.get_my_enterprise(&bob).turns, MAX_TURNS - 2);
+    h.advance_secs(TURN_CYCLE_SECS);
+    assert_eq!(h.client.preview_turns(&bob), MAX_TURNS);
+    // Stored pending clears lazily on the next state-changing call; preview already reflects the clamp.
+
+    // Pending cap: a second bonus claim is impossible within the cooldown, and the
+    // pending queue can never exceed MAX_PENDING_BONUS_TURNS (100).
+    assert_eq!(MAX_PENDING_BONUS_TURNS, 100);
+    let carol = h.create_player("Queue", 100 * ONE_USDC);
+    h.bounty(&carol, BountyReward::BonusTurns);
+    let _ = h.client.try_claim_bounty(&carol, &BountyReward::BonusTurns);
+    assert!(h.client.get_my_enterprise(&carol).pending_bonus_turns <= MAX_PENDING_BONUS_TURNS);
+    h.assert_strict_solvency();
+}
+
+#[test]
+fn boost_lasts_5_minutes_and_public_view_exposes_boost_status() {
+    assert_eq!(BOUNTY_BOOST_DURATION_SECS, 300);
+    let h = Harness::new();
+    let alice = h.create_player("Glow", 500 * ONE_USDC);
+    let bob = h.create_player("Wall", 500 * ONE_USDC);
+    h.advance_secs(PROTECTION_DURATION_SECS + 10);
+    h.hire(&alice, UnitType::Thug, 10);
+    h.hire(&bob, UnitType::Thug, 11);
+    let pub0 = h.client.get_public_enterprise(&alice);
+    assert_eq!(pub0.attack_boost_until, 0);
+    h.bounty(&alice, BountyReward::AttackBoost);
+    let claimed = h.client.get_my_enterprise(&alice).last_bounty_claim_ts;
+    let p = h.client.get_public_enterprise(&alice);
+    assert_eq!(p.attack_boost_until, claimed + 300);
+    assert_eq!(p.defense_boost_until, 0);
+
+    h.advance_secs(299);
+    let out = h.client.attack(&alice, &bob, &AttackMethod::DriveBy, &drive_by(10));
+    assert_eq!(out.attack_power, 57, "active at t+299");
+    h.advance_secs(1);
+    let out = h.client.attack(&alice, &bob, &AttackMethod::DriveBy, &drive_by(8));
+    assert_eq!(out.attack_power, 40, "inactive at t+300");
+    // Public expiry timestamp is in the past now, so clients clear the glow.
+    assert!(h.client.get_public_enterprise(&alice).attack_boost_until <= claimed + 300);
+    h.assert_strict_solvency();
 }

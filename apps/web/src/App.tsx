@@ -619,10 +619,10 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                   "success",
                   "Bounty Claimed",
                   reward === "bonus_turns"
-                    ? "+3 bonus turns queued for your next 10-minute cycle."
+                    ? "+100 bonus turns queued for your next 10-minute cycle."
                     : reward === "attack_boost"
-                    ? "+15% attack power for the next 24 hours."
-                    : "+15% defense power for the next 24 hours."
+                    ? "+15% attack power for the next 5 minutes."
+                    : "+15% defense power for the next 5 minutes."
                 );
               })
             }

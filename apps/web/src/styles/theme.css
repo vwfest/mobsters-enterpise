@@ -2249,3 +2249,10 @@ body::before {
 @media (max-width: 900px) {
   .bounty-choice-grid-3 { grid-template-columns: 1fr; }
 }
+
+/* Public bounty boost glow on syndicate names (5-minute perks) */
+.boost-glow.atk { color: #ffd166; text-shadow: 0 0 6px #ff4d4d, 0 0 14px #ffb703; }
+.boost-glow.def { color: #7ef0c1; text-shadow: 0 0 6px #2ec4b6, 0 0 14px #3a86ff; }
+.boost-glow.both { color: #fff3c4; text-shadow: 0 0 6px #ff4d4d, 0 0 10px #2ec4b6, 0 0 16px #3a86ff; }
+.bounty-cooldown-row { display: flex; flex-wrap: wrap; gap: 8px; } .bounty-cooldown-row .bounty-cooldown { flex: 1 1 140px; }
+.bounty-cooldown-row { display: flex; flex-wrap: wrap; gap: 8px; } .bounty-cooldown-row .bounty-cooldown { flex: 1 1 140px; }
