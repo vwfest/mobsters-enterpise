@@ -22,7 +22,7 @@ import {
   readSession,
   validateUsername,
 } from "./_lib/auth.js";
-import { sbInsert, sbSelect, usernameForWallet } from "./_lib/store.js";
+import { sbInsert, sbPatchReturning, sbSelect, usernameForWallet } from "./_lib/store.js";
 import type { AuthDeps } from "./auth.js";
 import { readGoogleSession } from "./_lib/googleJwt.js";
 
@@ -72,6 +72,10 @@ export function createUsernameHandler(deps: AuthDeps = {}) {
           "me_usernames",
           "select=username_key&username_key=eq." + encodeURIComponent(check.key) + "&limit=1"
         );
+        if (rows.length === 0) {
+          const retired = await sbSelect(fetchImpl, config, "me_retired_profiles", "select=username_key&username_key=eq." + encodeURIComponent(check.key) + "&limit=1");
+          rows.push(...retired);
+        }
         return sendJson(res, 200, {
           configured: true,
           available: rows.length === 0,
@@ -93,6 +97,11 @@ export function createUsernameHandler(deps: AuthDeps = {}) {
     if (!session && !googleSub) return sendJson(res, 401, { error: "Sign in with your wallet or Google first." });
 
     if (!session && googleSub) {
+      // The browser remembers a wallet, but its verified session expired. Do not create
+      // a separate Google profile; this untrusted hint can only prevent a write.
+      if (parsed.data.wallet_hint) {
+        return sendJson(res, 409, { error: "Verify your existing wallet with Freighter first." });
+      }
       const gcheck = validateUsername(parsed.data.username);
       if (!gcheck.ok) return sendJson(res, 400, { error: gcheck.error });
       try {
@@ -122,11 +131,42 @@ export function createUsernameHandler(deps: AuthDeps = {}) {
     if (!check.ok) return sendJson(res, 400, { error: check.error });
 
     try {
+      const linkedGoogle = await readGoogleSession(req, env, now());
+      if (parsed.data.wallet_hint && parsed.data.wallet_hint !== session.w) {
+        return sendJson(res, 409, { error: "Verify the connected wallet with Freighter first." });
+      }
+      if (parsed.data.google_expected === true && !linkedGoogle) {
+        return sendJson(res, 401, { error: "Your Google session expired. Sign in with Google again." });
+      }
       const existing = await usernameForWallet(fetchImpl, config, session.w);
       const idKey = await deriveKey(env, "opaque-id-v1");
       const playerId = idKey ? await opaqueIdFor(idKey, session.w) : null;
+      if (linkedGoogle) {
+        const grows = await sbSelect(fetchImpl, config, "me_usernames", "select=player_uid,username,wallet_address&google_user_id=eq." + encodeURIComponent(linkedGoogle) + "&limit=1");
+        const g = grows[0] as Record<string, unknown> | undefined;
+        if (g) {
+          if (g.wallet_address === session.w && typeof g.username === "string" && g.username.toLowerCase() === check.key) {
+            return sendJson(res, 200, { configured: true, saved: true, username: g.username, player_id: playerId });
+          }
+          return sendJson(res, 409, { error: "This Google account already has a profile. Merge it into your wallet profile." });
+        }
+      }
+
       if (existing) {
         if (existing.toLowerCase() === check.key) {
+          if (linkedGoogle) {
+            const rows = await sbSelect(fetchImpl, config, "me_usernames", "select=player_uid,google_user_id&wallet_address=eq." + encodeURIComponent(session.w) + "&limit=1");
+            const w = rows[0] as Record<string, unknown> | undefined;
+            if (!w || (w.google_user_id && w.google_user_id !== linkedGoogle)) {
+              return sendJson(res, 409, { error: "This wallet is already linked to a different Google account." });
+            }
+            if (!w.google_user_id) {
+              const updated = await sbPatchReturning(fetchImpl, config, "me_usernames",
+                "player_uid=eq." + encodeURIComponent(String(w.player_uid)) + "&google_user_id=is.null",
+                { google_user_id: linkedGoogle });
+              if (updated.length !== 1) return sendJson(res, 409, { error: "Link changed concurrently. Please retry." });
+            }
+          }
           return sendJson(res, 200, { configured: true, saved: true, username: existing, player_id: playerId });
         }
         return sendJson(res, 409, { error: "This wallet already has the username " + existing + ".", username: existing });
@@ -135,6 +175,7 @@ export function createUsernameHandler(deps: AuthDeps = {}) {
       // exactly one insert wins, the loser gets 409 from the database.
       const ins = await sbInsert(fetchImpl, config, "me_usernames", {
         wallet_address: session.w,
+        ...(linkedGoogle ? { google_user_id: linkedGoogle } : {}),
         username: check.value,
         username_key: check.key,
       });

@@ -213,6 +213,17 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     } catch {
       return sendJson(res, 502, { error: "Account service unavailable." });
     }
+    try {
+      const owners = await sbSelect(fetchImpl, config, "me_usernames", "select=wallet_address&google_user_id=eq." + sub + "&limit=1");
+      const owner = owners[0] as Record<string, unknown> | undefined;
+      if (owner && typeof owner.wallet_address === "string") {
+        if (method === "GET") return sendJson(res, 200, { available: false, funded: false, dormant: Boolean(row), linked_wallet: true });
+        return sendJson(res, 409, { error: "This Google account uses your own wallet. Connect that wallet to play live." });
+      }
+    } catch {
+      return sendJson(res, 502, { error: "Account service unavailable." });
+    }
+
     if (method === "GET") return sendJson(res, 200, { available: Boolean(row), funded: Boolean(row?.funded_at) });
     if (!row) return sendJson(res, 409, { error: "No Testnet account yet. Sign in with Google again." });
     if (!row.funded_at) return sendJson(res, 409, { error: "Your Testnet account is still being funded. Try again shortly." });
@@ -418,6 +429,14 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
         { tx_hash: txHash, valid_until: new Date(maxTimeSec * 1000).toISOString(), updated_at: new Date(now()).toISOString() }
       );
       if (marked.length !== 1) throw new Error("lost lease");
+      // A merge may have happened while this action was being prepared.
+      const latest = await sbSelect(fetchImpl, config, "me_usernames", "select=wallet_address&google_user_id=eq." + sub + "&limit=1").catch(() => null);
+      const latestOwner = latest?.[0] as Record<string, unknown> | undefined;
+      if (!latest || (latestOwner && typeof latestOwner.wallet_address === "string")) {
+        await finish("failed", txHash);
+        if (reserved) await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: false });
+        return sendJson(res, 409, { error: "Your account changed before this action was sent. Nothing was submitted." });
+      }
       const sent = await rpc(fetchImpl, "sendTransaction", { transaction: signed });
       if (sent && sent.status === "ERROR") {
         await finish("failed", txHash);

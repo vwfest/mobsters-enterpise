@@ -158,6 +158,29 @@ describe("/api/starter-pack", () => {
     expect(w.sent).toHaveLength(1);
     expect(JSON.stringify(m.body)).not.toContain(w.ENV.ME_DISTRIBUTOR_SECRET);
   });
+  it("sends a new starter pack to the linked wallet and leaves dormant custody untouched", async () => {
+    const wallet = (await generateTestnetKeypair()).publicKey;
+    const w = await world({ custodial: true, wallet });
+    const result = await call(w, SUB);
+    expect(result.statusCode).toBe(200);
+    expect(w.packs[0]).toMatchObject({ recipient: wallet, kind: "wallet", status: "sent" });
+    expect(w.packs[0].recipient).not.toBe(w.cust.publicKey);
+  });
+  it("does not send a custodial starter pack if the account links a wallet during preparation", async () => {
+    const opts: { custodial?: boolean; wallet?: string | null } = { custodial: true, wallet: null };
+    const w = await world(opts);
+    const wallet = (await generateTestnetKeypair()).publicKey;
+    const original = w.fetchImpl;
+    w.fetchImpl = async (url: string, init?: RequestInit) => {
+      const result = await original(url, init);
+      if (url.includes("/rest/v1/rpc/me_reserve_starter_pack")) opts.wallet = wallet;
+      return result;
+    };
+    const result = await call(w, SUB);
+    expect(result.statusCode).toBe(409);
+    expect(w.sent).toHaveLength(0);
+    expect(w.packs[0].status).toBe("failed");
+  });
   it("falls back to the linked verified wallet; refuses when neither exists", async () => {
     const wallet = (await generateTestnetKeypair()).publicKey;
     const w = await world({ custodial: false, wallet });

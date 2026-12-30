@@ -3,6 +3,7 @@
  * The session lives in an HttpOnly cookie; nothing secret is stored in JS.
  */
 import { isJudgesPath } from "./judgesDemo";
+import { loadWalletProfile } from "./walletProfile";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -167,16 +168,18 @@ export async function checkUsernameAvailable(
 
 export async function claimUsername(
   username: string,
-  fetchImpl?: FetchLike
+  fetchImpl?: FetchLike,
+  googleExpected = false
 ): Promise<{ ok: boolean; username?: string; playerId?: string; error?: string }> {
   const fn = fetcher(fetchImpl);
+  const profile = typeof window === "undefined" ? null : loadWalletProfile();
   if (!fn) return { ok: false, error: "Unavailable" };
   try {
     const res = await fn("/api/username", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username }),
+      body: JSON.stringify({ username, ...(profile?.wallet.publicKey ? { wallet_hint: profile.wallet.publicKey } : {}), google_expected: googleExpected }),
     });
     const d = await readJson(res);
     if (!res.ok || d.saved !== true) {

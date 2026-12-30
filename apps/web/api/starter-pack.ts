@@ -3,7 +3,7 @@
  *   GET  -> { eligible, claimed, label }
  *   POST -> reserves a pack atomically, transfers from the server-held distributor on TESTNET.
  * Label: "Beta · Test USDC, no real value". The distributor secret (ME_DISTRIBUTOR_SECRET) never leaves the server.
- * Recipient: the Google player's custodial account, else the wallet linked to their username.
+ * Recipient: the wallet linked to the Google player's username, else their Google-only custodial account.
  */
 import {
   applySecurityHeaders,
@@ -109,15 +109,14 @@ export function createStarterPackHandler(deps: StarterDeps = {}) {
     let kind: "custodial" | "wallet" = "custodial";
     let existing: Record<string, unknown> | undefined;
     try {
-      const c = await loadCustodial(fetchImpl, config, sub);
-      if (c?.funded_at) recipient = c.public_key;
-      if (!recipient) {
-        const rows = await sbSelect(fetchImpl, config, "me_usernames", "select=wallet_address&google_user_id=eq." + sub + "&limit=1");
-        const w = (rows[0] as Record<string, unknown> | undefined)?.wallet_address;
-        if (typeof w === "string" && decodeStellarPublicKey(w)) {
-          recipient = w;
-          kind = "wallet";
-        }
+      const rows = await sbSelect(fetchImpl, config, "me_usernames", "select=wallet_address&google_user_id=eq." + sub + "&limit=1");
+      const w = (rows[0] as Record<string, unknown> | undefined)?.wallet_address;
+      if (typeof w === "string" && decodeStellarPublicKey(w)) {
+        recipient = w;
+        kind = "wallet";
+      } else {
+        const c = await loadCustodial(fetchImpl, config, sub);
+        if (c?.funded_at) recipient = c.public_key;
       }
       existing = (await sbSelect(fetchImpl, config, "me_starter_packs", "select=status,tx_hash,updated_at,valid_until&google_user_id=eq." + sub + "&limit=1"))[0] as Record<string, unknown> | undefined;
     } catch {
@@ -227,6 +226,16 @@ export function createStarterPackHandler(deps: StarterDeps = {}) {
       if (!signed) throw new Error("sign");
       const txHash = hex(hash);
       await sbPatchReturning(fetchImpl, config, "me_starter_packs", "google_user_id=eq." + sub, { tx_hash: txHash, valid_until: new Date((base.nowSec + 120) * 1000).toISOString(), updated_at: new Date(now()).toISOString() });
+      // If the player linked or merged a wallet after this pack was reserved, do not send
+      // a new pack to a now-dormant custodial account. The player can retry the unsent pack.
+      if (kind === "custodial") {
+        const latest = await sbSelect(fetchImpl, config, "me_usernames", "select=wallet_address&google_user_id=eq." + sub + "&limit=1").catch(() => null);
+        const owner = latest?.[0] as Record<string, unknown> | undefined;
+        if (!latest || (owner && typeof owner.wallet_address === "string")) {
+          await setStatus("failed", null);
+          return sendJson(res, 409, { error: "Your account changed before the starter pack was sent. Please try again." });
+        }
+      }
       const sent = await rpc(fetchImpl, "sendTransaction", { transaction: signed });
       if (!sent || sent.status === "TRY_AGAIN_LATER") {
         // Unknown outcome: keep reserved with the hash; lease recovery checks the chain.

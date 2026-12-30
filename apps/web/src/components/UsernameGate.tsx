@@ -18,10 +18,11 @@ export interface UsernameGateProps {
   googleOnly?: boolean;
   onGoogleSignIn?: () => void;
   onGoogleSignOut?: () => void;
+  googleUsernameExpected?: boolean;
 }
 
 export const UsernameGate: React.FC<UsernameGateProps> = ({
-  open, walletConnected, freighterMode, canSign, authenticated, busy, error, onSignIn, onClaimed, onDisconnect, googleEnabled, googleSignedIn, googleOnly, onGoogleSignIn, onGoogleSignOut,
+  open, walletConnected, freighterMode, canSign, authenticated, busy, error, onSignIn, onClaimed, onDisconnect, googleEnabled, googleSignedIn, googleOnly, onGoogleSignIn, onGoogleSignOut, googleUsernameExpected,
 }) => {
   const [value, setValue] = useState("");
   const [hint, setHint] = useState<string | null>(null);
@@ -50,7 +51,7 @@ export const UsernameGate: React.FC<UsernameGateProps> = ({
     if (problem) { setLocalError(problem); return; }
     setSaving(true);
     setLocalError(null);
-    const res = await claimUsername(value.trim());
+    const res = await claimUsername(value.trim(), undefined, Boolean(googleUsernameExpected));
     setSaving(false);
     if (res.ok && res.username) onClaimed(res.username, res.playerId ?? null);
     else setLocalError(res.error ?? "Could not save username.");

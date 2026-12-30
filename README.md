@@ -238,3 +238,11 @@ Server environment variables used by these features: `SUPABASE_URL`, `SUPABASE_S
 ## License
 
 MIT License — © 2026 mobsters-enterpise. See [LICENSE](LICENSE).
+
+## One profile for wallet and Google sign-in
+
+When a verified wallet player signs in with Google in the same browser, Google is linked to the existing wallet profile. If the wallet session expired, the player verifies the wallet again before linking. Only Google-only players receive a game-held Testnet account.
+
+Players who already have separate Google and wallet profiles can choose **Merge into your wallet profile**. The wallet username is kept (or the Google username, if the wallet never had one), and any extra Google username is retired. The previous game-held Testnet account remains dormant; no funds are moved.
+
+Deployment requires the additive migration supabase/migrations/20261231_google_single_profile.sql before releasing this version.

@@ -1,11 +1,17 @@
 /** Google sign-in client (Supabase Auth PKCE). No SDK dependency. */
 import { isJudgesPath } from "./judgesDemo";
+import { loadWalletProfile, rememberWalletProfile, setPendingLink } from "./walletProfile";
 
 export interface GoogleState {
   enabled: boolean;
   signedIn: boolean;
   username: string | null;
   linkedWallet: boolean;
+  playerId?: string | null;
+  walletPlayerId?: string | null;
+  canMerge?: boolean;
+  walletUsername?: string | null;
+  conflict?: boolean;
 }
 
 export const GOOGLE_SIGNED_OUT: GoogleState = { enabled: false, signedIn: false, username: null, linkedWallet: false };
@@ -17,6 +23,11 @@ function toState(d: Record<string, unknown>): GoogleState {
     signedIn: d.signed_in === true,
     username: typeof d.username === "string" ? d.username : null,
     linkedWallet: d.linked_wallet === true,
+    playerId: typeof d.player_id === "string" ? d.player_id : null,
+    walletPlayerId: typeof d.wallet_player_id === "string" ? d.wallet_player_id : null,
+    canMerge: d.can_merge === true,
+    walletUsername: typeof d.wallet_username === "string" ? d.wallet_username : null,
+    conflict: d.conflict === true,
   };
 }
 
@@ -44,7 +55,12 @@ function b64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export async function startGoogleSignIn(): Promise<{ ok: boolean; error?: string }> {
+function walletHint(): Record<string, string> {
+  const profile = loadWalletProfile();
+  return profile?.wallet.publicKey ? { wallet_hint: profile.wallet.publicKey } : {};
+}
+
+export async function startGoogleSignIn(profileId?: string): Promise<{ ok: boolean; error?: string }> {
   if (isJudgesPath()) return { ok: false, error: "Not available here." };
   try {
     const cfg = await json(await fetch("/api/google?action=config", { credentials: "same-origin" }));
@@ -55,6 +71,13 @@ export async function startGoogleSignIn(): Promise<{ ok: boolean; error?: string
     crypto.getRandomValues(rnd);
     const verifier = b64url(rnd);
     sessionStorage.setItem(VERIFIER_KEY, verifier);
+    const profile = loadWalletProfile();
+    if (profile) {
+      rememberWalletProfile({ ...profile, profileId: profileId ?? profile.profileId });
+      setPendingLink(true);
+    } else {
+      setPendingLink(false);
+    }
     const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
     const redirect = window.location.origin + "/play";
     const url =
@@ -86,33 +109,49 @@ export async function completeGoogleSignIn(): Promise<{ ok: boolean; state?: Goo
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "exchange_code", code, code_verifier: verifier }),
+      body: JSON.stringify({ action: "exchange_code", code, code_verifier: verifier, ...walletHint() }),
     });
     const d = await json(res);
     if (!res.ok) return { ok: false, error: typeof d.error === "string" ? d.error : "Google sign-in failed." };
-    return { ok: true, state: toState(d) };
+    return { ok: true, state: toState(d), ...(typeof d.message === "string" ? { error: d.message } : {}) };
   } catch {
     return { ok: false, error: "Network error during Google sign-in." };
   }
 }
 
-export async function linkGoogleToWallet(): Promise<{ ok: boolean; username?: string; error?: string }> {
+async function accountAction(body: Record<string, unknown>): Promise<{ ok: boolean; username?: string; error?: string }> {
+  if (isJudgesPath()) return { ok: false, error: "Not available here." };
   try {
     const res = await fetch("/api/google", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "link" }),
+      body: JSON.stringify(body),
     });
     const d = await json(res);
-    if (!res.ok || d.linked !== true) return { ok: false, error: typeof d.error === "string" ? d.error : "Could not link accounts." };
+    if (!res.ok || (d.linked !== true && d.ok !== true)) {
+      return { ok: false, error: typeof d.error === "string" ? d.error : "Could not link accounts." };
+    }
     return { ok: true, username: typeof d.username === "string" ? d.username : undefined };
   } catch {
     return { ok: false, error: "Network error while linking." };
   }
 }
 
+export function linkGoogleToWallet(): Promise<{ ok: boolean; username?: string; error?: string }> {
+  return accountAction({ action: "link", ...walletHint() });
+}
+
+export function mergeGoogleIntoWallet(googleUsername: string, walletUsername: string | null) {
+  return accountAction({ action: "merge", confirm: true, google_username: googleUsername, wallet_username: walletUsername, ...walletHint() });
+}
+
+export function continueGoogleOnly() {
+  return accountAction({ action: "continue_google_only", confirm: true });
+}
+
 export async function signOutGoogle(): Promise<void> {
+  setPendingLink(false);
   try {
     await fetch("/api/google", {
       method: "POST",

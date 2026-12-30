@@ -4,6 +4,7 @@
  *   GET  ?action=config          -> { enabled, supabase_url, anon_key }  (anon key is public by design)
  *   POST { action: "exchange", access_token } -> verifies the Supabase JWT, sets HttpOnly Google session
  *   POST { action: "link" }      -> links the Google account to the wallet-verified username (both sessions required)
+ *    POST { action: "merge", confirm: true } -> explicitly retires a duplicate Google profile and keeps the wallet profile
  *   POST { action: "logout" }    -> clears the Google session
  * Email is never read into our tables, stored, or returned.
  */
@@ -18,7 +19,7 @@ import {
   type ApiRequest,
   type ApiResponse,
 } from "./_lib/supabase.js";
-import { deriveKey, isCrossSiteWrite, opaqueIdFor, readSession } from "./_lib/auth.js";
+import { decodeStellarPublicKey, deriveKey, isCrossSiteWrite, opaqueIdFor, readSession } from "./_lib/auth.js";
 import {
   GOOGLE_TTL_SEC,
   googleCookieHeader,
@@ -97,12 +98,29 @@ export function createGoogleHandler(deps: GoogleDeps = {}) {
       try {
         const row = await rowBy(fetchImpl, config, "google_user_id", sub);
         const idKey = await deriveKey(env, "opaque-id-v1");
+        const ws = await readSession(req, env, now());
+        const w = ws ? await rowBy(fetchImpl, config, "wallet_address", ws.w) : null;
+        const wsId = ws && idKey ? await opaqueIdFor(idKey, ws.w) : null;
+        const canMerge = Boolean(
+          ws && row && !row.wallet_address &&
+          (!w || !w.google_user_id || w.google_user_id === sub)
+        );
+        const conflict = Boolean(
+          ws && (
+            (row?.wallet_address && row.wallet_address !== ws.w) ||
+            (w?.google_user_id && w.google_user_id !== sub)
+          )
+        );
         return sendJson(res, 200, {
           enabled,
           signed_in: true,
           username: row?.username ?? null,
           linked_wallet: Boolean(row?.wallet_address),
           player_id: row && idKey ? await opaqueIdFor(idKey, row.wallet_address ?? "google:" + sub) : null,
+          wallet_player_id: wsId,
+          can_merge: canMerge,
+          wallet_username: w?.username ?? null,
+          conflict,
         });
       } catch {
         return sendJson(res, 502, { error: "Account service unavailable." });
@@ -119,6 +137,14 @@ export function createGoogleHandler(deps: GoogleDeps = {}) {
       return sendJson(res, 200, { ok: true });
     }
     if (!config) return sendJson(res, 200, { configured: false });
+
+    const rawHint = parsed.data.wallet_hint;
+    if (rawHint !== undefined && rawHint !== null && (typeof rawHint !== "string" || !decodeStellarPublicKey(rawHint))) {
+      return sendJson(res, 400, { error: "Invalid wallet profile hint." });
+    }
+    // A browser hint can only defer provisioning or reject a mismatched wallet.
+    // It never authorizes linking or merging.
+    const hint = typeof rawHint === "string" ? rawHint : null;
 
     if (action === "exchange_code") {
       if (!enabled) return sendJson(res, 200, { enabled: false });
@@ -153,14 +179,136 @@ export function createGoogleHandler(deps: GoogleDeps = {}) {
       const token = await issueGoogleSession(env, claims.sub, now());
       if (!token) return sendJson(res, 503, { error: "Sessions are not configured." });
       res.setHeader("Set-Cookie", googleCookieHeader(token, GOOGLE_TTL_SEC));
-      // Step 3: provision the server-held TESTNET account. Failure never blocks sign-in;
-      // the result (and never the address or secret) is reported as a status flag.
-      let custodial: "ready" | "pending" | "unavailable" = "unavailable";
-      const prov = await ensureCustodialAccount(fetchImpl, config, (deps.custodyEnv ?? readCustodyEnv)(), claims.sub, now());
-      if (prov.ok) custodial = prov.funded ? "ready" : "pending";
+      // Provision a server-held TESTNET account only for Google-only players.
+      // The wallet cookie is sent by the same-origin callback request.
+      let custodial: "ready" | "pending" | "unavailable" | "not_needed" | "dormant" = "unavailable";
+      let linkStatus: "linked" | "merge_required" | "verify_wallet" | "choose_username" | "conflict" | "retry" | null = null;
+      let message: string | null = null;
       try {
-        const row = await rowBy(fetchImpl, config, "google_user_id", claims.sub);
-        return sendJson(res, 200, { enabled: true, signed_in: true, username: row?.username ?? null, linked_wallet: Boolean(row?.wallet_address), custodial });
+        const sub = claims.sub;
+        let row = await rowBy(fetchImpl, config, "google_user_id", sub);
+        const ws = await readSession(req, env, now());
+
+        if (row?.wallet_address) {
+          if ((ws && ws.w !== row.wallet_address) || (hint && hint !== row.wallet_address)) {
+            linkStatus = "conflict";
+            message = "This Google account belongs to a different wallet profile. Connect that wallet to play live.";
+          } else {
+            linkStatus = "linked";
+          }
+        } else if (ws && (!hint || hint === ws.w)) {
+          const w = await rowBy(fetchImpl, config, "wallet_address", ws.w);
+          if (w?.google_user_id && w.google_user_id !== sub) {
+            linkStatus = "conflict";
+            message = "This wallet is already linked to a different Google account.";
+          } else if (row) {
+            linkStatus = "merge_required";
+          } else if (w) {
+            try {
+              const updated = await sbPatchReturning(
+                fetchImpl, config, "me_usernames",
+                "player_uid=eq." + encodeURIComponent(w.player_uid) + "&google_user_id=is.null&wallet_address=eq." + encodeURIComponent(ws.w),
+                { google_user_id: sub }
+              );
+              if (updated.length !== 1) throw new Error("concurrent link");
+            } catch {
+              // Re-read below: another identical request may have completed the same link.
+            }
+            row = await rowBy(fetchImpl, config, "google_user_id", sub);
+            if (row && row.wallet_address === ws.w) linkStatus = "linked";
+            else {
+              const currentWallet = await rowBy(fetchImpl, config, "wallet_address", ws.w);
+              if (currentWallet?.google_user_id && currentWallet.google_user_id !== sub) {
+                linkStatus = "conflict";
+                message = "This wallet is already linked to a different Google account.";
+              } else if (row && !row.wallet_address) {
+                linkStatus = "merge_required";
+              } else {
+                linkStatus = "retry";
+                message = "Could not link Google to your wallet. Please try linking again.";
+              }
+            }
+          } else {
+            linkStatus = "choose_username";
+          }
+        } else if (hint) {
+          linkStatus = "verify_wallet";
+        } else {
+          const prov = await ensureCustodialAccount(fetchImpl, config, (deps.custodyEnv ?? readCustodyEnv)(), sub, now());
+          if (prov.ok) custodial = prov.funded ? "ready" : "pending";
+        }
+
+        row = await rowBy(fetchImpl, config, "google_user_id", sub);
+        if (row?.wallet_address) {
+          const c = await sbSelect(fetchImpl, config, "me_custodial_accounts", "select=google_user_id&google_user_id=eq." + sub + "&limit=1");
+          custodial = c.length ? "dormant" : "not_needed";
+        } else if (linkStatus) {
+          custodial = "not_needed";
+        }
+        return sendJson(res, 200, {
+          enabled: true, signed_in: true, username: row?.username ?? null,
+          linked_wallet: Boolean(row?.wallet_address), custodial,
+          link_status: linkStatus, ...(message ? { message } : {}),
+        });
+      } catch {
+        // Fail closed: an identity lookup failure must not create a second profile.
+        return sendJson(res, 502, { error: "Account service unavailable." });
+      }
+    }
+
+    if (action === "continue_google_only") {
+      const sub = await readGoogleSession(req, env, now());
+      if (!sub) return sendJson(res, 401, { error: "Sign in with Google first." });
+      if (parsed.data.confirm !== true) return sendJson(res, 400, { error: "Confirm that you want to play with Google only." });
+      // The browser must first sign out of its wallet. Never let this action bypass an active wallet session.
+      const ws = await readSession(req, env, now());
+      if (ws) return sendJson(res, 409, { error: "Disconnect your wallet first." });
+      try {
+        const row = await rowBy(fetchImpl, config, "google_user_id", sub);
+        if (row?.wallet_address) return sendJson(res, 409, { error: "This Google account is linked to a wallet. Connect that wallet to play live." });
+        const prov = await ensureCustodialAccount(fetchImpl, config, (deps.custodyEnv ?? readCustodyEnv)(), sub, now());
+        return sendJson(res, 200, { ok: true, custodial: prov.ok ? (prov.funded ? "ready" : "pending") : "unavailable" });
+      } catch {
+        return sendJson(res, 502, { error: "Account service unavailable." });
+      }
+    }
+
+    if (action === "merge") {
+      const sub = await readGoogleSession(req, env, now());
+      const ws = await readSession(req, env, now());
+      if (!sub) return sendJson(res, 401, { error: "Sign in with Google first." });
+      if (!ws) return sendJson(res, 401, { error: "Verify your wallet with Freighter first." });
+      if (parsed.data.confirm !== true) return sendJson(res, 400, { error: "Confirm the merge first." });
+      if (hint && hint !== ws.w) return sendJson(res, 409, { error: "Verify the connected wallet with Freighter first." });
+      try {
+        const g = await rowBy(fetchImpl, config, "google_user_id", sub);
+        const w = await rowBy(fetchImpl, config, "wallet_address", ws.w);
+        // If the client showed a confirmation, make sure another tab did not change the profiles.
+        if (
+          (parsed.data.google_username !== undefined && parsed.data.google_username !== (g?.username ?? null)) ||
+          (parsed.data.wallet_username !== undefined && parsed.data.wallet_username !== (w ? w.username : null))
+        ) {
+          if (!(g && w && g.player_uid === w.player_uid)) {
+            return sendJson(res, 409, { error: "Your profiles changed. Refresh and try again." });
+          }
+        }
+        const r = await fetchImpl(config.url + "/rest/v1/rpc/me_merge_google_profile", {
+          method: "POST",
+          headers: { apikey: config.serviceKey, Authorization: "Bearer " + config.serviceKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_google: sub, p_wallet: ws.w }),
+        });
+        if (!r.ok) return sendJson(res, r.status === 409 ? 409 : 502, { error: "Could not merge profiles. Please try again." });
+        const d = (await r.json()) as { status?: string; username?: string; retired_username?: string | null };
+        if (d.status === "merged" || d.status === "already_linked") {
+          return sendJson(res, 200, { linked: true, merged: true, username: d.username, retired_username: d.retired_username ?? null });
+        }
+        const errors: Record<string, string> = {
+          google_linked: "This Google account is already linked to a different wallet.",
+          wallet_linked: "This wallet is already linked to a different Google account.",
+          pending: "A Testnet transaction is still finishing. Try merging again in a few minutes.",
+          no_duplicate: "There is no separate Google profile to merge.",
+        };
+        return sendJson(res, 409, { error: errors[d.status ?? ""] ?? "Could not merge profiles." });
       } catch {
         return sendJson(res, 502, { error: "Account service unavailable." });
       }
@@ -171,6 +319,7 @@ export function createGoogleHandler(deps: GoogleDeps = {}) {
       const walletSession = await readSession(req, env, now());
       if (!sub) return sendJson(res, 401, { error: "Sign in with Google first." });
       if (!walletSession) return sendJson(res, 401, { error: "Verify your wallet with Freighter first." });
+      if (hint && hint !== walletSession.w) return sendJson(res, 409, { error: "Verify the connected wallet with Freighter first." });
       try {
         const g = await rowBy(fetchImpl, config, "google_user_id", sub);
         const w = await rowBy(fetchImpl, config, "wallet_address", walletSession.w);
@@ -187,7 +336,7 @@ export function createGoogleHandler(deps: GoogleDeps = {}) {
         if (g && w) {
           // Both already own usernames: linking would orphan one. Refuse rather than take over either.
           return sendJson(res, 409, {
-            error: "Both this Google account and this wallet already have usernames (" + g.username + " and " + w.username + "). They cannot be merged.",
+            error: "Both this Google account and this wallet already have usernames (" + g.username + " and " + w.username + "). Use Merge into your wallet profile to keep the wallet username.",
           });
         }
         if (w && !g) {
@@ -214,6 +363,16 @@ export function createGoogleHandler(deps: GoogleDeps = {}) {
         }
         return sendJson(res, 409, { error: "Choose a username first, then link." });
       } catch {
+        try {
+          const g = await rowBy(fetchImpl, config, "google_user_id", sub);
+          const w = await rowBy(fetchImpl, config, "wallet_address", walletSession.w);
+          if (g && w && g.player_uid === w.player_uid) return sendJson(res, 200, { linked: true, username: w.username });
+          if ((w?.google_user_id && w.google_user_id !== sub) || (g?.wallet_address && g.wallet_address !== walletSession.w) || (g && w)) {
+            return sendJson(res, 409, { error: "Link changed concurrently. Refresh and try again." });
+          }
+        } catch {
+          // Fall through to the unavailable response.
+        }
         return sendJson(res, 502, { error: "Account service unavailable." });
       }
     }
