@@ -1,0 +1,190 @@
+/** Read-only decoding of the signed-in player's hiring resources. Never signs or submits. */
+import {
+  buildInvokeTransaction, decodeAccountId, TESTNET_PASSPHRASE, b64ToBytes,
+} from "./txGuard.js";
+
+type Rpc = (fetchImpl: typeof fetch, method: string, params: unknown) => Promise<Record<string, unknown> | null>;
+type Value = number | bigint | boolean | string | Uint8Array | Map<string, Value>;
+
+class Reader {
+  pos = 0;
+  b: Uint8Array;
+  view: DataView;
+  constructor(b: Uint8Array) {
+    this.b = b;
+    this.view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  }
+  take(n: number): Uint8Array {
+    if (n < 0 || this.pos + n > this.b.length) throw new Error("eof");
+    const v = this.b.subarray(this.pos, this.pos + n);
+    this.pos += n;
+    return v;
+  }
+  u32(): number {
+    const p = this.pos;
+    this.take(4);
+    return this.view.getUint32(p);
+  }
+  u64(): bigint {
+    const p = this.pos;
+    this.take(8);
+    return this.view.getBigUint64(p);
+  }
+  i64(): bigint {
+    return BigInt.asIntN(64, this.u64());
+  }
+  bytes(): Uint8Array {
+    const n = this.u32();
+    const v = this.take(n);
+    this.take((4 - (n % 4)) % 4);
+    return v;
+  }
+}
+
+function read(r: Reader, depth = 0): Value {
+  if (depth > 4) throw new Error("deep");
+  switch (r.u32()) {
+    case 0: {
+      const v = r.u32();
+      if (v > 1) throw new Error("bool");
+      return v === 1;
+    }
+    case 3: return r.u32();
+    case 5: {
+      const n = r.u64();
+      if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("time");
+      return Number(n);
+    }
+    case 10: {
+      const hi = r.i64();
+      const lo = r.u64();
+      return (hi << 64n) | lo;
+    }
+    case 14:
+    case 15: return new TextDecoder().decode(r.bytes());
+    case 17: {
+      if (r.u32() !== 1) throw new Error("map");
+      const n = r.u32();
+      if (n > 64) throw new Error("big map");
+      const m = new Map<string, Value>();
+      for (let i = 0; i < n; i++) {
+        const k = read(r, depth + 1);
+        const v = read(r, depth + 1);
+        if (typeof k !== "string" || m.has(k)) throw new Error("key");
+        m.set(k, v);
+      }
+      return m;
+    }
+    case 18: {
+      const kind = r.u32();
+      if (kind === 0) {
+        if (r.u32() !== 0) throw new Error("account");
+        return r.take(32);
+      }
+      if (kind === 1) return r.take(32);
+      throw new Error("address");
+    }
+    default: throw new Error("unsupported");
+  }
+}
+
+export function decodeHireMap(xdr: unknown): Map<string, Value> | null {
+  if (typeof xdr !== "string" || xdr.length > 16384) return null;
+  try {
+    const bytes = b64ToBytes(xdr);
+    if (!bytes) return null;
+    const r = new Reader(bytes);
+    const v = read(r);
+    return v instanceof Map && r.pos === bytes.length ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function resultMap(sim: Record<string, unknown> | null): Map<string, Value> | null {
+  if (!sim || typeof sim.error === "string" || !Array.isArray(sim.results)) return null;
+  const first = sim.results[0] as Record<string, unknown> | undefined;
+  return decodeHireMap(first?.xdr);
+}
+
+export async function readHireState(
+  fetchImpl: typeof fetch,
+  rpc: Rpc,
+  publicKey: string,
+  sequence: bigint,
+  nowMs: number,
+  horizonUrl: string
+) {
+  const me = decodeAccountId(publicKey);
+  if (!me) return null;
+  const nowSec = Math.floor(nowMs / 1000);
+  const base = { sourcePublicKey: publicKey, sequence, networkPassphrase: TESTNET_PASSPHRASE, nowSec, maxTimeSec: nowSec + 60 };
+  const [entSim, cfgSim, latest] = await Promise.all([
+    rpc(fetchImpl, "simulateTransaction", { transaction: buildInvokeTransaction({ ...base, action: { fn: "get_my_enterprise", args: [{ k: "account", raw: me }] } }) }),
+    rpc(fetchImpl, "simulateTransaction", { transaction: buildInvokeTransaction({ ...base, action: { fn: "get_config", args: [] } }) }),
+    rpc(fetchImpl, "getLatestLedger", {}),
+  ]);
+  const ent = resultMap(entSim);
+  const cfg = resultMap(cfgSim);
+  if (!ent || !cfg || !entSim) return null;
+  const ledger = entSim.latestLedger;
+  if (typeof ledger !== "number" || !Number.isSafeInteger(ledger) || ledger <= 0) return null;
+
+  let ledgerTime: number | null = null;
+  const latestTime = typeof latest?.closeTime === "string" && /^[0-9]+$/.test(latest.closeTime) ? Number(latest.closeTime) : NaN;
+  const latestSeq = typeof latest?.sequence === "number" ? latest.sequence : NaN;
+  if (latestSeq === ledger && Number.isSafeInteger(latestTime)) {
+    ledgerTime = latestTime;
+  } else {
+    try {
+      const r = await fetchImpl(horizonUrl + "/ledgers/" + ledger, { headers: { Accept: "application/json" } });
+      if (r.ok) {
+        const d = (await r.json()) as { sequence?: unknown; closed_at?: unknown };
+        if (d.sequence === ledger && typeof d.closed_at === "string") {
+          const ms = Date.parse(d.closed_at);
+          if (Number.isFinite(ms)) ledgerTime = Math.floor(ms / 1000);
+        }
+      }
+    } catch {
+      // Use an earlier confirmed ledger below, or fail closed.
+    }
+    if (ledgerTime === null && latestSeq < ledger && Number.isSafeInteger(latestTime)) ledgerTime = latestTime;
+  }
+  if (ledgerTime === null) return null;
+
+  const num = (m: Map<string, Value>, k: string): number => {
+    const v = m.get(k);
+    if (typeof v !== "number") throw new Error("field");
+    return v;
+  };
+  const cash = (m: Map<string, Value>, k: string): string => {
+    const v = m.get(k);
+    if (typeof v !== "bigint" || v < 0n) throw new Error("field");
+    return v.toString();
+  };
+  try {
+    const owner = ent.get("owner");
+    if (!(owner instanceof Uint8Array) || owner.length !== me.length || !owner.every((v, i) => v === me[i])) return null;
+    const roundId = num(ent, "round_id");
+    if (roundId !== num(cfg, "round_id")) return null;
+    const settled = ent.get("settled");
+    if (typeof settled !== "boolean") return null;
+    return {
+      turns: num(ent, "turns"),
+      pendingBonusTurns: num(ent, "pending_bonus_turns"),
+      lastTurnTs: num(ent, "last_turn_ts"),
+      ledgerTime,
+      roundId,
+      roundEnd: num(cfg, "round_end"),
+      cash: cash(ent, "cash"),
+      lockedCash: cash(ent, "locked_cash"),
+      hireUsdcCost: cash(cfg, "hire_usdc_cost"),
+      settled,
+      hitmen: num(ent, "hitmen"),
+      thugs: num(ent, "thugs"),
+      bodyguards: num(ent, "bodyguards"),
+    };
+  } catch {
+    return null;
+  }
+}

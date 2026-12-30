@@ -44,6 +44,7 @@ import { TEST_USDC_ISSUER } from "./_lib/starterPack.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
 import { contractErrorText } from "./_lib/contractErrors.js";
+import { readHireState } from "./_lib/hireState.js";
 import { createActionLimiter, type ActionLimiter } from "./_lib/custodialLimits.js";
 
 export const RPC_URL = "https://soroban-testnet.stellar.org";
@@ -292,6 +293,19 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     }
 
     if (method === "GET") {
+      const queryHire = req.query?.hire ?? (req.url ? new URL(req.url, "http://localhost").searchParams.get("hire") : null);
+      if (queryHire === "1") {
+        if (!row?.funded_at) return sendJson(res, 200, { hire_state: null });
+        try {
+          const sequence = await accountSequence(fetchImpl, row.public_key);
+          if (sequence === null) throw new Error("unavailable");
+          const state = await readHireState(fetchImpl, rpc, row.public_key, sequence, now(), HORIZON_URL);
+          if (!state) throw new Error("unavailable");
+          return sendJson(res, 200, { hire_state: state });
+        } catch {
+          return sendJson(res, 502, { error: "Could not read Testnet turns. Please try again." });
+        }
+      }
       let hasEnterprise: boolean | null = null;
       if (row?.funded_at) {
         try {

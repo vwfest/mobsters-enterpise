@@ -8,6 +8,7 @@ import { shortenAddress, type WalletSession } from "../engine/wallet";
 
 interface FloatingHudProps {
   view: FogOfWarView;
+  turnsView?: FogOfWarView;
   profileCount: number;
   onOpenProfiles: () => void;
   onOpenDemoDrawer: () => void;
@@ -26,6 +27,7 @@ interface FloatingHudProps {
 
 export const FloatingHud: React.FC<FloatingHudProps> = ({
   view,
+  turnsView,
   profileCount,
   onOpenProfiles,
   onOpenDemoDrawer,
@@ -97,7 +99,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           );
         })()}
 
-        <HudTurns view={view} />
+        <HudTurns view={turnsView ?? view} />
 
         <div
           className={`hud-pill hud-shield-pill ${view.myProtectionActive ? "emerald" : "crimson"}`}

@@ -6,11 +6,13 @@ import {
   type UnitType,
 } from "../engine/constants";
 import type { FogOfWarView } from "../engine/gameEngine";
+import { chainMaxHire, maxHire, type ChainHireState } from "../engine/maxHire";
 import { BodyguardArt, HitmanArt, ThugArt } from "./Icons";
 
 interface CrewPanelProps {
   view: FogOfWarView;
-  onHire: (unit: UnitType, qty: number) => void;
+  onHire: (unit: UnitType, qty: number, isMax?: boolean) => void;
+  live?: { state: ChainHireState | null };
 }
 
 const QTY_PRESETS = [1, 5, 10] as const;
@@ -23,7 +25,7 @@ const PLAIN_ROLES: Record<UnitType, string> = {
   bodyguard: "Vault defender & Hack specialist",
 };
 
-export const CrewPanel: React.FC<CrewPanelProps> = ({ view, onHire }) => {
+export const CrewPanel: React.FC<CrewPanelProps> = ({ view, onHire, live }) => {
   const [selectedQty, setSelectedQty] = useState<number>(5);
   const ent = view.myEnterprise;
   const roundEnded = view.now >= view.roundEnd;
@@ -65,13 +67,11 @@ export const CrewPanel: React.FC<CrewPanelProps> = ({ view, onHire }) => {
           {UNIT_ORDER.map((unitId) => {
             const spec = UNIT_SPECS[unitId];
             const owned = ownedCount(unitId);
-            const maxByTurns = Math.floor(ent.turns / spec.turnCost);
-            const maxByCash = Number(ent.cash / DEFAULT_HIRE_USDC_COST);
-            const maxAffordable = Math.max(0, Math.min(maxByTurns, maxByCash));
+            const maxAffordable = live ? chainMaxHire(live.state, unitId) : maxHire(ent, unitId, { ended: roundEnded });
             const turnCost = spec.turnCost * selectedQty;
-            const usdcCost = DEFAULT_HIRE_USDC_COST * BigInt(selectedQty);
+            const usdcCost = (live?.state ? BigInt(live.state.hireUsdcCost) : DEFAULT_HIRE_USDC_COST) * BigInt(selectedQty);
             const canHireSelected =
-              !roundEnded && !ent.settled && ent.turns >= turnCost && ent.cash >= usdcCost;
+              !roundEnded && !ent.settled && selectedQty <= maxAffordable;
 
             return (
               <article key={unitId} className="unit-card">
@@ -109,7 +109,7 @@ export const CrewPanel: React.FC<CrewPanelProps> = ({ view, onHire }) => {
                     type="button"
                     className="btn btn-ghost"
                     disabled={roundEnded || ent.settled || maxAffordable <= 0}
-                    onClick={() => onHire(unitId, maxAffordable)}
+                    onClick={() => onHire(unitId, maxAffordable, true)}
                     title={`Hire maximum affordable (${maxAffordable})`}
                   >
                     Max ({maxAffordable})

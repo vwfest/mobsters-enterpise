@@ -33,6 +33,9 @@ import {
   custodialAction,
   fetchCustodialStatus,
 } from "./engine/custodialClient";
+import { chainHireView, chainMaxHire, fetchChainHireState } from "./engine/maxHire";
+import { useChainHire } from "./engine/chainHireStore";
+import { UNIT_SPECS } from "./engine/constants";
 import {
   completeGoogleSignIn,
   continueGoogleOnly,
@@ -77,6 +80,7 @@ import {
   startNewRound,
   switchProfile,
   syncRealTime,
+  accrueTurns,
   withdrawCash,
   computeRankTier,
   type GameWorld,
@@ -387,6 +391,14 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   };
 
   const view = useMemo(() => getFogOfWarView(world), [world]);
+  const chainHireEnabled = !judges && ((google.signedIn && !account.authenticated) || custodialLiveRef.current);
+  const chainHire = useChainHire(chainHireEnabled ? "google:" + (google.username ?? "") : null);
+  const hireView = useMemo(
+    () => chainHire.enabled
+      ? chainHireView(view, chainHire.state, (performance.now() - chainHire.receivedAt) / 1000)
+      : view,
+    [view, chainHire]
+  );
   const presence = useMemo(() => {
     const localView = buildPresenceView(world, prunePresence(presenceBeats, world), presenceNowMs);
     return mergeRemotePresenceIntoView(
@@ -915,7 +927,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     setCreateBusy(true);
     try {
       const raw = (google.username ?? "Syndicate").replace(/[^A-Za-z0-9 _-]/g, "").slice(0, 32);
-      const r = await custodialAction("create_enterprise", { name: raw.length >= 3 ? raw : "Syndicate", initial_deposit: "1000000000" });
+      const r = await sendCustodialAction("create_enterprise", { name: raw.length >= 3 ? raw : "Syndicate", initial_deposit: "1000000000" });
       if (!r.ok) {
         pushToast("danger", "Could Not Create Syndicate", r.error ?? "Please try again.");
         return;
@@ -933,6 +945,15 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     pushToast("success", "Username Claimed", "You are now known as " + username + ".");
   };
 
+  const sendCustodialAction = async (action: string, params: Record<string, unknown>) => {
+    const epoch = chainHire.beginAction();
+    try {
+      return await custodialAction(action, params);
+    } finally {
+      await chainHire.refresh(epoch);
+    }
+  };
+
   /** Runs a custodial Testnet action first when Google-only live mode is on. */
   const custodialGate = async (action: string, params: Record<string, unknown>): Promise<boolean> => {
     if (judges) return true;
@@ -941,7 +962,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         pushToast("danger", "No Syndicate Yet", "No enterprise on this contract yet. Create your syndicate (needs Test USDC: claim the starter pack first).");
         return false;
       }
-      const gr = await custodialAction(action, params);
+      const gr = await sendCustodialAction(action, params);
       if (!gr.ok) {
         pushToast("danger", "Testnet Action Failed", gr.error ?? "Please try again.");
         if (/No enterprise on this contract/.test(gr.error ?? "")) setGoogleEnterprise(false);
@@ -950,7 +971,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       return true;
     }
     if (!custodialLiveRef.current) return true;
-    const r = await custodialAction(action, params);
+    const r = await sendCustodialAction(action, params);
     if (!r.ok) {
       pushToast("danger", "Testnet Action Failed", r.error ?? "Please try again.");
       return false;
@@ -1005,6 +1026,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       )}
       <FloatingHud
         view={view}
+        turnsView={chainHire.enabled ? hireView : undefined}
         profileCount={playableProfiles.length}
         onOpenProfiles={() => setProfileModalOpen(true)}
         onOpenDemoDrawer={() => setDemoDrawerOpen(true)}
@@ -1144,19 +1166,47 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
         {activePage === "crew" && (
           <CrewPanel
-            view={view}
-            onHire={(unit: UnitType, qty: number) =>
+            view={hireView}
+            live={chainHire.enabled ? { state: chainHire.state } : undefined}
+            onHire={(unit: UnitType, qty: number, isMax = false) =>
               runAction(async () => {
-                if (!(await custodialGate("hire_units", { unit_type: UNIT_TO_CHAIN[unit], amount: qty }))) return;
+                let amount = qty;
+                if (chainHire.enabled && isMax) {
+                  const identity = actionIdentity.current;
+                  const fresh = await fetchChainHireState();
+                  if (actionIdentity.current !== identity) throw new Error("Your signed-in account changed. Nothing was sent.");
+                  if (!fresh) throw new Error("Could not read Testnet turns. Nothing was sent. Please try again.");
+                  amount = Math.min(qty, chainMaxHire(fresh, unit));
+                  if (amount <= 0) {
+                    await chainHire.refresh();
+                    throw new Error("No units can be hired with your current Testnet turns and unlocked USDC.");
+                  }
+                }
+                if (!(await custodialGate("hire_units", { unit_type: UNIT_TO_CHAIN[unit], amount }))) return;
                 if (judges) {
-                  const hired = hireUnits(syncRealTime(worldRef.current, Date.now()), worldRef.current.activeProfileId, unit, qty);
+                  const hired = hireUnits(syncRealTime(worldRef.current, Date.now()), worldRef.current.activeProfileId, unit, amount);
                   worldRef.current = hired;
                   setWorld(hired);
                   completeJudgesStep("hire");
+                } else if (chainHire.enabled) {
+                  // The chain transaction already succeeded. Keep the browser mirror solvent
+                  // even when its older local resources are lower than the on-chain resources.
+                  setWorld((w) => {
+                    if (w.now >= w.roundEnd) return w;
+                    const e = w.enterprises[w.activeProfileId];
+                    if (!e || !e.isPlayable || e.settled) return w;
+                    const local = { ...e };
+                    accrueTurns(local, w.now, w.roundEnd);
+                    const localTurns = local.turns;
+                    const byTurns = Math.floor(localTurns / UNIT_SPECS[unit].turnCost);
+                    const byCash = w.hireUsdcCost > 0n ? Number(e.cash / w.hireUsdcCost) : 0;
+                    const mirrored = Math.min(amount, byTurns, byCash);
+                    return mirrored > 0 ? hireUnits(w, w.activeProfileId, unit, mirrored) : w;
+                  });
                 } else {
-                  setWorld((w) => hireUnits(w, w.activeProfileId, unit, qty));
+                  setWorld((w) => hireUnits(w, w.activeProfileId, unit, amount));
                 }
-                pushToast("success", "Crew Recruited", `Hired ${qty} ${unit}(s).`);
+                pushToast("success", "Crew Recruited", `Hired ${amount} ${unit}(s).`);
               }, "hire:" + unit)
             }
           />
