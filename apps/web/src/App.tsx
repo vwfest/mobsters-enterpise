@@ -16,6 +16,7 @@ import { TargetsPanel } from "./components/TargetsPanel";
 import { TermsBanner } from "./components/TermsBanner";
 import { WalletModal } from "./components/WalletModal";
 import { UsernameGate } from "./components/UsernameGate";
+import { StarterPackClaim } from "./components/StarterPackClaim";
 import {
   CUSTODIAL_LABEL,
   METHOD_TO_CHAIN,
@@ -649,6 +650,10 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
       {!termsAccepted && (
         <TermsBanner onAccept={handleAcceptTerms} onNavigate={navigate} />
+      )}
+
+      {!judges && google.signedIn && Boolean(google.username) && (
+        <StarterPackClaim enabled={!judges && google.signedIn && Boolean(google.username)} />
       )}
 
       {!judges && google.signedIn && google.username && !wallet.connected && (

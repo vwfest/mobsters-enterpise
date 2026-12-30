@@ -2267,3 +2267,7 @@ body::before {
 .google-sandbox-note { margin: 8px 12px; padding: 8px 12px; font-size: 13px; border: 1px solid rgba(240,195,106,0.45); border-radius: 8px; color: var(--gold-bright, #f0c36a); }
 .google-signin-box .btn { background: transparent; color: var(--gold-bright, #f0c36a); border-color: rgba(240,195,106,0.45); }
 .google-sandbox-note .btn { margin-left: 8px; padding: 4px 10px; font-size: 12px; background: transparent; color: var(--gold-bright, #f0c36a); border-color: rgba(240,195,106,0.45); }
+.starter-pack { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 12px; padding: 8px 12px; font-size: 13px; border: 1px dashed rgba(240,195,106,0.45); border-radius: 8px; }
+.starter-pack-label { color: var(--gold-bright, #f0c36a); font-weight: 700; }
+.starter-pack .btn { padding: 4px 10px; font-size: 12px; background: transparent; color: var(--gold-bright, #f0c36a); border-color: rgba(240,195,106,0.45); }
+.starter-pack a { color: var(--gold-bright, #f0c36a); }
