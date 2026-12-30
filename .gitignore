@@ -11,3 +11,5 @@
 apps/web/node_modules/
 apps/web/dist/
 test_snapshots/
+.redeploy-testnet-state.json
+node_modules/
