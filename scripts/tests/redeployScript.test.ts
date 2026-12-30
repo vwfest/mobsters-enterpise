@@ -16,7 +16,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { REFERENCE_FILES, rewrite, validate } from "../rewrite-deployment-config.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const OLD_C = "CDSEANISRTBJ4A7U56CC4Z4UMZS2QR3F6NGPWIK5ODHCHROGY6TAFCPP";
+const OLD_C = "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA";
 const OLD_S = "CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE";
 const NEW_C = "C" + "D".repeat(55);
 const NEW_S = "C" + "A".repeat(55);
@@ -140,12 +140,15 @@ describe("redeploy-testnet.sh --reuse-sac issuer guard", () => {
     expect(execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" })).toBe(before);
   });
   it("refuses --reuse-sac when the issuer identity is not the recorded Test USDC issuer", () => {
+    const stateExistedBefore = fs.existsSync(path.join(ROOT, ".redeploy-testnet-state.json"));
+    const stateBefore = stateExistedBefore ? fs.readFileSync(path.join(ROOT, ".redeploy-testnet-state.json"), "utf8") : null;
     const before = execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" });
     const manifestBefore = fs.readFileSync(path.join(ROOT, "testnet-deployment.json"), "utf8");
     const r = spawnSync("bash", [script, "--execute", "--reuse-sac", "--issuer", "me-issuer-1798574889", ...ids], { encoding: "utf8", timeout: 240000 });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("is not the issuer of the recorded Test USDC");
-    expect(fs.existsSync(path.join(ROOT, ".redeploy-testnet-state.json"))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, ".redeploy-testnet-state.json"))).toBe(stateExistedBefore);
+    if (stateExistedBefore) expect(fs.readFileSync(path.join(ROOT, ".redeploy-testnet-state.json"), "utf8")).toBe(stateBefore);
     expect(fs.readFileSync(path.join(ROOT, "testnet-deployment.json"), "utf8")).toBe(manifestBefore);
     expect(execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" })).toBe(before);
   });

@@ -20,7 +20,7 @@ import { sbInsert, sbSelect } from "./_lib/store.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
 import type { AuthDeps } from "./auth.js";
 
-export const CONTRACT_ID = "CDSEANISRTBJ4A7U56CC4Z4UMZS2QR3F6NGPWIK5ODHCHROGY6TAFCPP";
+export const CONTRACT_ID = "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA";
 export const RPC_URL = "https://soroban-testnet.stellar.org";
 export const CAP_STROOPS = 10_000_000_000n; // $1,000
 const LIMIT_PER_MIN = 60;

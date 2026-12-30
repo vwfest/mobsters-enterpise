@@ -3,9 +3,9 @@
   "network": "Stellar Testnet",
   "rpcUrl": "https://soroban-testnet.stellar.org",
   "horizonUrl": "https://horizon-testnet.stellar.org",
-  "deployedAtUtc": "2026-12-30T08:33:10Z",
+  "deployedAtUtc": "2026-12-30T18:56:08Z",
   "contracts": {
-    "mobstersEnterpise": "CDSEANISRTBJ4A7U56CC4Z4UMZS2QR3F6NGPWIK5ODHCHROGY6TAFCPP",
+    "mobstersEnterpise": "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA",
     "usdcSac": "CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE",
     "usdcAsset": "USDC:GDHHEXA322ZRBIFZ6TGPKIOPROILDZEXNEALFMD26L4ZFHHCUHOLT24Z"
   },
@@ -16,19 +16,19 @@
     "playerB": "GDO6W4OLQQ3OGI7SN3MIJ2S4774KT7DWCTQIXCSEEUU6MZERULY7255D"
   },
   "transactions": [
-    { "step": "initialize", "description": "Initialize Round 1 (72h) + spawn Velvet Syndicate Bot Thief", "hash": "eff6e105820a536eab1be00999d5c129db0a099695b28877310e16913b95a6b4" },
-    { "step": "fund_bounty_pool", "description": "Fund segregated USDC bounty pool with 50 USDC", "hash": "10f138725c4e4ab4b09ccf77c6bd0b72a2bcaf35c0c6ec5bf95df323b8eddd54" },
-    { "step": "create_enterprise_a", "description": "Player A creates Crimson Cartel with 100 USDC deposit", "hash": "d35816690ded49d6d448f0003cdc6a02b667badc8bb712f82b8e33fbc36e6746" },
-    { "step": "create_enterprise_b", "description": "Player B creates Harbor Syndicate with 100 USDC deposit", "hash": "a921145a2c8812e99a83136f5498c7a2d986c7787ec6b408902aae8b9fec01fa" },
-    { "step": "hire_units_a", "description": "Player A hires 5 Hitmen (3% USDC siphon to Bot Thief, 97% to bounty pool)", "hash": "d215c32f292a92723b645ef86d7f969cebaa1f9d3d54f8abffbb4011269d2107" },
-    { "step": "hire_units_b", "description": "Player B hires 6 Bodyguards (3% USDC siphon to Bot Thief, 97% to bounty pool)", "hash": "7a12a938b20567033a3f7888c79db8979fe51d02ab19505b68c1b3d230f63dc4" },
-    { "step": "claim_bounty_turns", "description": "Player A claims BonusTurns bounty (+100 turns next cycle)", "hash": "b1ddb0a5788181f25a3c52a422f27c1f653fc9921771780fb3a7cca99eebeb93" },
-    { "step": "claim_bounty_usdc", "description": "Player B claims AttackBoost bounty (+15% attack power for 5 min)", "hash": "11ceb9145b306472bb5d1a16daffaadc1ea6bab9ba8fbfc46abbb1798e709977" },
-    { "step": "scout_enterprise", "description": "Player A pays 2 USDC to scout Player B (fog-of-war intel)", "hash": "4c587b6fc80f5811486c07f53a62de0133bee413b41ba91ba1a79387dbe53311" },
-    { "step": "withdraw_cash", "description": "Player A withdraws 10 unlocked real USDC back to wallet", "hash": "59322cd9140d778888d45893a3c0e2548dc71461ce5adbdbf61b0137070d75ec" }
+    { "step": "initialize", "description": "Initialize Round 1 + spawn Velvet Syndicate Bot Thief", "hash": "208880d7de89f66fa6d71a02cd261a6490247d93f6750f522feda407a2a31527" },
+    { "step": "fund_bounty_pool", "description": "Fund segregated USDC bounty pool with 50 USDC", "hash": "c7b649a0b35c498b25bd39b93b7701c06c8a38c0e93b21acf4d6bbe887da405b" },
+    { "step": "create_enterprise_a", "description": "Player A creates Crimson Cartel with 100 USDC deposit", "hash": "cddf67075e40bc0733816c0b14e57b1497cf3cc7d150b593684e54bda015fbfc" },
+    { "step": "create_enterprise_b", "description": "Player B creates Harbor Syndicate with 100 USDC deposit", "hash": "8bb6d0a637b9da325d8890c4d8f8eb0283bf8b2d9a6cdefd0bfb8b5c2a266bb7" },
+    { "step": "hire_units_a", "description": "Player A hires 5 Hitmen", "hash": "ed6c5c1b25f83ac65264cd695bfcb520ec9375e8442f70e7b45b03bddc923e4e" },
+    { "step": "hire_units_b", "description": "Player B hires 6 Bodyguards", "hash": "715ba7fe9c9f4ddaf4fd85567c4d446dc6fb5858fcb3e3d34c30f349fbdf7f1b" },
+    { "step": "claim_bounty_turns", "description": "Player A claims BonusTurns bounty", "hash": "c458819f68696c2e5be73b14f26523650aea3c24298f326a0da8aaf1a07a72a1" },
+    { "step": "claim_bounty_usdc", "description": "Player B claims AttackBoost bounty", "hash": "a27058106acdac02519b794d0a6258aee1cdac4bb9060a13927434f3a7dfac1f" },
+    { "step": "scout_enterprise", "description": "Player A scouts Player B for 2 USDC", "hash": "85ed75119998cea36a0165f76754414e1eb0b44965d79595bc63b9d8a7edfab1" },
+    { "step": "withdraw_cash", "description": "Player A withdraws 10 USDC", "hash": "580729f8b9a7df525963d43db41d7039b1e20630a7e3c1af90662f5c59e54524" }
   ],
   "liveSnapshot": {
-    "solvency": {"bot_thief_rebuild_budget":"0","bounty_pool":"540370000","contract_usdc_balance":"2400000000","is_solvent":true,"required_balance":"2400000000","total_player_cash":"1859630000"},
-    "enterprises": [{"attack_boost_until":0,"defense_boost_until":0,"losses":0,"name":"Velvet Syndicate","owner":"GBDH64VNG7F6M5TGEUXMXDOQURYBCTBCFJ6NRR7AP6WJBCWTOZS5CBKR","protection_until":1798705942,"rank_tier":1,"round_id":1,"settled":false,"wins":0},{"attack_boost_until":0,"defense_boost_until":0,"losses":0,"name":"Crimson Cartel","owner":"GCKQD3DTX5THCVN4UZFBH6JB6XNQFQJZ6PQX4VURFJX2DL4MZGFUDEHR","protection_until":1798705952,"rank_tier":1,"round_id":1,"settled":false,"wins":0},{"attack_boost_until":1798619877,"defense_boost_until":0,"losses":0,"name":"Harbor Syndicate","owner":"GDO6W4OLQQ3OGI7SN3MIJ2S4774KT7DWCTQIXCSEEUU6MZERULY7255D","protection_until":1798705957,"rank_tier":1,"round_id":1,"settled":false,"wins":0}]
+    "solvency": {"bot_thief_rebuild_budget":"0","bounty_pool":"520370000","contract_usdc_balance":"2300000000","is_solvent":true,"required_balance":"2300000000","total_player_cash":"1779630000"},
+    "enterprises": [{"attack_boost_until":0,"defense_boost_until":0,"losses":0,"name":"Velvet Syndicate","owner":"GBDH64VNG7F6M5TGEUXMXDOQURYBCTBCFJ6NRR7AP6WJBCWTOZS5CBKR","protection_until":1798743307,"rank_tier":1,"round_id":1,"settled":false,"wins":0},{"attack_boost_until":0,"defense_boost_until":0,"losses":0,"name":"Crimson Cartel","owner":"GCKQD3DTX5THCVN4UZFBH6JB6XNQFQJZ6PQX4VURFJX2DL4MZGFUDEHR","protection_until":1798743317,"rank_tier":1,"round_id":1,"settled":false,"wins":0},{"attack_boost_until":1798657242,"defense_boost_until":0,"losses":0,"name":"Harbor Syndicate","owner":"GDO6W4OLQQ3OGI7SN3MIJ2S4774KT7DWCTQIXCSEEUU6MZERULY7255D","protection_until":1798743322,"rank_tier":1,"round_id":1,"settled":false,"wins":0}]
   }
 }
