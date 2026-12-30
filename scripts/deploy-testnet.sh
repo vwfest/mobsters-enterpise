@@ -136,8 +136,8 @@ cat > "$OUT_JSON" <<EOF
     { "step": "create_enterprise_b", "description": "Player B creates Harbor Syndicate with 100 USDC deposit", "hash": "$TX_CREATE_BOB" },
     { "step": "hire_units_a", "description": "Player A hires 5 Hitmen (3% USDC siphon to Bot Thief, 97% to bounty pool)", "hash": "$TX_HIRE_ALICE" },
     { "step": "hire_units_b", "description": "Player B hires 6 Bodyguards (3% USDC siphon to Bot Thief, 97% to bounty pool)", "hash": "$TX_HIRE_BOB" },
-    { "step": "claim_bounty_turns", "description": "Player A claims BonusTurns bounty (+3 turns next cycle)", "hash": "$TX_BOUNTY_TURNS" },
-    { "step": "claim_bounty_usdc", "description": "Player B claims AttackBoost bounty (+15% attack power for 24h)", "hash": "$TX_BOUNTY_USDC" },
+    { "step": "claim_bounty_turns", "description": "Player A claims BonusTurns bounty (+100 turns next cycle)", "hash": "$TX_BOUNTY_TURNS" },
+    { "step": "claim_bounty_usdc", "description": "Player B claims AttackBoost bounty (+15% attack power for 5 min)", "hash": "$TX_BOUNTY_USDC" },
     { "step": "scout_enterprise", "description": "Player A pays 2 USDC to scout Player B (fog-of-war intel)", "hash": "$TX_SCOUT" },
     { "step": "withdraw_cash", "description": "Player A withdraws 10 unlocked real USDC back to wallet", "hash": "$TX_WITHDRAW" }
   ],

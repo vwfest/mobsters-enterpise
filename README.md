@@ -2,7 +2,7 @@
 
 > **A real-USDC Soroban strategy game with fog-of-war scouting and a disguised autonomous Bot Thief jackpot — built for the Stellar Hacks: Full Orbit hackathon.**
 
-[![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP)
+[![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CDSEANISRTBJ4A7U56CC4Z4UMZS2QR3F6NGPWIK5ODHCHROGY6TAFCPP)
 [![Tests](https://img.shields.io/badge/Tests-25%20Rust%20%2B%2056%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -164,8 +164,8 @@ node scripts/verify-testnet.mjs
 Expected output:
 ```text
 Verifying mobsters-enterpise on Stellar Testnet
-Contract ID: CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP
-USDC SAC ID: CAPLJ7DSFSH4KDUXUFXKFAG5624M4TTERMCRATYGU5PN3KUEDIFNSTDU
+Contract ID: CDSEANISRTBJ4A7U56CC4Z4UMZS2QR3F6NGPWIK5ODHCHROGY6TAFCPP
+USDC SAC ID: CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE
 ...
 Verification Summary: 10/10 Testnet transactions verified live.
 Recorded On-Chain Solvency: is_solvent=true | contract_usdc_balance=2400000000 | required_balance=2400000000
@@ -180,7 +180,7 @@ npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallba
 ```
 
 #### Honest Architecture Note (On-Chain Proof + Sandbox + Live Sync)
-- **Stellar Testnet Soroban Contract (`CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP`)**: Authoritative on-chain game rules, 1:1 USDC solvency, Syndicate Rank enforcement, Fog-of-War scouting, and Bot Thief jackpot — verified live via `node scripts/verify-testnet.mjs`.
+- **Stellar Testnet Soroban Contract (`CDSEANISRTBJ4A7U56CC4Z4UMZS2QR3F6NGPWIK5ODHCHROGY6TAFCPP`)**: Authoritative on-chain game rules, 1:1 USDC solvency, Syndicate Rank enforcement, Fog-of-War scouting, and Bot Thief jackpot — verified live via `node scripts/verify-testnet.mjs`.
 - **Playable Web UI (`apps/web`)**: Runs a deterministic local **Sandbox** mirroring the exact Soroban rules in browser storage so judges and players can test every loop immediately with zero wallet friction or real-money risk.
 - **Cross-Device Live Presence & Past Attacks Backend (`apps/web/api/` + Supabase)**: Vercel Serverless API routes (`/api/presence` and `/api/attacks`) sync active player presence (`me_presence`) and battle logs (`me_attacks`) across devices via a dedicated Supabase Postgres database with forced Row-Level Security (public `SELECT`, writes strictly via server-side `SUPABASE_SERVICE_ROLE_KEY`, zero Fog-of-War leakage). If Supabase env vars are omitted in local dev or offline testing, the API routes cleanly return `{ configured: false, mode: "local" }` and the UI falls back to local browser presence without errors.
 
@@ -194,22 +194,22 @@ npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallba
 ## Live Stellar Testnet Deployment & Verified Transaction Hashes
 
 - **Network**: Stellar Testnet (`https://soroban-testnet.stellar.org`)
-- **mobsters-enterpise Contract ID**: [`CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP`](https://stellar.expert/explorer/testnet/contract/CBOIWSBGZUPBQBY2TKNQWHMAZ2LX7PCZ67ZJWPKDSDN7MUUX57PQ3PVP)
-- **Testnet USDC SAC Contract ID**: [`CAPLJ7DSFSH4KDUXUFXKFAG5624M4TTERMCRATYGU5PN3KUEDIFNSTDU`](https://stellar.expert/explorer/testnet/contract/CAPLJ7DSFSH4KDUXUFXKFAG5624M4TTERMCRATYGU5PN3KUEDIFNSTDU)
+- **mobsters-enterpise Contract ID**: [`CDSEANISRTBJ4A7U56CC4Z4UMZS2QR3F6NGPWIK5ODHCHROGY6TAFCPP`](https://stellar.expert/explorer/testnet/contract/CDSEANISRTBJ4A7U56CC4Z4UMZS2QR3F6NGPWIK5ODHCHROGY6TAFCPP)
+- **Testnet USDC SAC Contract ID**: [`CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE`](https://stellar.expert/explorer/testnet/contract/CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE)
 - **Live Solvency Check**: `is_solvent: true` (`contract_usdc_balance == required_balance == 240.0000000 USDC`)
 
 | # | Action | Ledger | Verified Stellar Testnet Transaction |
 | :-: | :--- | :---: | :--- |
-| 1 | `initialize` (Round 1 + Velvet Syndicate Bot Thief) | `6510260` | [`26b20f51…2ae1`](https://stellar.expert/explorer/testnet/tx/26b20f51b7ad68988e128e831622427a1b184f003783885bdea7389089752ae1) |
-| 2 | `fund_bounty_pool` (50 USDC) | `6510261` | [`1f31e8f5…1515`](https://stellar.expert/explorer/testnet/tx/1f31e8f5e7e16ff136b66a1fb35b53710883ebeb83c92c72853137e331971515) |
-| 3 | `create_enterprise` (Crimson Cartel, 100 USDC) | `6510262` | [`cf39f845…c4bd`](https://stellar.expert/explorer/testnet/tx/cf39f84554dc34e4c9fb4962de649b678e39da374dee172e754a49c0efd1c4bd) |
-| 4 | `create_enterprise` (Harbor Syndicate, 100 USDC) | `6510263` | [`2787c1bc…5be9`](https://stellar.expert/explorer/testnet/tx/2787c1bc5d681906b25cdce682abd9770b4a1421a9f167c5d69ab601d21d5be9) |
-| 5 | `hire_units` (5 Hitmen → 3% Bot Thief siphon) | `6510264` | [`620d9a7b…33eb`](https://stellar.expert/explorer/testnet/tx/620d9a7bfad80ed4d1260376e882f1307de386ae631c780a60d822e973da33eb) |
-| 6 | `hire_units` (6 Bodyguards → 3% Bot Thief siphon) | `6510265` | [`9424de61…8e2c`](https://stellar.expert/explorer/testnet/tx/9424de617cd9e7262a40e7f12cedac5f22d4279550eca558d77a0a6e2dcd8e2c) |
-| 7 | `claim_bounty` (BonusTurns: +3 next cycle) | `6510266` | [`efd626e6…5e5a`](https://stellar.expert/explorer/testnet/tx/efd626e6a4fb0beba8d5b9b369e2d6f126428bff786bf4cd110c5b29de375e5a) |
-| 8 | `claim_bounty` (2 real USDC payout) | `6510267` | [`56938331…0bf0`](https://stellar.expert/explorer/testnet/tx/56938331312370285d57347781a08e5884bff96c508c15fceb0291dd91e10bf0) |
-| 9 | `scout_enterprise` (2 USDC fog-of-war infiltration) | `6510268` | [`af5d05d5…8c09`](https://stellar.expert/explorer/testnet/tx/af5d05d51d4d0863ccfe13047977f1452b5249a5c9804323946bd36266c88c09) |
-| 10 | `withdraw_cash` (10 unlocked real USDC to wallet) | `6510269` | [`9969433c…9688`](https://stellar.expert/explorer/testnet/tx/9969433c45ba9b12e6b84df45f8cdf2b996329357b3897eee819cc53aa949688) |
+| 1 | `initialize` (Round 1 + Velvet Syndicate Bot Thief) | `6519176` | [`eff6e105…a6b4`](https://stellar.expert/explorer/testnet/tx/eff6e105820a536eab1be00999d5c129db0a099695b28877310e16913b95a6b4) |
+| 2 | `fund_bounty_pool` (50 USDC) | `6519177` | [`10f13872…dd54`](https://stellar.expert/explorer/testnet/tx/10f138725c4e4ab4b09ccf77c6bd0b72a2bcaf35c0c6ec5bf95df323b8eddd54) |
+| 3 | `create_enterprise` (Crimson Cartel, 100 USDC) | `6519178` | [`d3581669…6746`](https://stellar.expert/explorer/testnet/tx/d35816690ded49d6d448f0003cdc6a02b667badc8bb712f82b8e33fbc36e6746) |
+| 4 | `create_enterprise` (Harbor Syndicate, 100 USDC) | `6519179` | [`a921145a…01fa`](https://stellar.expert/explorer/testnet/tx/a921145a2c8812e99a83136f5498c7a2d986c7787ec6b408902aae8b9fec01fa) |
+| 5 | `hire_units` (5 Hitmen → 3% Bot Thief siphon) | `6519180` | [`d215c32f…2107`](https://stellar.expert/explorer/testnet/tx/d215c32f292a92723b645ef86d7f969cebaa1f9d3d54f8abffbb4011269d2107) |
+| 6 | `hire_units` (6 Bodyguards → 3% Bot Thief siphon) | `6519181` | [`7a12a938…3dc4`](https://stellar.expert/explorer/testnet/tx/7a12a938b20567033a3f7888c79db8979fe51d02ab19505b68c1b3d230f63dc4) |
+| 7 | `claim_bounty` (BonusTurns: +100 next cycle) | `6519182` | [`b1ddb0a5…eb93`](https://stellar.expert/explorer/testnet/tx/b1ddb0a5788181f25a3c52a422f27c1f653fc9921771780fb3a7cca99eebeb93) |
+| 8 | `claim_bounty` (AttackBoost: +15% attack for 5 min) | `6519183` | [`11ceb914…9977`](https://stellar.expert/explorer/testnet/tx/11ceb9145b306472bb5d1a16daffaadc1ea6bab9ba8fbfc46abbb1798e709977) |
+| 9 | `scout_enterprise` (2 USDC fog-of-war infiltration) | `6519184` | [`4c587b6f…3311`](https://stellar.expert/explorer/testnet/tx/4c587b6fc80f5811486c07f53a62de0133bee413b41ba91ba1a79387dbe53311) |
+| 10 | `withdraw_cash` (10 unlocked real USDC to wallet) | `6519185` | [`59322cd9…75ec`](https://stellar.expert/explorer/testnet/tx/59322cd9140d778888d45893a3c0e2548dc71461ce5adbdbf61b0137070d75ec) |
 
 ---
 
