@@ -19,6 +19,7 @@ import { isCrossSiteWrite, readAuthEnv, readSession } from "./_lib/auth.js";
 import { readGoogleSession } from "./_lib/googleJwt.js";
 import { sbInsert, sbSelect } from "./_lib/store.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
+import { fetchContractEvents } from "./_lib/contractEvents.js";
 import type { AuthDeps } from "./auth.js";
 
 export const CONTRACT_ID = "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA";
@@ -27,13 +28,6 @@ export const CAP_STROOPS = 10_000_000_000n; // $1,000
 const LIMIT_PER_MIN = 60;
 const WINDOW_MS = 60_000;
 const defaultLimiter = createRateLimiter();
-
-interface RpcEvents {
-  events: unknown[];
-  latestLedger: number;
-  oldestLedger: number;
-  cursor?: string;
-}
 
 async function rpc(fetchImpl: typeof fetch, method: string, params: unknown): Promise<Record<string, unknown> | null> {
   try {
@@ -51,22 +45,7 @@ async function rpc(fetchImpl: typeof fetch, method: string, params: unknown): Pr
 }
 
 async function fetchAllEvents(fetchImpl: typeof fetch): Promise<unknown[] | null> {
-  const health = await rpc(fetchImpl, "getHealth", {});
-  if (!health || typeof health.oldestLedger !== "number") return null;
-  const all: unknown[] = [];
-  let params: Record<string, unknown> = {
-    startLedger: health.oldestLedger,
-    filters: [{ type: "contract", contractIds: [CONTRACT_ID] }],
-    pagination: { limit: 1000 },
-  };
-  for (let page = 0; page < 10; page++) {
-    const r = (await rpc(fetchImpl, "getEvents", params)) as unknown as RpcEvents | null;
-    if (!r || !Array.isArray(r.events)) return page === 0 ? null : all;
-    all.push(...r.events);
-    if (r.events.length < 1000 || typeof r.cursor !== "string") break;
-    params = { filters: params.filters, pagination: { limit: 1000, cursor: r.cursor } };
-  }
-  return all;
+  return fetchContractEvents((method, params) => rpc(fetchImpl, method, params), CONTRACT_ID);
 }
 
 export interface ChainDepositView {

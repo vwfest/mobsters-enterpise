@@ -42,6 +42,7 @@ import {
 } from "./_lib/txGuard.js";
 import { TEST_USDC_ISSUER } from "./_lib/starterPack.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
+import { fetchContractEvents } from "./_lib/contractEvents.js";
 
 export const RPC_URL = "https://soroban-testnet.stellar.org";
 export const HORIZON_URL = "https://horizon-testnet.stellar.org";
@@ -114,21 +115,8 @@ async function accountSequence(fetchImpl: typeof fetch, pub: string): Promise<bi
 
 /** Current round and deposits by this account in that round, from contract events. Null if unavailable. */
 async function chainDeposits(fetchImpl: typeof fetch, owner: string): Promise<{ roundId: number; total: bigint } | null> {
-  const health = await rpc(fetchImpl, "getHealth", {});
-  if (!health || typeof health.oldestLedger !== "number") return null;
-  const events: unknown[] = [];
-  let params: Record<string, unknown> = {
-    startLedger: health.oldestLedger,
-    filters: [{ type: "contract", contractIds: [GAME_CONTRACT] }],
-    pagination: { limit: 1000 },
-  };
-  for (let page = 0; page < 10; page++) {
-    const r = await rpc(fetchImpl, "getEvents", params);
-    if (!r || !Array.isArray(r.events)) return page === 0 ? null : null;
-    events.push(...r.events);
-    if (r.events.length < 1000 || typeof r.cursor !== "string") break;
-    params = { filters: params.filters, pagination: { limit: 1000, cursor: r.cursor } };
-  }
+  const events = await fetchContractEvents((method, params) => rpc(fetchImpl, method, params), GAME_CONTRACT);
+  if (!events) return null;
   let roundId = 1;
   const deposits: { owner: string; roundId: number; amountStroops: bigint }[] = [];
   for (const e of events) {
