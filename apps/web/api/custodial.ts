@@ -140,6 +140,77 @@ async function chainDeposits(fetchImpl: typeof fetch, owner: string): Promise<{ 
 }
 
 
+/** Resolve older deposit reservations left by failed simulations or lost transaction responses. */
+async function reconcileReservations(
+  fetchImpl: typeof fetch, config: Cfg, sub: string, wallet: string, roundId: number, currentIdem: string, nowMs: number
+): Promise<void> {
+  const held = await sbSelect(fetchImpl, config, "me_deposit_reservations",
+    "select=idempotency_key,created_at&wallet_address=eq." + encodeURIComponent(wallet) +
+    "&google_user_id=eq." + encodeURIComponent(sub) + "&round_id=eq." + roundId +
+    "&state=eq.reserved&order=created_at.asc&limit=30") as Record<string, unknown>[];
+  const stale = held.filter((r) => typeof r.idempotency_key === "string" && IDEM_RE.test(r.idempotency_key) &&
+    r.idempotency_key !== currentIdem && typeof r.created_at === "string" &&
+    nowMs - Date.parse(r.created_at) >= LEASE_MS);
+  if (!stale.length) return;
+  // Idempotency keys are restricted to [A-Za-z0-9_-], so this list needs no quoting.
+  const keys = stale.map((r) => String(r.idempotency_key));
+  const actions = await sbSelect(fetchImpl, config, "me_custodial_actions",
+    "select=idempotency_key,status,tx_hash,updated_at,valid_until&google_user_id=eq." + encodeURIComponent(sub) +
+    "&idempotency_key=in.(" + keys.join(",") + ")") as Record<string, unknown>[];
+  for (const a of actions) {
+    const key = String(a.idempotency_key);
+    const updated = typeof a.updated_at === "string" ? Date.parse(a.updated_at) : NaN;
+    if (!Number.isFinite(updated) || nowMs - updated < LEASE_MS) continue;
+    let confirmed: boolean | null = null;
+    const hash = typeof a.tx_hash === "string" && /^[0-9a-f]{64}$/.test(a.tx_hash) ? a.tx_hash : null;
+    if (a.status === "failed" && !hash) {
+      confirmed = false;
+    } else if (hash) {
+      const tx = await rpc(fetchImpl, "getTransaction", { hash });
+      if (tx?.status === "SUCCESS") confirmed = true;
+      else if (tx?.status === "FAILED") confirmed = false;
+      else if (tx?.status === "NOT_FOUND") {
+        const until = typeof a.valid_until === "string" ? Date.parse(a.valid_until) : NaN;
+        if (Number.isFinite(until) && nowMs >= until + EXPIRY_GRACE_MS) {
+          // Check Horizon as well before releasing an expired transaction.
+          try {
+            const h = await fetchImpl(HORIZON_URL + "/transactions/" + hash, { headers: { Accept: "application/json" } });
+            if (h.ok) {
+              const d = await h.json() as { successful?: boolean };
+              if (typeof d.successful === "boolean") confirmed = d.successful;
+            } else if (h.status === 404) {
+              // Only release if RPC retention still covers the transaction's validity window.
+              const health = await rpc(fetchImpl, "getHealth", {});
+              const oldest = health?.oldestLedger;
+              if (typeof oldest === "number") {
+                const lr = await fetchImpl(HORIZON_URL + "/ledgers/" + oldest, { headers: { Accept: "application/json" } });
+                if (lr.ok) {
+                  const ledger = await lr.json() as { closed_at?: string };
+                  const closed = typeof ledger.closed_at === "string" ? Date.parse(ledger.closed_at) : NaN;
+                  if (Number.isFinite(closed) && closed < until) confirmed = false;
+                }
+              }
+            }
+          } catch {
+            // Unknown outcome: keep the reservation.
+          }
+        }
+      }
+    }
+    if (confirmed === null) continue;
+    // Claim the stale action first so a concurrent retry cannot lose its new reservation.
+    if (a.status === "pending") {
+      const claimed = await sbPatchReturning(fetchImpl, config, "me_custodial_actions",
+        "google_user_id=eq." + encodeURIComponent(sub) + "&idempotency_key=eq." + encodeURIComponent(key) +
+        "&status=eq.pending&updated_at=eq." + encodeURIComponent(String(a.updated_at)),
+        { status: confirmed ? "submitted" : "failed", updated_at: new Date(nowMs).toISOString() });
+      if (claimed.length !== 1) continue;
+    }
+    const result = await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: key, p_confirmed: confirmed });
+    if (result === null) throw new Error("could not reconcile deposit reservation");
+  }
+}
+
 function canonical(action: string, params: unknown): string {
   const sort = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(sort);
@@ -373,7 +444,13 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     }
     const userRate = actionLimiter.take("google:" + sub, now());
     // finish() also closes the claimed record if this request is rate limited.
+    let reservationHeld = false;
     const finish = async (status: "submitted" | "failed", txHash: string | null) => {
+      // Every failed outcome passed here is definite. Release funds reserved for the deposit cap too.
+      if (status === "failed" && reservationHeld) {
+        const released = await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: false });
+        if (released !== null) reservationHeld = false;
+      }
       try {
         await sbPatchReturning(fetchImpl, config, "me_custodial_actions", "google_user_id=eq." + sub + "&idempotency_key=eq." + idem, { status, tx_hash: txHash, updated_at: new Date(now()).toISOString() });
       } catch {
@@ -398,6 +475,7 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
         const chain = await chainDeposits(fetchImpl, row.public_key);
         roundId = chain ? chain.roundId : 1;
         const chainTotal = chain ? chain.total : 0n;
+        await reconcileReservations(fetchImpl, config, sub, row.public_key, roundId, idem, now());
         if (retrying) await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: false });
         const verdict = depositAmount === null ? "invalid" : await sbRpc(fetchImpl, config, "me_reserve_custodial_deposit", {
           p_wallet: row.public_key,
@@ -417,6 +495,7 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
           return sendJson(res, 502, { error: "Could not check the round deposit limit." });
         }
         reserved = true;
+        reservationHeld = true;
       } catch {
         await finish("failed", null);
         return sendJson(res, 502, { error: "Could not check the round deposit limit." });

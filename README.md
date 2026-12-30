@@ -3,7 +3,7 @@
 > **A Stellar Testnet Soroban strategy game with fog-of-war scouting and a disguised autonomous Bot Thief jackpot — built for the Stellar Hacks: Full Orbit hackathon.**
 
 [![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA)
-[![Tests](https://img.shields.io/badge/Tests-52%20Rust%20%2B%20332%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
+[![Tests](https://img.shields.io/badge/Tests-52%20Rust%20%2B%20340%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
@@ -135,7 +135,7 @@ mobsters-enterpise/
   - **250 randomized multi-player scenarios** executing arbitrary sequences of deposits, locks, withdrawals, hires, bounties, scouts, attacks (including Bot Thief wipeouts), and settlements — asserting **exact 1:1 USDC conservation down to the single stroop** at every checkpoint and after full round settlement.
   - **1,000-step monotonic probability fuzz test** on `calculate_scout_chance_bps`.
 - **16 Bounty Tests** (`tests/bounty_perks.rs`), **9 Final-24-Hour Shield Tests** (`tests/final_24h_shields.rs`), and **2 Stress Tests** (`tests/gauntlet_stress.rs`). Together with the other Rust suites, that is **52 Rust tests**.
-- **332 Web Engine, UI & Live Backend Tests** (`apps/web/tests/`): Covers game engine parity + 250-scenario USDC stroop conservation fuzzing, Syndicate Rank tiers, live turn regen countdowns, Who's Online & Past Attacks, and adversarial API security tests (XSS rejection, self-attack blocking, oversized JSON > 2 KB rejection, per-player gameplay rate limits (per serverless instance) and per-IP limits for anonymous or public requests, Fog-of-War field stripping, offline graceful fallback, and 100 randomized API fuzz inputs).
+- **340 Web Engine, UI & Live Backend Tests** (`apps/web/tests/`): Covers game engine parity + 250-scenario USDC stroop conservation fuzzing, Syndicate Rank tiers, live turn regen countdowns, Who's Online & Past Attacks, and adversarial API security tests (XSS rejection, self-attack blocking, oversized JSON > 2 KB rejection, per-player gameplay rate limits (per serverless instance) and per-IP limits for anonymous or public requests, Fog-of-War field stripping, offline graceful fallback, and 100 randomized API fuzz inputs).
 
 ---
 
@@ -190,7 +190,7 @@ The verifier prints the solvency snapshot recorded in `testnet-deployment.json` 
 ```bash
 cd apps/web
 npm install
-npm test      # 332 Vitest unit, security, edge-case & fuzz tests
+npm test      # 340 Vitest unit, security, edge-case & fuzz tests
 npm run dev   # Opens the web UI locally; /judges runs without Supabase
 ```
 

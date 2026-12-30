@@ -77,7 +77,7 @@ async function world(opts: { funded?: boolean; simError?: boolean; sendStatus?: 
     const store = table === "me_custodial_accounts" ? accounts : table === "me_custodial_actions" ? actions : deposits;
     if (method === "GET") {
       let out: any[] = store;
-      for (const col of ["google_user_id", "idempotency_key", "wallet_address", "round_id"]) if (q.get(col)) out = out.filter((r) => String(r[col]) === eq(col));
+      for (const col of ["google_user_id", "idempotency_key", "wallet_address", "round_id"]) if (q.get(col)) { const f = q.get(col)!; out = out.filter((r) => f.startsWith("in.(") ? f.slice(4, -1).split(",").includes(String(r[col])) : String(r[col]) === eq(col)); }
       return Response.json(out);
     }
     if (method === "POST") {
@@ -384,5 +384,78 @@ describe("/api/deposit-cap for Google custodial accounts", () => {
     const m = await call(w, {}, { method: "GET" });
     expect(m.body.usdc_balance).toBe("12.5000000");
     expect(JSON.stringify(m.body)).not.toContain(w.accounts[0].enc_secret);
+  });
+});
+
+describe("releasing custodial deposit reservations", () => {
+  it("releases the reservation when simulation fails before submission", async () => {
+    const w = await world({ simError: true });
+    const m = await call(w, { action: "deposit_cash", params: { amount: "250000000" }, idempotency_key: "release-sim-1" });
+    expect(m.statusCode).toBe(422);
+    expect(w.reservations.map((r) => r.state)).toEqual(["released"]);
+    expect(w.deposits).toHaveLength(0);
+  });
+
+  it("releases the reservation when Testnet account data is unavailable", async () => {
+    const w = await world();
+    const original = w.fetchImpl;
+    w.fetchImpl = (async (url: string, init?: RequestInit) => {
+      if (new URL(url).hostname === "horizon-testnet.stellar.org") return new Response("", { status: 503 });
+      return original(url, init);
+    }) as any;
+    const m = await call(w, { action: "deposit_cash", params: { amount: "250000000" }, idempotency_key: "release-horizon-1" });
+    expect(m.statusCode).toBe(502);
+    expect(w.reservations.map((r) => r.state)).toEqual(["released"]);
+  });
+
+  it.each([
+    ["failed before submission", "failed", null, "NOT_FOUND", "released"],
+    ["expired unknown transaction", "pending", "a".repeat(64), "NOT_FOUND", "released"],
+    ["confirmed transaction", "pending", "a".repeat(64), "SUCCESS", "confirmed"],
+    ["failed transaction", "pending", "a".repeat(64), "FAILED", "released"],
+    ["unavailable chain", "pending", "a".repeat(64), "UNAVAILABLE", "reserved"],
+  ])("reconciles an old reservation: %s", async (_name, actionStatus, hash, chainStatus, expected) => {
+    const w = await world();
+    const old = new Date(T0 - 10 * 60_000).toISOString();
+    const key = "old-deposit-key";
+    w.reservations.push({ g: SUB, k: key, w: w.kp.publicKey, amt: "10000000000", round: 1, state: "reserved" });
+    w.actions.push({ google_user_id: SUB, idempotency_key: key, status: actionStatus, tx_hash: hash, updated_at: old, valid_until: old });
+    const original = w.fetchImpl;
+    const settled: any[] = [];
+    w.fetchImpl = (async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/me_deposit_reservations")) {
+        return Response.json(w.reservations.filter((r) => r.state === "reserved").map((r) => ({ idempotency_key: r.k, created_at: old })));
+      }
+      if (u.pathname.endsWith("/rpc/me_settle_custodial_deposit")) settled.push(JSON.parse(String(init?.body)));
+      if (u.hostname === "soroban-testnet.stellar.org" && init?.body) {
+        const b = JSON.parse(String(init.body));
+        if (b.method === "getTransaction" && b.params.hash === "a".repeat(64)) {
+          return chainStatus === "UNAVAILABLE" ? new Response("", { status: 503 }) : Response.json({ result: { status: chainStatus } });
+        }
+      }
+      if (u.hostname === "horizon-testnet.stellar.org" && u.pathname.startsWith("/transactions/")) return new Response("", { status: 404 });
+      if (u.hostname === "horizon-testnet.stellar.org" && u.pathname.startsWith("/ledgers/")) return Response.json({ closed_at: new Date(T0 - 60 * 60_000).toISOString() });
+      return original(url, init);
+    }) as any;
+    const m = await call(w, { action: "deposit_cash", params: { amount: "1" }, idempotency_key: "new-deposit-key" });
+    expect(w.reservations[0].state).toBe(expected);
+    expect(m.statusCode).toBe(expected === "reserved" ? 409 : expected === "confirmed" ? 409 : 200);
+    if (expected === "confirmed") expect(w.deposits).toHaveLength(1);
+    if (expected === "reserved") expect(settled).toHaveLength(0);
+  });
+
+  it("does not release a recent reservation that may still be in flight", async () => {
+    const w = await world();
+    const recent = new Date(T0 - 5_000).toISOString();
+    w.reservations.push({ g: SUB, k: "recent-deposit", w: w.kp.publicKey, amt: "10000000000", round: 1, state: "reserved" });
+    const original = w.fetchImpl;
+    w.fetchImpl = (async (url: string, init?: RequestInit) => {
+      if (new URL(url).pathname.endsWith("/me_deposit_reservations")) return Response.json([{ idempotency_key: "recent-deposit", created_at: recent }]);
+      return original(url, init);
+    }) as any;
+    const m = await call(w, { action: "deposit_cash", params: { amount: "1" }, idempotency_key: "new-deposit-key" });
+    expect(m.statusCode).toBe(409);
+    expect(w.reservations[0].state).toBe("reserved");
   });
 });
