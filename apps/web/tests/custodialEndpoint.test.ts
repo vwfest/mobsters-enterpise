@@ -191,11 +191,12 @@ describe("/api/custodial", () => {
     const w = await world();
     const limiter = createRateLimiter();
     let limited = 0;
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 35; i++) {
       const r = await call(w, { action: "lock_cash", params: { amount: 1 }, idempotency_key: "rate-" + String(i).padStart(5, "0") }, { limiter });
+      if (i < 30) expect(r.statusCode).not.toBe(429);
       if (r.statusCode === 429) limited++;
     }
-    expect(limited).toBeGreaterThan(0);
+    expect(limited).toBe(5);
   });
   it("STRESS: 300 requests across keys keep idempotency and never leak secrets", async () => {
     const w = await world();
@@ -214,3 +215,167 @@ describe("/api/custodial", () => {
   });
 });
 void OTHER;
+
+describe("/api/custodial gameplay limits and token errors", () => {
+  it("limits each user with a refillable action bucket and reports a wait time", async () => {
+    const { createActionLimiter } = await import("../api/_lib/custodialLimits");
+    const w = await world();
+    const actionLimiter = createActionLimiter(2, 30);
+    const h = createCustodialHandler({ env: () => ENV, fetchImpl: w.fetchImpl as any, now: () => T0, sleep: async () => {}, actionLimiter });
+    const c = await cookie();
+    const send = async (n: number) => {
+      let status = 0; let body: any = null;
+      const headers: Record<string, unknown> = {};
+      const res: ApiResponse = { setHeader(k: string, v: any) { headers[k] = v; }, status(c: number) { status = c; return res; }, json(p: unknown) { body = p; }, end() {} } as any;
+      await h({ method: "POST", headers: { cookie: c }, body: { action: "withdraw_cash", params: { amount: "1" }, idempotency_key: "limit-key-" + n } }, res);
+      return { status, body, headers };
+    };
+    expect((await send(1)).status).toBe(200);
+    expect((await send(2)).status).toBe(200);
+    const blocked = await send(3);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error).toMatch(/wait 2 seconds/);
+    expect(String(blocked.headers["Retry-After"])).toBe("2");
+    expect(w.sent).toHaveLength(2);
+    // Replaying a completed request does not submit again.
+    expect((await send(1)).status).toBe(200);
+    expect(w.sent).toHaveLength(2);
+  });
+
+  it("refunds failed unsubmitted actions but still stops repeated failures", async () => {
+    const { createActionLimiter } = await import("../api/_lib/custodialLimits");
+    const w = await world({ simError: true });
+    const actionLimiter = createActionLimiter(2, 30);
+    const h = createCustodialHandler({ env: () => ENV, fetchImpl: w.fetchImpl as any, now: () => T0, sleep: async () => {}, actionLimiter });
+    const c = await cookie();
+    const statuses: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      const m = mockRes();
+      await h({ method: "POST", headers: { cookie: c }, body: { action: "withdraw_cash", params: { amount: "1" }, idempotency_key: "failed-key-" + i } }, m.res);
+      statuses.push(m.statusCode);
+    }
+    expect(statuses.slice(0, 17).every((s) => s === 422)).toBe(true);
+    expect(statuses.slice(17).every((s) => s === 429)).toBe(true);
+    expect(w.sent).toHaveLength(0);
+  });
+
+  it("returns a wallet balance message when a deposit fails in the token contract", async () => {
+    const w = await world();
+    const original = w.fetchImpl;
+    w.fetchImpl = (async (url: string, init?: RequestInit) => {
+      if (new URL(url).hostname === "soroban-testnet.stellar.org" && init?.body && JSON.parse(String(init.body)).method === "simulateTransaction") {
+        return Response.json({ result: { error: "HostError: Error(Contract, #10)" } });
+      }
+      return original(url, init);
+    }) as any;
+    const m = await call(w, { action: "deposit_cash", params: { amount: "250000000" }, idempotency_key: "deposit-empty-1" });
+    expect(m.statusCode).toBe(422);
+    expect(m.body.error).toMatch(/Not enough Test USDC in your Testnet account wallet/);
+    expect(m.body.error).not.toMatch(/locked cash/);
+    expect(w.sent).toHaveLength(0);
+  });
+});
+
+describe("/api/deposit-cap for Google custodial accounts", () => {
+  async function getCap(w: Awaited<ReturnType<typeof world>>, cookieValue: string, extra: Record<string, unknown> = {}) {
+    const { createDepositCapHandler } = await import("../api/deposit-cap");
+    const h = createDepositCapHandler({ env: () => ENV, fetchImpl: w.fetchImpl as any, now: () => T0, rateLimiter: createRateLimiter() } as any);
+    const m = mockRes();
+    await h({ method: "GET", headers: { cookie: cookieValue }, ...extra }, m.res);
+    return m;
+  }
+
+  it("shows the confirmed initial deposit and leaves 900 USDC of room", async () => {
+    const { remainingRoom } = await import("../src/engine/depositCap");
+    const w = await world();
+    const c = await cookie();
+    expect((await getCap(w, c)).body.deposited_stroops).toBe("0");
+    const created = await call(w, { action: "create_enterprise", params: { name: "Cartel", initial_deposit: "1000000000" }, idempotency_key: "create-cap-100" });
+    expect(created.statusCode).toBe(200);
+    expect(w.deposits).toEqual([{ wallet_address: w.kp.publicKey, round_id: 1, amount_stroops: "1000000000" }]);
+    for (const extra of [{}, { url: "/api/deposit-cap?mode=custodial" }, { query: { mode: "custodial" } }]) {
+      const cap = await getCap(w, c, extra);
+      expect(cap.statusCode).toBe(200);
+      expect(cap.body).toMatchObject({ configured: true, round_id: 1, deposited_stroops: "1000000000", cap_stroops: "10000000000" });
+      expect(remainingRoom(BigInt(cap.body.deposited_stroops))).toBe(9_000_000_000n);
+    }
+    const status = await call(w, {}, { method: "GET" });
+    expect(status.statusCode).toBe(200);
+  });
+
+  it("does not record failed creates or deposits and isolates accounts", async () => {
+    const otherSub = "22222222-2222-4333-8444-555555555555";
+    const failed = await world({ txStatus: "FAILED" });
+    await call(failed, { action: "create_enterprise", params: { name: "Cartel", initial_deposit: "1000000000" }, idempotency_key: "create-cap-fail" });
+    expect(failed.deposits).toHaveLength(0);
+    expect((await getCap(failed, await cookie())).body.deposited_stroops).toBe("0");
+
+    const w = await world();
+    w.accounts.push({ ...w.accounts[0], google_user_id: otherSub, public_key: OTHER });
+    w.deposits.push(
+      { wallet_address: w.kp.publicKey, round_id: 1, amount_stroops: 1_000_000_000 },
+      { wallet_address: w.kp.publicKey, round_id: 2, amount_stroops: "5000000000" },
+      { wallet_address: OTHER, round_id: 1, amount_stroops: "3000000000" },
+    );
+    const own = await getCap(w, await cookie(), { url: "/api/deposit-cap?mode=custodial&wallet=" + OTHER });
+    expect(own.body.deposited_stroops).toBe("1000000000");
+    expect((await getCap(w, await cookie(otherSub))).body.deposited_stroops).toBe("3000000000");
+    expect((await getCap(w, await cookie("33333333-2222-4333-8444-555555555555"))).body.deposited_stroops).toBe("0");
+    expect((await getCap(w, "")).statusCode).toBe(401);
+    expect((await getCap(w, "me_google=invalid")).statusCode).toBe(401);
+  });
+
+  it("selects the requested signed-in mode when both sessions exist and rejects client writes", async () => {
+    const { deriveKey, issueSessionToken } = await import("../api/_lib/auth");
+    const { createDepositCapHandler } = await import("../api/deposit-cap");
+    const w = await world();
+    w.deposits.push(
+      { wallet_address: w.kp.publicKey, round_id: 1, amount_stroops: "1000000000" },
+      { wallet_address: OTHER, round_id: 1, amount_stroops: "2000000000" },
+    );
+    const walletCookie = "me_session=" + await issueSessionToken((await deriveKey(ENV, "session-v1"))!, OTHER, T0);
+    const both = walletCookie + "; " + await cookie();
+    expect((await getCap(w, both)).body.deposited_stroops).toBe("2000000000");
+    expect((await getCap(w, both, { url: "/api/deposit-cap?mode=custodial" })).body.deposited_stroops).toBe("1000000000");
+    expect((await getCap(w, walletCookie, { url: "/api/deposit-cap?mode=custodial" })).statusCode).toBe(401);
+
+    const h = createDepositCapHandler({ env: () => ENV, fetchImpl: w.fetchImpl as any, now: () => T0, rateLimiter: createRateLimiter() } as any);
+    const m = mockRes();
+    await h({ method: "POST", headers: { cookie: await cookie() }, body: { amount_stroops: "1", round_id: 1 } }, m.res);
+    expect(m.statusCode).toBe(403);
+    expect(w.deposits).toHaveLength(2);
+  });
+
+  it("uses recorded Google deposits if chain events are unavailable and fails when the account lookup fails", async () => {
+    const w = await world();
+    w.deposits.push({ wallet_address: w.kp.publicKey, round_id: 1, amount_stroops: "1000000000" });
+    const original = w.fetchImpl;
+    let failLookup = false;
+    w.fetchImpl = (async (url: string, init?: RequestInit) => {
+      if (new URL(url).hostname === "soroban-testnet.stellar.org") return new Response("unavailable", { status: 503 });
+      if (failLookup && url.includes("me_custodial_accounts")) return new Response("unavailable", { status: 503 });
+      return original(url, init);
+    }) as any;
+    expect((await getCap(w, await cookie())).body.deposited_stroops).toBe("1000000000");
+    failLookup = true;
+    expect((await getCap(w, await cookie())).statusCode).toBe(502);
+  });
+
+  it("returns the custodial Test USDC balance without exposing account secrets", async () => {
+    const { TEST_USDC_ISSUER } = await import("../api/_lib/starterPack");
+    const w = await world();
+    const original = w.fetchImpl;
+    w.fetchImpl = (async (url: string, init?: RequestInit) => {
+      if (new URL(url).hostname === "horizon-testnet.stellar.org") {
+        return Response.json({ sequence: "100", balances: [
+          { asset_code: "USDC", asset_issuer: OTHER, balance: "999.0000000" },
+          { asset_code: "USDC", asset_issuer: TEST_USDC_ISSUER, balance: "12.5000000" },
+        ] });
+      }
+      return original(url, init);
+    }) as any;
+    const m = await call(w, {}, { method: "GET" });
+    expect(m.body.usdc_balance).toBe("12.5000000");
+    expect(JSON.stringify(m.body)).not.toContain(w.accounts[0].enc_secret);
+  });
+});

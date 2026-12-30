@@ -32,8 +32,14 @@ export async function fetchCustodialStatus(): Promise<{ available: boolean; fund
   }
 }
 
+let custodialInFlight = false;
+
 export async function custodialAction(action: string, params: Record<string, unknown>): Promise<CustodialResult> {
+  if (!isJudgesPath()) {
+    if (custodialInFlight) return { ok: false, error: "Another action is still being sent. Please wait." };
+  }
   if (isJudgesPath()) return { ok: false, error: "Not available here." };
+  custodialInFlight = true;
   try {
     const r = await fetch("/api/custodial", {
       method: "POST",
@@ -46,6 +52,8 @@ export async function custodialAction(action: string, params: Record<string, unk
     return { ok: true, txHash: typeof d.tx_hash === "string" ? d.tx_hash : undefined };
   } catch {
     return { ok: false, error: "Network error." };
+  } finally {
+    custodialInFlight = false;
   }
 }
 

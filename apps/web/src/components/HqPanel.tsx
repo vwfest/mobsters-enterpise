@@ -28,6 +28,8 @@ interface HqPanelProps {
   depositCap?: { deposited: bigint; roundId: number } | null;
   /** Hide the wallet chip when signed in with Google. */
   hideWalletChip?: boolean;
+  custodialWalletBalance?: bigint | null;
+  actionBusy?: boolean;
 }
 
 const VAULT_PRESETS = [
@@ -48,6 +50,8 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   onOpenWallet,
   depositCap,
   hideWalletChip,
+  custodialWalletBalance,
+  actionBusy = false,
 }) => {
   const [selectedAmt, setSelectedAmt] = useState<bigint>(25n * ONE_USDC);
   const ent = view.myEnterprise;
@@ -276,23 +280,31 @@ export const HqPanel: React.FC<HqPanelProps> = ({
           </div>
         )}
 
+        {custodialWalletBalance !== undefined && (
+          <div className="deposit-cap-note" data-testid="custodial-wallet-balance">
+            {custodialWalletBalance === null
+              ? "Testnet wallet balance unavailable."
+              : "Available in your Testnet account wallet: " + formatUsdc(custodialWalletBalance) + ". Depositing moves Test USDC from this wallet into your syndicate vault."}
+          </div>
+        )}
+
         <div className="hq-vault-actions">
           <button
             type="button"
             className="btn btn-gold"
-            disabled={roundEnded || ent.settled || capReached || depositAmt <= 0n}
+            disabled={actionBusy || roundEnded || ent.settled || capReached || depositAmt <= 0n || (typeof custodialWalletBalance === "bigint" && depositAmt > custodialWalletBalance)}
             onClick={() => {
               if (capReached || depositAmt <= 0n) return;
               onDeposit(depositAmt);
             }}
             data-testid="deposit-btn"
           >
-            {capReached ? ROUND_LIMIT_LABEL : "Deposit " + formatUsdc(depositAmt)}
+            {capReached ? ROUND_LIMIT_LABEL : typeof custodialWalletBalance === "bigint" && depositAmt > custodialWalletBalance ? "Not enough Test USDC in your wallet" : "Deposit " + formatUsdc(depositAmt)}
           </button>
           <button
             type="button"
             className="btn btn-emerald"
-            disabled={view.myUnlockedCash < selectedAmt}
+            disabled={actionBusy || view.myUnlockedCash < selectedAmt}
             onClick={() => onWithdraw(selectedAmt)}
           >
             Withdraw {formatUsdc(selectedAmt)}
@@ -300,9 +312,9 @@ export const HqPanel: React.FC<HqPanelProps> = ({
           <button
             type="button"
             className="btn btn-ghost"
-            disabled={roundEnded || ent.settled}
+            disabled={actionBusy || roundEnded || ent.settled || (custodialWalletBalance !== undefined && ent.lockedCash >= ent.cash / 2n)}
             onClick={() => onLock(ent.cash / 2n)}
-            title="Lock 50% of your vault to prevent accidental withdrawal"
+            title="Lock 50% of your vault. On Testnet, locked funds remain locked until the round is settled."
           >
             Lock 50%
           </button>

@@ -11,11 +11,12 @@ import {
   getClientIp,
   getSupabaseConfig,
   parseJsonBody,
+  readQueryParam,
   sendJson,
   type ApiRequest,
   type ApiResponse,
 } from "./_lib/supabase.js";
-import { isCrossSiteWrite, readAuthEnv, readSession } from "./_lib/auth.js";
+import { decodeStellarPublicKey, isCrossSiteWrite, readAuthEnv, readSession } from "./_lib/auth.js";
 import { readGoogleSession } from "./_lib/googleJwt.js";
 import { sbInsert, sbSelect } from "./_lib/store.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
@@ -28,6 +29,10 @@ export const CAP_STROOPS = 10_000_000_000n; // $1,000
 const LIMIT_PER_MIN = 60;
 const WINDOW_MS = 60_000;
 const defaultLimiter = createRateLimiter();
+
+function waitMessage(seconds: number): string {
+  return "Please wait " + seconds + (seconds === 1 ? " second" : " seconds") + " and try again.";
+}
 
 async function rpc(fetchImpl: typeof fetch, method: string, params: unknown): Promise<Record<string, unknown> | null> {
   try {
@@ -108,14 +113,18 @@ export function createDepositCapHandler(deps: AuthDeps = {}) {
     const rate = limiter.check("deposit-cap:" + getClientIp(req), LIMIT_PER_MIN, WINDOW_MS, now());
     if (!rate.allowed) {
       res.setHeader("Retry-After", String(rate.retryAfterSec));
-      return sendJson(res, 429, { error: "Too many requests. Please slow down." });
+      return sendJson(res, 429, { error: "Too many requests. " + waitMessage(rate.retryAfterSec) });
     }
     const env = getEnv();
     if (method === "POST" && isCrossSiteWrite(req)) return sendJson(res, 403, { error: "Cross-site request blocked." });
-    const session = await readSession(req, env, now());
+    let session = await readSession(req, env, now());
+    // The Google UI explicitly selects its own custodial account, even if a separate wallet cookie exists.
+    const wantCustodial = method === "GET" && readQueryParam(req, "mode") === "custodial";
+    if (wantCustodial) session = null;
     const googleSub = session ? null : await readGoogleSession(req, env, now());
     if (!session && !googleSub) return sendJson(res, 401, { error: "Sign in with your wallet or Google first." });
-    if (!session) return sendJson(res, 403, { error: "Deposit caps are tracked per wallet. Connect and verify a Freighter wallet." });
+    // Custodial deposits are recorded only by the server after a successful transaction.
+    if (!session && method === "POST") return sendJson(res, 403, { error: "Google account deposits are recorded automatically after confirmation." });
 
     const config = getSupabaseConfig(env);
     if (!config) return sendJson(res, 200, { configured: false });
@@ -132,21 +141,37 @@ export function createDepositCapHandler(deps: AuthDeps = {}) {
     }
 
     try {
+      let wallet = session?.w ?? null;
+      if (!wallet && googleSub) {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(googleSub)) {
+          return sendJson(res, 401, { error: "Sign in with Google first." });
+        }
+        const rows = await sbSelect(fetchImpl as typeof fetch, config, "me_custodial_accounts",
+          "select=public_key&google_user_id=eq." + encodeURIComponent(googleSub) + "&limit=1");
+        const key = (rows[0] as Record<string, unknown> | undefined)?.public_key;
+        if (key !== undefined) {
+          if (typeof key !== "string" || !decodeStellarPublicKey(key)) throw new Error("invalid custodial account");
+          wallet = key;
+        }
+      }
       const events = await fetchAllEvents(fetchImpl as typeof fetch);
       const chain = events ? summarizeChainEvents(events) : null;
       const roundId = chain ? chain.roundId : 1;
+      if (!wallet) {
+        return sendJson(res, 200, { configured: true, round_id: roundId, deposited_stroops: "0", cap_stroops: CAP_STROOPS.toString(), source: "server_record" });
+      }
 
       if (method === "POST" && postAmount !== null) {
         const ins = await sbInsert(fetchImpl, config, "me_deposit_log", {
-          wallet_address: session.w,
+          wallet_address: wallet,
           round_id: roundId,
           amount_stroops: postAmount.toString(),
         });
         if (!ins.ok) return sendJson(res, 502, { error: "Could not record deposit." });
       }
 
-      const server = await serverTotal(fetchImpl as typeof fetch, config, session.w, roundId);
-      const chainTotal = chain ? chain.totalFor(session.w) : null;
+      const server = await serverTotal(fetchImpl as typeof fetch, config, wallet, roundId);
+      const chainTotal = chain ? chain.totalFor(wallet) : null;
       const deposited = chainTotal !== null && chainTotal > server ? chainTotal : server;
       return sendJson(res, 200, {
         configured: true,

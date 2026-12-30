@@ -43,21 +43,28 @@ import {
 import { TEST_USDC_ISSUER } from "./_lib/starterPack.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
+import { contractErrorText } from "./_lib/contractErrors.js";
+import { createActionLimiter, type ActionLimiter } from "./_lib/custodialLimits.js";
 
 export const RPC_URL = "https://soroban-testnet.stellar.org";
 export const HORIZON_URL = "https://horizon-testnet.stellar.org";
 export const CAP_STROOPS = 10_000_000_000n;
-const USER_LIMIT_PER_MIN = 10;
-const IP_LIMIT_PER_MIN = 30;
+const IP_LIMIT_PER_MIN = 360;
+const ANON_IP_LIMIT_PER_MIN = 60;
+const READ_LIMIT_PER_MIN = 120;
+const REQUEST_LIMIT_PER_MIN = 60;
+const REFUNDED_FAILURES_PER_MIN = 15;
 const IDEM_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 export interface CustodialDeps extends Omit<HandlerDeps, "env"> {
   env?: () => CustodyEnv & { SUPABASE_URL?: string; SUPABASE_SERVICE_ROLE_KEY?: string; ME_SESSION_SECRET?: string };
   sleep?: (ms: number) => Promise<void>;
+  actionLimiter?: ActionLimiter;
 }
 
 const userLimiterDefault = createRateLimiter();
 const ipLimiterDefault = createRateLimiter();
+const actionLimiterDefault = createActionLimiter();
 
 type Cfg = { url: string; serviceKey: string };
 
@@ -164,25 +171,7 @@ function attachSignature(unsignedEnvelopeB64: string, publicKeyRaw: Uint8Array, 
 }
 
 
-const CONTRACT_ERRORS: Record<number, string> = {
-  7: "Your syndicate already exists on this contract.",
-  8: "No enterprise on this contract yet. Create your syndicate first (needs Test USDC: claim the starter pack first).",
-  9: "Not enough turns.",
-  10: "Not enough unlocked cash.",
-  13: "That target is protected by its new-enterprise shield.",
-  17: "This round has ended.",
-  27: "Syndicate Rank gap is too large for that attack.",
-};
-export function contractErrorText(simError: string): string {
-  const m = /Error\(Contract, #(\d+)\)/.exec(simError);
-  const code = m ? Number(m[1]) : null;
-  // Token (SAC) errors share the Contract error numbering: SAC #13 is a missing trustline,
-  // not the game's TargetProtected. Check the diagnostic text before mapping codes.
-  if (/trustline entry is missing/i.test(simError)) return "Your Testnet account has no Test USDC trustline yet. Claim the starter pack first.";
-  if (/balance is not sufficient|insufficient balance/i.test(simError)) return "Not enough Test USDC. Claim the starter pack first.";
-  if (code !== null && CONTRACT_ERRORS[code]) return CONTRACT_ERRORS[code];
-  return code !== null ? "The game rejected this action (contract error #" + code + ")." : "The game rejected this action.";
-}
+export { CONTRACT_ERROR_TABLE, contractErrorText } from "./_lib/contractErrors.js";
 
 export function createCustodialHandler(deps: CustodialDeps = {}) {
   const getEnv = deps.env ?? (() => ({ ...readCustodyEnv(), ...(readProcEnv()) }));
@@ -191,6 +180,14 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const userLimiter = deps.rateLimiter ?? userLimiterDefault;
   const ipLimiter = ipLimiterDefault;
+  // Injected limiters preserve per-test isolation; production uses the shared token bucket.
+  const injected = deps.rateLimiter;
+  const actionLimiter: ActionLimiter = deps.actionLimiter ?? (injected
+    ? {
+        take: (key, t) => injected.check("custodial-user:" + key, 30, 60_000, t),
+        refund: () => {},
+      }
+    : actionLimiterDefault);
 
   return async function custodialHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
     applySecurityHeaders(req, res);
@@ -205,16 +202,26 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     const ipRate = ipLimiter.check("custodial-ip:" + ip, IP_LIMIT_PER_MIN, 60_000, now());
     if (!ipRate.allowed) {
       res.setHeader("Retry-After", String(ipRate.retryAfterSec));
-      return sendJson(res, 429, { error: "Too many requests. Please slow down." });
+      return sendJson(res, 429, { error: "Too many requests. Please wait " + ipRate.retryAfterSec + " seconds and try again." });
     }
     const env = getEnv();
     const config = getSupabaseConfig(env as Record<string, string | undefined>);
     const sub = await readGoogleSession(req, env as Record<string, string | undefined>, now());
-    if (!sub) return sendJson(res, 401, { error: "Sign in with Google first." });
-    const userRate = userLimiter.check("custodial-user:" + sub, USER_LIMIT_PER_MIN, 60_000, now());
-    if (!userRate.allowed) {
-      res.setHeader("Retry-After", String(userRate.retryAfterSec));
-      return sendJson(res, 429, { error: "Too many actions. Please slow down." });
+    if (!sub) {
+      const anon = ipLimiter.check("custodial-anon:" + ip, ANON_IP_LIMIT_PER_MIN, 60_000, now());
+      if (!anon.allowed) {
+        res.setHeader("Retry-After", String(anon.retryAfterSec));
+        return sendJson(res, 429, { error: "Too many requests. Please wait " + anon.retryAfterSec + " seconds and try again." });
+      }
+      return sendJson(res, 401, { error: "Sign in with Google first." });
+    }
+    // Status reads never consume the player's game-action allowance.
+    const requestRate = method === "GET"
+      ? userLimiter.check("custodial-read:" + sub, READ_LIMIT_PER_MIN, 60_000, now())
+      : userLimiter.check("custodial-requests:" + sub, REQUEST_LIMIT_PER_MIN, 60_000, now());
+    if (!requestRate.allowed) {
+      res.setHeader("Retry-After", String(requestRate.retryAfterSec));
+      return sendJson(res, 429, { error: (method === "GET" ? "Too many requests. " : "Too many actions. ") + "Please wait " + requestRate.retryAfterSec + (requestRate.retryAfterSec === 1 ? " second" : " seconds") + " and try again.", retry_after: requestRate.retryAfterSec });
     }
     if (!config || !custodyConfigured(env)) return sendJson(res, 503, { error: "Testnet accounts are not set up yet." });
 
@@ -376,13 +383,28 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     } catch {
       return sendJson(res, 502, { error: "Could not start action." });
     }
+    const userRate = actionLimiter.take(sub, now());
+    // finish() also closes the claimed record if this request is rate limited.
+    let actionRefunded = false;
     const finish = async (status: "submitted" | "failed", txHash: string | null) => {
+      if (status === "failed" && txHash === null && userRate.allowed && !actionRefunded) {
+        actionRefunded = true;
+        // A failed action that never reached the chain gives its token back, within a separate abuse limit.
+        if (userLimiter.check("custodial-failed:" + sub, REFUNDED_FAILURES_PER_MIN, 60_000, now()).allowed)
+          actionLimiter.refund(sub, now());
+      }
       try {
         await sbPatchReturning(fetchImpl, config, "me_custodial_actions", "google_user_id=eq." + sub + "&idempotency_key=eq." + idem, { status, tx_hash: txHash, updated_at: new Date(now()).toISOString() });
       } catch {
         /* best effort */
       }
     };
+
+    if (!userRate.allowed) {
+      await finish("failed", null);
+      res.setHeader("Retry-After", String(userRate.retryAfterSec));
+      return sendJson(res, 429, { error: "Too many actions. Please wait " + userRate.retryAfterSec + " seconds and try again.", retry_after: userRate.retryAfterSec });
+    }
 
     // Deposit cap (server-side) for deposits.
     let depositAmount: bigint | null = null;
@@ -439,7 +461,7 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
       const sim = await rpc(fetchImpl, "simulateTransaction", { transaction: simEnvelope });
       if (!sim || typeof sim.error === "string" || typeof sim.transactionData !== "string") {
         await finish("failed", null);
-        return sendJson(res, 422, { error: contractErrorText(sim && typeof sim.error === "string" ? sim.error : "") });
+        return sendJson(res, 422, { error: contractErrorText(sim && typeof sim.error === "string" ? sim.error : "", sim?.events, action.fn) });
       }
       const results = Array.isArray(sim.results) ? (sim.results as Record<string, unknown>[]) : [];
       const auth = Array.isArray(results[0]?.auth) ? (results[0].auth as unknown[]).filter((a): a is string => typeof a === "string") : [];

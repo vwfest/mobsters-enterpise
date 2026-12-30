@@ -5,10 +5,10 @@ import { mergeCapSnapshot, type CapSnapshot } from "./depositCap";
 export const CAP_STORAGE_KEY = "mobsters_enterpise_deposit_cap_v1";
 export const CAP_CHANNEL = "mobsters_enterpise_deposit_cap";
 
-export async function fetchDepositCap(): Promise<CapSnapshot | null> {
+export async function fetchDepositCap(custodial = false): Promise<CapSnapshot | null> {
   if (isJudgesPath() || typeof fetch !== "function") return null;
   try {
-    const res = await fetch("/api/deposit-cap", { method: "GET", credentials: "same-origin", headers: { Accept: "application/json" } });
+    const res = await fetch(custodial ? "/api/deposit-cap?mode=custodial" : "/api/deposit-cap", { method: "GET", credentials: "same-origin", headers: { Accept: "application/json" } });
     if (!res.ok) return null;
     const d = (await res.json()) as Record<string, unknown>;
     if (d.configured !== true || typeof d.round_id !== "number" || typeof d.deposited_stroops !== "string") return null;

@@ -19,6 +19,8 @@ import { WalletModal } from "./components/WalletModal";
 import { UsernameGate } from "./components/UsernameGate";
 import { StarterPackClaim } from "./components/StarterPackClaim";
 import { PlaySignIn } from "./components/PlaySignIn";
+import { ActionBusyGuard } from "./components/ActionBusyGuard";
+import { additionalLockAmount, parseUsdcBalance } from "./engine/vaultActions";
 import {
   forgetWalletProfile, hasPendingLink, hasSeenMerge, loadWalletProfile, markMergeSeen,
   mergePromptKey, rememberWalletProfile, setPendingLink, type WalletProfile,
@@ -192,6 +194,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const [statusTick, setStatusTick] = useState(0);
   const refreshGoogleStatus = useCallback(() => setStatusTick((n) => n + 1), []);
   const [createBusy, setCreateBusy] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const actionBusyRef = useRef(false);
   const custodialLiveRef = useRef(false);
   const [rememberedWallet, setRememberedWallet] = useState<WalletProfile | null>(() => judges ? null : loadWalletProfile());
   const [profileLinkBusy, setProfileLinkBusy] = useState(false);
@@ -435,8 +439,21 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   };
 
   const runAction = (fn: () => void | Promise<void>) => {
+    const live = !judges && (google.signedIn || account.authenticated || custodialLiveRef.current);
+    if (live && actionBusyRef.current) return;
     try {
       const r = fn();
+      if (live && r && typeof (r as Promise<void>).then === "function") {
+        actionBusyRef.current = true;
+        setActionBusy(true);
+        void (r as Promise<void>).finally(() => {
+          actionBusyRef.current = false;
+          setActionBusy(false);
+          if (google.signedIn) refreshGoogleStatus();
+        }).catch(() => {
+          // The original promise is reported below.
+        });
+      }
       if (r && typeof (r as Promise<void>).catch === "function") {
         (r as Promise<void>).catch((err) => pushToast("danger", "Action Blocked", err instanceof Error ? err.message : "Operation failed."));
       }
@@ -738,17 +755,33 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
   // Website-only $1,000 per-round deposit cap: refresh from the server (contract events
   // preferred) and follow updates from other tabs.
+  const googleCap = !judges && google.signedIn && !account.authenticated;
+  const googleCapRef = useRef(googleCap);
+  googleCapRef.current = googleCap;
+  const capIdentity = googleCap
+    ? "google:" + (google.username ?? "")
+    : liveReady ? "wallet:" + (account.username ?? "") : "local";
+  const previousCapIdentity = useRef(capIdentity);
+
   useEffect(() => {
     if (judges) return;
     let cancelled = false;
+    if (previousCapIdentity.current !== capIdentity) {
+      previousCapIdentity.current = capIdentity;
+      capRef.current = null;
+      setCapSnap(null);
+    }
+    const serverCap = googleCap || liveReady;
     const refresh = async () => {
       const localRound = worldRef.current.roundId;
-      if (liveReadyRef.current) {
-        const remote = await fetchDepositCap();
+      if (serverCap) {
+        const remote = await fetchDepositCap(googleCap);
         if (!cancelled && remote) {
           applyCap(remote);
           return;
         }
+        // Google accounts must not inherit deposits from a local browser save.
+        if (googleCap) return;
       }
       if (!cancelled) {
         const local = loadLocalCap(localRound);
@@ -761,7 +794,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       if (document.visibilityState !== "hidden") void refresh();
     }, 30_000);
     const onStorage = (e: StorageEvent) => {
-      if (e.key === CAP_STORAGE_KEY && !liveReadyRef.current) applyCap(loadLocalCap(worldRef.current.roundId));
+      if (e.key === CAP_STORAGE_KEY && !serverCap) applyCap(loadLocalCap(worldRef.current.roundId));
     };
     const onFocus = () => void refresh();
     window.addEventListener("storage", onStorage);
@@ -772,18 +805,21 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("focus", onFocus);
     };
-  }, [judges, liveReady, world.roundId]);
+  }, [judges, liveReady, world.roundId, googleCap, capIdentity, statusTick]);
 
   const handleDepositRecorded = (amount: bigint) => {
     if (judges) return;
     const roundId = worldRef.current.roundId;
-    const base = capRef.current && (liveReadyRef.current || capRef.current.roundId === roundId)
+    const base = capRef.current && (liveReadyRef.current || googleCapRef.current || capRef.current.roundId === roundId)
       ? capRef.current
       : { roundId, deposited: 0n, version: 0 };
     const next = { roundId: base.roundId, deposited: base.deposited + amount, version: base.version + 1 };
     capRef.current = next;
     setCapSnap(next);
-    if (liveReadyRef.current) {
+    if (googleCapRef.current) {
+      // The custodial server already recorded this deposit. Only read the resulting total.
+      void fetchDepositCap(true).then((r) => { if (googleCapRef.current) applyCap(r); });
+    } else if (liveReadyRef.current) {
       void recordDeposit(amount).then((r) => applyCap(r));
     } else {
       saveLocalCap(next);
@@ -847,7 +883,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
   const googleMode = !judges && google.signedIn && !account.authenticated;
   const googleNeedsSyndicate = googleMode && googleEnterprise !== true;
-  const googleUsdcStroops = (() => { if (googleUsdc === null || !/^[0-9]+(\.[0-9]{1,7})?$/.test(googleUsdc)) return null; const [w, f = ""] = googleUsdc.split("."); return BigInt(w) * 10_000_000n + BigInt(f.padEnd(7, "0")); })();
+  const googleUsdcStroops = parseUsdcBalance(googleUsdc);
   const googleCanCreate = googleEnterprise === false && googleUsdcStroops !== null && googleUsdcStroops >= 1_000_000_000n;
 
   const createGoogleSyndicate = async () => {
@@ -861,6 +897,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         return;
       }
       setGoogleEnterprise(true);
+      refreshGoogleStatus();
       pushToast("success", "Syndicate Created", "Your syndicate is live on Testnet.");
     } finally {
       setCreateBusy(false);
@@ -930,7 +967,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   }
 
   return (
-    <div className={judges ? "app-shell judges-mode" : "app-shell"}>
+    <div className={judges ? "app-shell judges-mode" : "app-shell"} aria-busy={actionBusy || undefined}>
+      {!judges && <ActionBusyGuard busy={actionBusy} />}
       {judges && (
         <JudgesPanel
           view={view}
@@ -1034,8 +1072,14 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             onOpenWallet={openWalletModal}
             hideWalletChip={!judges && google.signedIn}
             depositCap={judges ? undefined : { deposited: capSnap?.deposited ?? 0n, roundId: capSnap?.roundId ?? world.roundId }}
+            custodialWalletBalance={googleMode ? googleUsdcStroops : undefined}
+            actionBusy={actionBusy}
             onDeposit={(amt) =>
               runAction(async () => {
+                if (googleMode && googleUsdcStroops !== null && amt > googleUsdcStroops) {
+                  pushToast("danger", "Not Enough Test USDC", "Your Testnet account wallet has " + formatUsdc(googleUsdcStroops) + ". Deposit a smaller amount or add Test USDC to the wallet.");
+                  return;
+                }
                 if (!judges && !canDeposit(capRef.current?.deposited ?? 0n, amt)) {
                   throw new Error("Round limit reached ($1,000). Deposits reset when a new round starts.");
                 }
@@ -1054,6 +1098,19 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             }
             onLock={(amt) =>
               runAction(async () => {
+                if (googleMode) {
+                  // The contract adds to locked cash, while Lock 50% chooses a total target.
+                  const mine = worldRef.current.enterprises[worldRef.current.activeProfileId];
+                  const additional = mine ? additionalLockAmount(mine.cash, mine.lockedCash) : 0n;
+                  if (!mine || additional <= 0n) {
+                    pushToast("gold", "Vault Already Locked", "At least half of this vault is already locked until the round ends.");
+                    return;
+                  }
+                  if (!(await custodialGate("lock_cash", { amount: additional.toString() }))) return;
+                  setWorld((w) => lockCash(w, w.activeProfileId, mine.lockedCash + additional));
+                  pushToast("gold", "Vault Updated", "Locked " + formatUsdc(additional) + " more until the round ends.");
+                  return;
+                }
                 if (!(await custodialGate("lock_cash", { amount: amt.toString() }))) return;
                 setWorld((w) => lockCash(w, w.activeProfileId, amt));
                 pushToast("gold", "Vault Updated", `Locked balance set to ${formatUsdc(amt)}.`);
