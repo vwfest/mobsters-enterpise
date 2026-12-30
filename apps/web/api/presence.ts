@@ -23,7 +23,8 @@ import {
   scrubAddresses,
   type AuthEnv,
 } from "./_lib/auth.js";
-import { loadUsernames, usernameForWallet } from "./_lib/store.js";
+import { loadUsernames, sbSelect, usernameForWallet } from "./_lib/store.js";
+import { readGoogleSession } from "./_lib/googleJwt.js";
 
 export interface PresenceDeps extends Omit<HandlerDeps, "env"> {
   env?: () => AuthEnv;
@@ -198,19 +199,35 @@ export function createPresenceHandler(deps: PresenceDeps = {}) {
       last_seen_at: new Date(now()).toISOString(),
     };
 
+    if (!config) {
+      // No live database: still refuse anonymous game actions.
+      const anonWallet = await readSession(req, getEnv(), now());
+      const anonGoogle = anonWallet ? null : await readGoogleSession(req, getEnv(), now());
+      if (!anonWallet && !anonGoogle) {
+        sendJson(res, 401, { error: "Sign in with your wallet or Google to play." });
+        return;
+      }
+    }
     if (config) {
       if (isCrossSiteWrite(req)) {
         sendJson(res, 403, { error: "Cross-site request blocked." });
         return;
       }
       const session = await readSession(req, getEnv(), now());
-      if (!session) {
+      const googleSub = session ? null : await readGoogleSession(req, getEnv(), now());
+      if (!session && !googleSub) {
         sendJson(res, 401, { error: "Sign in with your wallet to appear in Live Sync." });
         return;
       }
       let username: string | null;
       try {
-        username = await usernameForWallet(fetchImpl, config, session.w);
+        if (session) {
+          username = await usernameForWallet(fetchImpl, config, session.w);
+        } else {
+          const grows = await sbSelect(fetchImpl, config, "me_usernames", "select=username&google_user_id=eq." + encodeURIComponent(googleSub!) + "&limit=1");
+          const g = grows[0] as Record<string, unknown> | undefined;
+          username = g && typeof g.username === "string" ? g.username : null;
+        }
       } catch {
         sendJson(res, 502, { configured: true, mode: "error", error: "Presence service unavailable." });
         return;
@@ -220,7 +237,7 @@ export function createPresenceHandler(deps: PresenceDeps = {}) {
         return;
       }
       // Identity comes from the verified session, never from the request body.
-      record.player_id = session.w;
+      record.player_id = session ? session.w : "google:" + googleSub;
       record.enterprise_name = username;
     }
 

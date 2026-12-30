@@ -165,3 +165,37 @@ export function attachPackSignature(unsignedB64: string, pubRaw: Uint8Array, sig
   put(1); out.set(pubRaw.subarray(28), o); o += 4; put(64); out.set(sig, o);
   return bytesToB64(out);
 }
+
+/**
+ * Unsigned classic TESTNET transaction: the custodial account adds a trustline to
+ * Test USDC (USDC:issuer) so the SAC transfer can credit it. Source = the account itself.
+ */
+export function buildTrustlineTx(i: { account: string; sequence: bigint; nowSec: number; networkPassphrase: string }): string {
+  if (!isTestnetPassphrase(i.networkPassphrase)) throw new Error("network not allowed");
+  const src = decodeAccountId(i.account);
+  const issuer = decodeAccountId(TEST_USDC_ISSUER);
+  if (!src || !issuer) throw new Error("bad address");
+  const w = new W();
+  w.u32(2);
+  w.u32(0); w.raw(src);
+  w.u32(100_000);
+  w.u64(i.sequence + 1n);
+  w.u32(1); w.u64(0n); w.u64(BigInt(i.nowSec + 120));
+  w.u32(0); // memo none
+  w.u32(1); // ops
+  w.u32(0); // op source = tx source
+  w.u32(6); // CHANGE_TRUST
+  w.u32(1); // ASSET_TYPE_CREDIT_ALPHANUM4
+  w.raw(new TextEncoder().encode("USDC"));
+  w.u32(0); w.raw(issuer);
+  w.u64(9223372036854775807n); // max limit
+  w.u32(0);
+  return bytesToB64(Uint8Array.from(w.p));
+}
+
+/** True when the Horizon account record already holds the Test USDC trustline. */
+export function hasTestUsdcTrustline(account: unknown): boolean {
+  const balances = account && typeof account === "object" ? (account as { balances?: unknown }).balances : null;
+  if (!Array.isArray(balances)) return false;
+  return balances.some((b) => b && typeof b === "object" && (b as Record<string, unknown>).asset_code === "USDC" && (b as Record<string, unknown>).asset_issuer === TEST_USDC_ISSUER);
+}

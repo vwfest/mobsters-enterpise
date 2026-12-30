@@ -2276,3 +2276,10 @@ body::before {
 .final-shields-banner strong { color: #ff8a8a; }
 .final-shields-detail { opacity: 0.9; }
 .final-shields-countdown { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; }
+
+.play-signin { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+.play-signin-card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 12px; padding: 24px 20px; border: 1px solid rgba(226, 182, 89, 0.35); border-radius: 14px; background: rgba(12, 16, 24, 0.92); text-align: center; }
+.play-signin-card h1 { margin: 4px 0 0; font-size: 1.5rem; }
+.play-signin-actions { display: flex; flex-direction: column; gap: 10px; }
+.play-signin-actions .btn { width: 100%; min-height: 44px; }
+.play-signin-judges { margin-top: 6px; font-size: 0.85rem; opacity: 0.8; }

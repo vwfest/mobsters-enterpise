@@ -77,10 +77,8 @@ describe("/api/presence security, validation & fallback", () => {
       },
       postMock.res
     );
-    expect(postMock.statusCode).toBe(200);
-    expect(postMock.body.configured).toBe(false);
-    expect(postMock.body.mode).toBe("local");
-    expect(postMock.body.synced).toBe(false);
+    // Anonymous game actions are refused even when no live database is configured.
+    expect(postMock.statusCode).toBe(401);
   });
 
   it("rejects invalid player_id, XSS enterprise_name, out-of-range rank_tier, and bad network_mode", async () => {
@@ -251,7 +249,8 @@ describe("/api/attacks security, validation & fuzzing", () => {
     for (const bad of invalidCases) {
       const m = createMockRes();
       await handler({ method: "POST", body: bad }, m.res);
-      expect(m.statusCode).toBe(400);
+      // Anonymous attack posts are refused before validation.
+      expect(m.statusCode).toBe(401);
     }
   });
 

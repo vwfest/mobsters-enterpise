@@ -118,13 +118,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               <>
                 <div className="card-sub" data-testid="google-status">
                   Signed in with Google{google.username ? " as " + google.username : ""}.
-                  {!google.linkedWallet && (google.walletVerified ? " Link it to your wallet username to keep it on every device." : " Connect Freighter to play live.")}
+                  {" Google and wallet profiles are separate."}
                 </div>
-                {google.walletVerified && !google.linkedWallet && (
-                  <button type="button" className="btn" onClick={google.onLink} data-testid="google-link-btn">
-                    Link Google to my wallet username
-                  </button>
-                )}
                 <button type="button" className="btn" onClick={google.onSignOut} data-testid="google-signout-wallet-btn">Sign out of Google</button>
               </>
             ) : (
@@ -201,13 +196,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
               <>
                 <div className="card-sub" data-testid="google-status">
                   Signed in with Google{google.username ? " as " + google.username : ""}.
-                  {!google.linkedWallet && (google.walletVerified ? " Link it to your wallet username to keep it on every device." : " Connect Freighter to play live.")}
+                  {" Google and wallet profiles are separate."}
                 </div>
-                {google.walletVerified && !google.linkedWallet && (
-                  <button type="button" className="btn" onClick={google.onLink} data-testid="google-link-btn">
-                    Link Google to my wallet username
-                  </button>
-                )}
                 <button type="button" className="btn" onClick={google.onSignOut} data-testid="google-signout-wallet-btn">Sign out of Google</button>
               </>
             ) : (

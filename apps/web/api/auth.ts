@@ -17,6 +17,7 @@ import {
   type ApiResponse,
   type HandlerDeps,
 } from "./_lib/supabase.js";
+import { googleCookieHeader } from "./_lib/googleJwt.js";
 import {
   SESSION_TTL_SEC,
   decodeStellarPublicKey,
@@ -198,7 +199,11 @@ export function createAuthHandler(deps: AuthDeps = {}) {
       const idKey = await deriveKey(env, "opaque-id-v1");
       if (!key || !idKey) return sendJson(res, 503, { error: "Sessions are not configured." });
       const token = await issueSessionToken(key, wallet, now());
-      res.setHeader("Set-Cookie", sessionCookieHeader(token, SESSION_TTL_SEC));
+      // Wallet OR Google, never both: a successful wallet sign-in ends any Google session.
+      res.setHeader("Set-Cookie", [
+        sessionCookieHeader(token, SESSION_TTL_SEC),
+        googleCookieHeader("", 0),
+      ]);
       const username = await usernameForWallet(fetchImpl, config, wallet);
       return sendJson(res, 200, {
         configured: true,

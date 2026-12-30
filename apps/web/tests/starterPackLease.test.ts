@@ -35,7 +35,7 @@ async function world() {
       else packs.push({ google_user_id: a.p_google, day: today, status: "reserved", tx_hash: null, updated_at: new Date().toISOString() });
       return Response.json("reserved");
     }
-    if (u.hostname === "horizon-testnet.stellar.org") return Response.json({ sequence: "77" });
+    if (u.hostname === "horizon-testnet.stellar.org") return Response.json({ sequence: "77", balances: [{ asset_code: "USDC", asset_issuer: "GDHHEXA322ZRBIFZ6TGPKIOPROILDZEXNEALFMD26L4ZFHHCUHOLT24Z" }] });
     if (u.hostname === "soroban-testnet.stellar.org") {
       const b = JSON.parse(String(init?.body));
       if (b.method === "simulateTransaction") return Response.json({ result: { transactionData: btoa("\0\0\0\0"), minResourceFee: "500", results: [{ auth: [] }] } });

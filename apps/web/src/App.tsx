@@ -18,7 +18,7 @@ import { TermsBanner } from "./components/TermsBanner";
 import { WalletModal } from "./components/WalletModal";
 import { UsernameGate } from "./components/UsernameGate";
 import { StarterPackClaim } from "./components/StarterPackClaim";
-import { ProfileLinkModal } from "./components/ProfileLinkModal";
+import { PlaySignIn } from "./components/PlaySignIn";
 import {
   forgetWalletProfile, hasPendingLink, hasSeenMerge, loadWalletProfile, markMergeSeen,
   mergePromptKey, rememberWalletProfile, setPendingLink, type WalletProfile,
@@ -191,11 +191,13 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const [rememberedWallet, setRememberedWallet] = useState<WalletProfile | null>(() => judges ? null : loadWalletProfile());
   const [profileLinkBusy, setProfileLinkBusy] = useState(false);
   const [profileLinkError, setProfileLinkError] = useState<string | null>(null);
+  void profileLinkError;
   const [mergeReopened, setMergeReopened] = useState(false);
   const [mergeDismissedKey, setMergeDismissedKey] = useState<string | null>(null);
   const [pendingLink, setPendingLinkState] = useState(false);
   const linkingRef = useRef(false);
   const [walletIdentityLoaded, setWalletIdentityLoaded] = useState(false);
+  const [googleLoaded, setGoogleLoaded] = useState(false);
   const browserHasWallet = wallet.connected || Boolean(rememberedWallet);
   custodialLiveRef.current = custodialLive && !wallet.connected && !google.linkedWallet && !browserHasWallet;
   const [capSnap, setCapSnap] = useState<CapSnapshot | null>(null);
@@ -519,12 +521,10 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     setAuthBusy(false);
     if (res.ok && res.state) {
       setAccount(res.state);
-      const g = await fetchGoogleState();
-      setGoogle(g);
-      if (g.signedIn && !g.linkedWallet && !g.username) {
-        setPendingLink(true);
-        setPendingLinkState(true);
-      }
+      // Wallet OR Google: signing in with the wallet ends any Google session.
+      setGoogle((prev) => ({ ...GOOGLE_SIGNED_OUT, enabled: prev.enabled }));
+      setPendingLink(false);
+      setPendingLinkState(false);
     } else setAuthError(res.error ?? "Sign-in failed.");
   };
 
@@ -698,6 +698,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [judges, pendingLink, google.signedIn, google.linkedWallet, google.username, google.conflict, walletVerifiedHere, account.username]);
 
+  void verifyExistingWallet;
+  void useGoogleOnly;
   const dismissMerge = () => {
     if (currentMergeKey) {
       markMergeSeen(currentMergeKey);
@@ -714,6 +716,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     void signOutGoogle().then(() => setGoogle((prev) => ({ ...GOOGLE_SIGNED_OUT, enabled: prev.enabled })));
   };
 
+  void dismissMerge;
   let profileLinkMode: "merge" | "verify" | "retry" | null = null;
   if (!judges && google.signedIn) {
     if (duplicateGoogle && !google.conflict) {
@@ -792,7 +795,15 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       const st = await fetchGoogleState();
       if (!cancelled) {
         setGoogle(st);
-        setPendingLinkState(st.signedIn && hasPendingLink());
+        setGoogleLoaded(true);
+        setPendingLinkState(false);
+        if (st.signedIn) {
+          // Google sign-in replaces any wallet session in this browser.
+          clearWalletSession();
+          setWallet(DISCONNECTED_WALLET);
+          walletRef.current = DISCONNECTED_WALLET;
+          setAccount(SIGNED_OUT);
+        }
         if (done?.ok && st.linkedWallet) {
           setPendingLink(false);
           setPendingLinkState(false);
@@ -840,6 +851,25 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     navigate("hq");
   };
 
+  const signedInToPlay = account.authenticated || google.signedIn;
+  const identityChecked = googleLoaded && (walletIdentityLoaded || !wallet.connected);
+  if (!judges && !signedInToPlay) {
+    return (
+      <PlaySignIn
+        freighterBusy={freighterBusy}
+        freighterError={freighterError}
+        walletConnected={wallet.connected}
+        authBusy={authBusy}
+        authError={identityChecked ? authError : null}
+        googleEnabled={google.enabled}
+        googleMessage={googleMsg}
+        onConnectFreighter={() => { void handleConnectFreighter(); }}
+        onVerifyWallet={() => { void handleSignIn(); }}
+        onGoogleSignIn={beginGoogleSignIn}
+      />
+    );
+  }
+
   return (
     <div className={judges ? "app-shell judges-mode" : "app-shell"}>
       {judges && (
@@ -862,6 +892,11 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         onOpenLive={() => navigate("live")}
         wallet={wallet}
         onOpenWallet={openWalletModal}
+        signedInAs={judges ? null : google.signedIn ? "google" : account.authenticated ? "wallet" : null}
+        onSignOut={judges ? undefined : () => {
+          if (google.signedIn) signGoogleOut();
+          else handleGateDisconnect();
+        }}
         alerts={
           <RaidAlerts
             key={(judges ? "judges" : "play") + ":" + world.activeProfileId + ":" + (judges ? targetsVersion : 0)}
@@ -889,25 +924,11 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         <TermsBanner onAccept={handleAcceptTerms} onNavigate={navigate} />
       )}
 
-      {!judges && google.signedIn && Boolean(google.username) && !duplicateGoogle && (
-        <StarterPackClaim key={google.linkedWallet ? "linked" : "google"} enabled={!judges && google.signedIn && Boolean(google.username)} />
+      {!judges && google.signedIn && Boolean(google.username) && (
+        <StarterPackClaim enabled={!judges && google.signedIn && Boolean(google.username)} />
       )}
 
-      {!judges && duplicateGoogle && (
-        <div className="google-sandbox-note" role="status" data-testid="duplicate-profile-note">
-          Your Google sign-in and wallet profile are still separate.{" "}
-          <button type="button" className="btn" onClick={() => setMergeReopened(true)} data-testid="reopen-merge-btn">
-            Merge into your wallet profile
-          </button>
-        </div>
-      )}
 
-      {!judges && google.signedIn && google.linkedWallet && (!wallet.connected || google.conflict) && (
-        <div className="google-sandbox-note" role="status" data-testid="linked-wallet-note">
-          Signed in with Google as {google.username}, linked to your wallet profile.{" "}
-          <button type="button" className="btn" onClick={openWalletModal}>Connect Wallet</button>
-        </div>
-      )}
 
       {!judges && google.signedIn && google.username && !google.linkedWallet && !browserHasWallet && (
         <div className="google-sandbox-note" role="status" data-testid="google-sandbox-note">
@@ -1224,20 +1245,6 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         onOpenWallet={openWalletModal}
       />
 
-      {showProfileLink && profileLinkMode && (
-        <ProfileLinkModal
-          mode={profileLinkMode}
-          googleUsername={google.username}
-          walletUsername={google.walletUsername ?? account.username ?? rememberedWallet?.username ?? null}
-          busy={profileLinkBusy}
-          error={profileLinkError ?? googleMsg}
-          onMerge={() => { void runProfileLink(true); }}
-          onVerify={() => { void verifyExistingWallet(); }}
-          onRetry={() => { void runProfileLink(false); }}
-          onLater={profileLinkMode === "merge" || duplicateGoogle ? dismissMerge : signGoogleOut}
-          onGoogleOnly={!duplicateGoogle ? () => { void useGoogleOnly(); } : undefined}
-        />
-      )}
 
       <UsernameGate
         open={

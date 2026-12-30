@@ -31,7 +31,7 @@ function goodClaims(over: Record<string, unknown> = {}) {
 }
 
 function mockRes() {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string | string[]> = {};
   let statusCode = 200;
   let body: unknown = null;
   const res: ApiResponse = {
@@ -184,7 +184,7 @@ describe("/api/google", () => {
     await h({ method: "POST", body: { action: "exchange_code", code: "goodcode123", code_verifier: "v".repeat(64) } }, m.res);
     expect(m.statusCode).toBe(200);
     expect(m.body.signed_in).toBe(true);
-    expect(m.headers["set-cookie"]).toMatch(/me_google=g1\..*HttpOnly/);
+    expect([m.headers["set-cookie"]].flat().join("\n")).toMatch(/me_google=g1\..*HttpOnly/);
     expect(JSON.stringify(m.body)).not.toContain("example.com");
     const bad = mockRes();
     await h({ method: "POST", body: { action: "exchange_code", code: "wrongcode1", code_verifier: "v".repeat(64) } }, bad.res);
@@ -210,40 +210,16 @@ describe("/api/google", () => {
     expect((await claim(db, await googleCookie(), "OtherName")).statusCode).toBe(409);
     expect((await claim(db, await googleCookie(SUB2), "googlekid")).statusCode).toBe(409); // taken, case-insensitive
   });
-  it("links Google to a wallet username one-to-one and blocks takeover and double links", async () => {
+  it("link and merge actions are gone: Google and wallet profiles stay separate", async () => {
     const db = fakeDb();
     db.rows.push({ player_uid: "w1", wallet_address: W1, google_user_id: null, username: "WalletGuy", username_key: "walletguy" });
-    expect((await link(db, await googleCookie())).statusCode).toBe(401); // no wallet session
-    const ok = await link(db, (await googleCookie()) + "; " + (await walletCookie(W1)));
-    expect(ok.statusCode).toBe(200);
-    expect(db.rows[0].google_user_id).toBe(SUB);
-    // another Google account cannot take over the linked wallet
-    const steal = await link(db, (await googleCookie(SUB2)) + "; " + (await walletCookie(W1)));
-    expect(steal.statusCode).toBe(409);
-    expect(db.rows[0].google_user_id).toBe(SUB);
-  });
-  it("refuses to merge when both Google and wallet already own different usernames", async () => {
-    const db = fakeDb();
-    db.rows.push({ player_uid: "w1", wallet_address: W1, google_user_id: null, username: "WalletGuy", username_key: "walletguy" });
-    db.rows.push({ player_uid: "g1", wallet_address: null, google_user_id: SUB, username: "GoogleKid", username_key: "googlekid" });
-    const r = await link(db, (await googleCookie()) + "; " + (await walletCookie(W1)));
-    expect(r.statusCode).toBe(409);
-    expect(db.rows).toHaveLength(2);
-  });
-  it("links a Google-only username to a wallet that has none", async () => {
-    const db = fakeDb();
-    db.rows.push({ player_uid: "g1", wallet_address: null, google_user_id: SUB, username: "GoogleKid", username_key: "googlekid" });
-    const r = await link(db, (await googleCookie()) + "; " + (await walletCookie(W1)));
-    expect(r.statusCode).toBe(200);
-    expect(db.rows[0].wallet_address).toBe(W1);
-  });
-  it("linking race: concurrent links of two Google accounts to one wallet yield one winner", async () => {
-    const db = fakeDb();
-    db.rows.push({ player_uid: "w1", wallet_address: W1, google_user_id: null, username: "WalletGuy", username_key: "walletguy" });
-    const wc = await walletCookie(W1);
-    const results = await Promise.all([SUB, SUB2].map(async (sub) => (await link(db, (await googleCookie(sub)) + "; " + wc)).statusCode));
-    expect(results.filter((s) => s === 200)).toHaveLength(1);
-    expect([SUB, SUB2]).toContain(db.rows[0].google_user_id);
+    expect((await link(db, (await googleCookie()) + "; " + (await walletCookie(W1)))).statusCode).toBe(410);
+    const h = createGoogleHandler({ env: ENV, fetchImpl: db.fetchImpl as any, now: () => T0, rateLimiter: createRateLimiter(), jwks: async () => [k1.jwk] });
+    const m = mockRes();
+    await h({ method: "POST", headers: { cookie: (await googleCookie()) + "; " + (await walletCookie(W1)) }, body: { action: "merge", confirm: true } }, m.res);
+    expect(m.statusCode).toBe(410);
+    expect(db.rows).toHaveLength(1);
+    expect(db.rows[0].google_user_id).toBeNull();
   });
   it("blocks cross-site posts", async () => {
     const db = fakeDb();

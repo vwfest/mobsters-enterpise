@@ -73,7 +73,7 @@ async function sep53Sign(w: TestWallet, message: string): Promise<string> {
 }
 
 function mockRes() {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string | string[]> = {};
   let statusCode = 200;
   let body: unknown = null;
   const res: ApiResponse = {
@@ -148,6 +148,8 @@ function fakeSupabase(opts: { failUsernames?: boolean } = {}) {
 
 const T0 = Date.parse("2026-12-30T16:00:00.000Z");
 
+function cookieList(h: unknown): string[] { return Array.isArray(h) ? h.map(String) : typeof h === "string" ? [h] : []; }
+
 async function signIn(db: ReturnType<typeof fakeSupabase>, w: TestWallet, clock = { t: T0 }) {
   const auth = createAuthHandler({ env: ENV, fetchImpl: db.fetchImpl, now: () => clock.t, rateLimiter: createRateLimiter() });
   const n = mockRes();
@@ -155,7 +157,7 @@ async function signIn(db: ReturnType<typeof fakeSupabase>, w: TestWallet, clock 
   const sig = await sep53Sign(w, n.body.message);
   const v = mockRes();
   await auth({ method: "POST", body: { action: "verify", address: w.address, nonce: n.body.nonce, signature: sig } }, v.res);
-  const cookie = (v.headers["set-cookie"] ?? "").split(";")[0];
+  const cookie = cookieList(v.headers["set-cookie"]).find((c) => !c.includes("Max-Age=0"))!.split(";")[0];
   return { nonce: n.body, verify: v, cookie, auth, sig };
 }
 
@@ -272,9 +274,9 @@ describe("/api/auth challenge-response", () => {
     const r = await signIn(db, w);
     expect(r.verify.statusCode).toBe(200);
     expect(r.verify.body.authenticated).toBe(true);
-    expect(r.verify.headers["set-cookie"]).toMatch(/HttpOnly/);
-    expect(r.verify.headers["set-cookie"]).toMatch(/Secure/);
-    expect(r.verify.headers["set-cookie"]).toMatch(/SameSite=Strict/);
+    expect(cookieList(r.verify.headers["set-cookie"]).join("\n")).toMatch(/HttpOnly/);
+    expect(cookieList(r.verify.headers["set-cookie"]).join("\n")).toMatch(/Secure/);
+    expect(cookieList(r.verify.headers["set-cookie"]).join("\n")).toMatch(/SameSite=Strict/);
     expect(JSON.stringify(r.verify.body)).not.toContain(w.address);
     expect(r.nonce.message).toContain("does not approve any transaction");
   });

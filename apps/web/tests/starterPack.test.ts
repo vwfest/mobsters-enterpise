@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodeStrKey, generateTestnetKeypair } from "../api/_lib/custody";
+import { encodeStrKey, encryptSeed, generateTestnetKeypair } from "../api/_lib/custody";
 import {
   DAILY_PACK_CAP,
   PACK_LABEL,
@@ -99,7 +99,7 @@ async function world(opts: { custodial?: boolean; wallet?: string | null } = {})
         return Response.json("reserved");
       } finally { release(); }
     }
-    if (u.hostname === "horizon-testnet.stellar.org") return Response.json({ sequence: "77" });
+    if (u.hostname === "horizon-testnet.stellar.org") return Response.json({ sequence: "77", balances: [{ asset_code: "USDC", asset_issuer: "GDHHEXA322ZRBIFZ6TGPKIOPROILDZEXNEALFMD26L4ZFHHCUHOLT24Z", balance: "0" }] });
     if (u.hostname === "soroban-testnet.stellar.org") {
       const b = JSON.parse(String(init?.body));
       if (b.method === "simulateTransaction") return Response.json({ result: { transactionData: btoa("\0\0\0\0"), minResourceFee: "500", results: [{ auth: [] }] } });
@@ -158,15 +158,15 @@ describe("/api/starter-pack", () => {
     expect(w.sent).toHaveLength(1);
     expect(JSON.stringify(m.body)).not.toContain(w.ENV.ME_DISTRIBUTOR_SECRET);
   });
-  it("sends a new starter pack to the linked wallet and leaves dormant custody untouched", async () => {
+  it("sends a Google starter pack to the game-held account even if the Google account was linked to a wallet before", async () => {
     const wallet = (await generateTestnetKeypair()).publicKey;
     const w = await world({ custodial: true, wallet });
     const result = await call(w, SUB);
     expect(result.statusCode).toBe(200);
-    expect(w.packs[0]).toMatchObject({ recipient: wallet, kind: "wallet", status: "sent" });
-    expect(w.packs[0].recipient).not.toBe(w.cust.publicKey);
+    expect(w.packs[0]).toMatchObject({ recipient: w.cust.publicKey, kind: "custodial", status: "sent" });
+    expect(w.packs[0].recipient).not.toBe(wallet);
   });
-  it("does not send a custodial starter pack if the account links a wallet during preparation", async () => {
+  it("still sends the custodial starter pack if the Google row carries an old wallet link", async () => {
     const opts: { custodial?: boolean; wallet?: string | null } = { custodial: true, wallet: null };
     const w = await world(opts);
     const wallet = (await generateTestnetKeypair()).publicKey;
@@ -177,15 +177,16 @@ describe("/api/starter-pack", () => {
       return result;
     };
     const result = await call(w, SUB);
-    expect(result.statusCode).toBe(409);
-    expect(w.sent).toHaveLength(0);
-    expect(w.packs[0].status).toBe("failed");
+    expect(result.statusCode).toBe(200);
+    expect(w.sent).toHaveLength(1);
+    expect(w.packs[0]).toMatchObject({ recipient: w.cust.publicKey, kind: "custodial", status: "sent" });
   });
-  it("falls back to the linked verified wallet; refuses when neither exists", async () => {
+  it("never falls back to a previously linked wallet; refuses when no funded game-held account exists", async () => {
     const wallet = (await generateTestnetKeypair()).publicKey;
     const w = await world({ custodial: false, wallet });
-    expect((await call(w, SUB)).statusCode).toBe(200);
-    expect(w.packs[0].kind).toBe("wallet");
+    expect((await call(w, SUB)).statusCode).toBe(409);
+    expect(w.packs).toHaveLength(0);
+    expect(w.sent).toHaveLength(0);
     const none = await world({ custodial: false, wallet: null });
     expect((await call(none, SUB)).statusCode).toBe(409);
     expect(none.packs).toHaveLength(0);
@@ -213,5 +214,52 @@ describe("/api/starter-pack", () => {
     expect(rs.filter((r) => r.statusCode === 429)).toHaveLength(70);
     expect(w.sent).toHaveLength(50);
     expect(new Set(w.packs.map((p) => p.google_user_id)).size).toBe(50);
+  });
+});
+
+describe("starter pack trustline regression", () => {
+  it("adds the missing Test USDC trustline to a friendbot-funded custodial account before sending", async () => {
+    const w = await world();
+    const key = "custody-test-key-0123456789abcdef0123456789";
+    const enc = (await encryptSeed({ ME_CUSTODY_KEY: key }, SUB, w.cust.seed))!;
+    let trustline = false;
+    const posts: string[] = [];
+    const inner = w.fetchImpl;
+    const fetchImpl = async (url: string, init?: RequestInit): Promise<Response> => {
+      const u = new URL(url);
+      if (u.hostname === "horizon-testnet.stellar.org" && u.pathname === "/transactions") {
+        posts.push(String(init?.body));
+        trustline = true;
+        return Response.json({ successful: true });
+      }
+      if (u.hostname === "horizon-testnet.stellar.org") {
+        return Response.json({ sequence: "77", balances: trustline ? [{ asset_code: "USDC", asset_issuer: "GDHHEXA322ZRBIFZ6TGPKIOPROILDZEXNEALFMD26L4ZFHHCUHOLT24Z" }] : [{ asset_type: "native", balance: "10000" }] });
+      }
+      if (u.pathname.endsWith("me_custodial_accounts")) return Response.json([{ google_user_id: SUB, public_key: w.cust.publicKey, ...enc, funded_at: "2026-12-30T00:00:00Z" }]);
+      return inner(url, init);
+    };
+    const h = createStarterPackHandler({ env: () => ({ ...w.ENV, ME_CUSTODY_KEY: key }), fetchImpl: fetchImpl as any, sleep: async () => {}, rateLimiter: createRateLimiter(100000) });
+    const m = mockRes();
+    await h({ method: "POST", headers: { cookie: "me_google=" + (await issueGoogleSession(w.ENV as any, SUB, Date.now())) }, body: {} }, m.res);
+    expect(posts).toHaveLength(1);
+    expect(m.statusCode).toBe(200);
+    expect(w.sent).toHaveLength(1);
+    expect(w.packs[0]).toMatchObject({ recipient: w.cust.publicKey, status: "sent" });
+  });
+
+  it("does not reserve a pack when the trustline cannot be added", async () => {
+    const w = await world();
+    const inner = w.fetchImpl;
+    const fetchImpl = async (url: string, init?: RequestInit): Promise<Response> => {
+      const u = new URL(url);
+      if (u.hostname === "horizon-testnet.stellar.org") return Response.json({ sequence: "77", balances: [{ asset_type: "native" }] });
+      return inner(url, init);
+    };
+    const h = createStarterPackHandler({ env: () => w.ENV, fetchImpl: fetchImpl as any, sleep: async () => {}, rateLimiter: createRateLimiter(100000) });
+    const m = mockRes();
+    await h({ method: "POST", headers: { cookie: "me_google=" + (await issueGoogleSession(w.ENV as any, SUB, Date.now())) }, body: {} }, m.res);
+    expect(m.statusCode).toBe(503);
+    expect(w.packs).toHaveLength(0);
+    expect(w.sent).toHaveLength(0);
   });
 });

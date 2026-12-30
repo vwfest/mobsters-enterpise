@@ -27,6 +27,7 @@ type Wallet = Awaited<ReturnType<typeof generateTestnetKeypair>>;
 let W1: Wallet, W2: Wallet;
 let signing: CryptoKey;
 let jwk: Jwk;
+function cookieList(h: unknown): string[] { return Array.isArray(h) ? h.map(String) : typeof h === "string" ? [h] : []; }
 const limiter = { check: () => ({ allowed: true, retryAfterSec: 0 }) };
 
 function b64(bytes: Uint8Array) {
@@ -160,7 +161,7 @@ function database() {
   async function call(h: (req: any, res: ApiResponse) => Promise<void>, cookie: string, body?: unknown, headers: Record<string, string> = {}) {
     let status = 200;
     let data: any = null;
-    const outHeaders: Record<string, string> = {};
+    const outHeaders: Record<string, string | string[]> = {};
     const res: ApiResponse = {
       setHeader(n, v) { outHeaders[n.toLowerCase()] = v; },
       status(c) { status = c; return res; },
@@ -168,7 +169,7 @@ function database() {
       end() {},
     };
     await h({ method: body === undefined ? "GET" : "POST", headers: { cookie, ...headers }, ...(body === undefined ? {} : { body }) }, res);
-    return { status, body: data as Record<string, any>, cookie: (outHeaders["set-cookie"] ?? "").split(";")[0] };
+    return { status, body: data as Record<string, any>, cookie: cookieList(outHeaders["set-cookie"]).find((c) => !c.includes("Max-Age=0"))?.split(";")[0] ?? "" };
   }
   return {
     t, add, external, fetchImpl,
@@ -212,372 +213,132 @@ async function verifyWallet(db: DB, w: Wallet, existingCookie = "") {
   return [existingCookie, v.cookie].filter(Boolean).join("; ");
 }
 
-describe("one profile across wallet and Google", () => {
-  it("wallet first: Google sign-in links to the same username and player without creating custody", async () => {
-    const db = database();
-    const wallet = await verifyWallet(db, W1);
-    await db.claim(wallet, "OriginalBoss");
-    const before = (await db.auth(wallet)).body;
-    const login = await db.signGoogle(G1, wallet, { wallet_hint: W1.publicKey });
-    expect(login.status).toBe(200);
-    expect(login.body).toMatchObject({ username: "OriginalBoss", linked_wallet: true, custodial: "not_needed", link_status: "linked" });
-    const g = (await db.google(login.cookie)).body;
-    expect(g.player_id).toBe(before.player_id);
-    expect(db.t.me_usernames).toHaveLength(1);
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-    expect(db.external).toHaveLength(0);
-  });
-
-  it("expired wallet session: remembered wallet defers custody until a fresh wallet signature", async () => {
-    const db = database();
-    db.add({ username: "OriginalBoss", wallet_address: W1.publicKey });
-    const expired = await wc(W1, T0 - 13 * 3600_000);
-    const login = await db.signGoogle(G1, expired, { wallet_hint: W1.publicKey });
-    expect(login.body.link_status).toBe("verify_wallet");
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-    expect(db.t.me_usernames[0].google_user_id).toBeNull();
-    expect((await db.claim(login.cookie, "Duplicate", { wallet_hint: W1.publicKey })).status).toBe(409);
-    const cookie = await verifyWallet(db, W1, login.cookie);
-    expect((await db.google(cookie, { action: "link", wallet_hint: W1.publicKey })).body).toMatchObject({ linked: true, username: "OriginalBoss" });
-    expect(db.t.me_usernames).toHaveLength(1);
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-  });
-
-  it("legacy wallet without a username: the first username belongs to both identities", async () => {
-    const db = database();
-    const wallet = await wc();
-    const login = await db.signGoogle(G1, wallet);
-    expect(login.body.link_status).toBe("choose_username");
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-    const claimed = await db.claim(wallet + "; " + login.cookie, "SingleName", { google_expected: true, wallet_hint: W1.publicKey });
-    expect(claimed.status).toBe(200);
-    expect(db.t.me_usernames).toHaveLength(1);
-    expect(db.t.me_usernames[0]).toMatchObject({ wallet_address: W1.publicKey, google_user_id: G1, username: "SingleName" });
-  });
-
-  it("Google first: player gets custody, then explicitly links a verified wallet", async () => {
-    const db = database();
-    const login = await db.signGoogle();
-    expect(login.body.custodial).toBe("ready");
-    expect((await db.claim(login.cookie, "GoogleFirst")).status).toBe(200);
-    expect((await db.custodial(login.cookie)).body.available).toBe(true);
-    const cookie = await verifyWallet(db, W1, login.cookie);
-    expect((await db.google(cookie)).body.can_merge).toBe(true);
-    const saved = structuredClone(db.t.me_custodial_accounts);
-    expect((await db.google(cookie, { action: "merge", confirm: true })).body).toMatchObject({ merged: true, username: "GoogleFirst", retired_username: null });
-    expect(db.t.me_usernames).toHaveLength(1);
-    expect(db.t.me_usernames[0].wallet_address).toBe(W1.publicKey);
-    expect(db.t.me_custodial_accounts).toEqual(saved);
-    expect((await db.custodial(login.cookie)).body).toMatchObject({ available: false, dormant: true });
-  });
-
-  it("Google first before choosing a username: connecting a named wallet keeps the wallet name", async () => {
-    const db = database();
-    db.add({ username: "WalletName", wallet_address: W1.publicKey });
-    const login = await db.signGoogle();
-    const cookie = await verifyWallet(db, W1, login.cookie);
-    expect((await db.google(cookie, { action: "link" })).body.username).toBe("WalletName");
-    expect(db.t.me_usernames).toHaveLength(1);
-  });
-
-  it("Google first before choosing a username and then adding a new wallet creates one combined profile", async () => {
-    const db = database();
-    const login = await db.signGoogle();
-    const cookie = await verifyWallet(db, W1, login.cookie);
-    expect((await db.claim(cookie, "Combined", { google_expected: true })).status).toBe(200);
-    expect(db.t.me_usernames).toHaveLength(1);
-    expect(db.t.me_usernames[0]).toMatchObject({ google_user_id: G1, wallet_address: W1.publicKey });
-  });
-
-  it("Google-only players still receive a custodial account and can reclaim the same profile on refresh", async () => {
-    const db = database();
-    const login = await db.signGoogle();
-    await db.claim(login.cookie, "OnlyGoogle");
-    const again = await db.signGoogle();
-    expect(again.body).toMatchObject({ username: "OnlyGoogle", linked_wallet: false, custodial: "ready" });
-    expect(db.t.me_custodial_accounts).toHaveLength(1);
-    expect((await db.google(login.cookie)).body.username).toBe("OnlyGoogle");
-    expect((await db.starter(login.cookie)).body.eligible).toBe(true);
-  });
-
-  it("refresh and a new device resolve to the linked wallet profile without custody", async () => {
-    const db = database();
-    db.add({ username: "OriginalBoss", wallet_address: W1.publicKey });
-    const first = await db.signGoogle(G1, await wc());
-    const a = (await db.google(first.cookie)).body;
-    db.setExchange(G1);
-    const device = await db.google("", { action: "exchange_code", code: "goodcode123", code_verifier: "v".repeat(64) });
-    expect(device.status).toBe(200);
-    const b = (await db.google(device.cookie)).body;
-    expect(b).toMatchObject({ username: "OriginalBoss", linked_wallet: true, player_id: a.player_id });
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-    expect((await db.custodial(device.cookie, { action: "create_enterprise", params: { name: "Other", initial_deposit: "1" }, idempotency_key: "new-device-1" })).status).toBe(409);
-    expect(JSON.stringify(b)).not.toContain(W1.publicKey);
-    expect((await db.starter(device.cookie)).body.eligible).toBe(true);
-  });
-});
-
-describe("explicit merge of existing duplicates", () => {
-  async function duplicate() {
-    const db = database();
-    const google = await db.signGoogle();
-    await db.claim(google.cookie, "ExtraGoogle");
-    const wallet = db.add({ username: "OriginalBoss", wallet_address: W1.publicKey });
-    return { db, wallet: { ...wallet }, cookie: await both() };
-  }
-
-  it("keeps the wallet profile, retires the Google username, and leaves custody and funds untouched", async () => {
-    const { db, wallet, cookie } = await duplicate();
-    db.t.me_starter_packs.push({ google_user_id: G1, status: "sent", recipient: db.t.me_custodial_accounts[0].public_key });
-    const custody = structuredClone(db.t.me_custodial_accounts);
-    const packs = structuredClone(db.t.me_starter_packs);
-    const external = [...db.external];
-
-    const login = await db.signGoogle(G1, await wc());
-    expect(login.body.link_status).toBe("merge_required");
-    expect((await db.google(cookie)).body).toMatchObject({ can_merge: true, username: "ExtraGoogle", wallet_username: "OriginalBoss" });
-    expect((await db.google(cookie, { action: "link" })).status).toBe(409);
-    expect((await db.google(cookie, { action: "merge" })).status).toBe(400);
-
-    const merged = await db.google(cookie, { action: "merge", confirm: true, google_username: "ExtraGoogle", wallet_username: "OriginalBoss" });
-    expect(merged.status).toBe(200);
-    expect(merged.body).toMatchObject({ username: "OriginalBoss", retired_username: "ExtraGoogle" });
-    expect(db.t.me_usernames).toEqual([{ ...wallet, google_user_id: G1 }]);
-    expect(db.t.me_retired_profiles).toHaveLength(1);
-    expect(db.t.me_custodial_accounts).toEqual(custody);
-    expect(db.t.me_starter_packs).toEqual(packs);
-    expect(db.external).toEqual(external);
-    expect((await db.available("ExtraGoogle")).available).toBe(false);
-
-    const again = await db.signGoogle(G1);
-    expect(again.body).toMatchObject({ username: "OriginalBoss", linked_wallet: true, custodial: "dormant" });
-    expect((await db.google(await gc(), { action: "continue_google_only", confirm: true })).status).toBe(409);
-    expect((await db.custodial(await gc(), { action: "withdraw_cash", params: { amount: 1 }, idempotency_key: "after-merge-1" })).status).toBe(409);
-    invariants(db);
-  });
-
-  it("merges the legacy case where the existing wallet never claimed a username", async () => {
-    const db = database();
-    const g = await db.signGoogle();
-    await db.claim(g.cookie, "Stonedstallone");
-    const cookie = g.cookie + "; " + await wc();
-    const r = await db.google(cookie, { action: "merge", confirm: true });
-    expect(r.body).toMatchObject({ merged: true, username: "Stonedstallone" });
-    expect(db.t.me_usernames).toHaveLength(1);
-    expect(db.t.me_usernames[0]).toMatchObject({ wallet_address: W1.publicKey, google_user_id: G1 });
-    expect(db.t.me_custodial_accounts).toHaveLength(1);
-  });
-
-  it("leaves both profiles intact if the merge transaction fails or a transfer is pending", async () => {
-    const { db, cookie } = await duplicate();
-    const before = structuredClone(db.t.me_usernames);
-    db.setFailMerge(true);
-    expect((await db.google(cookie, { action: "merge", confirm: true })).status).toBe(502);
-    db.setFailMerge(false);
-    db.t.me_starter_packs.push({ google_user_id: G1, status: "reserved" });
-    expect((await db.google(cookie, { action: "merge", confirm: true })).status).toBe(409);
-    expect(db.t.me_usernames).toEqual(before);
-    expect(db.t.me_retired_profiles).toHaveLength(0);
-  });
-
-  it("rejects a stale confirmation after another tab changed the profiles", async () => {
-    const { db, cookie } = await duplicate();
-    const r = await db.google(cookie, { action: "merge", confirm: true, google_username: "ExtraGoogle", wallet_username: null });
-    expect(r.status).toBe(409);
-    expect(db.t.me_usernames).toHaveLength(2);
-  });
-});
-
-describe("takeover protection", () => {
-  it("requires both verified sessions for linking and merging", async () => {
-    const db = database();
-    db.add({ username: "ExtraGoogle", google_user_id: G1 });
-    db.add({ username: "OriginalBoss", wallet_address: W1.publicKey });
-    const before = structuredClone(db.t.me_usernames);
-    const cookies = [
-      "", await gc(), await wc(),
-      await gc(G1, T0 - 8 * 86400_000) + "; " + await wc(),
-      await gc() + "; " + await wc(W1, T0 - 13 * 3600_000),
-      "me_google=forged; " + await wc(),
-      await gc() + "; me_session=forged",
-      "me_session=" + (await gc()).split("=")[1] + "; me_google=" + (await wc()).split("=")[1],
-    ];
-    for (const cookie of cookies) {
-      for (const action of ["link", "merge"]) {
-        const r = await db.google(cookie, { action, confirm: true, wallet_hint: W1.publicKey, p_google: G1, p_wallet: W1.publicKey });
-        expect(r.status).toBe(401);
-      }
-    }
-    expect(db.t.me_usernames).toEqual(before);
-  });
-
-  it("ignores identity fields in the body and only merges the profiles proved by sessions", async () => {
-    const db = database();
-    db.add({ username: "Victim", wallet_address: W2.publicKey });
-    db.add({ username: "Attacker", google_user_id: G1 });
-    const r = await db.google(await both(G1, W1), { action: "merge", confirm: true, p_google: G2, p_wallet: W2.publicKey, wallet_address: W2.publicKey });
-    expect(r.status).toBe(200);
-    expect(db.t.me_usernames.find(x => x.username === "Victim")?.google_user_id).toBeNull();
-    expect(db.t.me_usernames.find(x => x.username === "Attacker")?.wallet_address).toBe(W1.publicKey);
-  });
-
-  it("does not overwrite either side of an existing one-to-one link", async () => {
-    const db = database();
-    db.add({ username: "OriginalBoss", wallet_address: W1.publicKey, google_user_id: G1 });
-    db.add({ username: "SecondGoogle", google_user_id: G2 });
-    const before = structuredClone(db.t.me_usernames);
-    const otherGoogle = await db.signGoogle(G2, await wc());
-    expect(otherGoogle.body.link_status).toBe("conflict");
-    const otherWallet = await db.signGoogle(G1, await wc(W2));
-    expect(otherWallet.body.link_status).toBe("conflict");
-    for (const action of ["link", "merge"]) {
-      expect((await db.google(await both(G2, W1), { action, confirm: true })).status).toBe(409);
-      expect((await db.google(await both(G1, W2), { action, confirm: true })).status).toBe(409);
-    }
-    expect(db.t.me_usernames).toEqual(before);
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-    expect((await db.google(await both(G2, W1))).body).toMatchObject({ conflict: true, can_merge: false });
-  });
-
-  it("rejects cross-site requests and a browser wallet that differs from the verified session", async () => {
-    const db = database();
-    db.add({ username: "OriginalBoss", wallet_address: W1.publicKey });
-    const login = await db.signGoogle(G1, await wc(), { wallet_hint: W2.publicKey });
-    expect(login.body.link_status).toBe("verify_wallet");
-    const cookie = await both();
-    expect((await db.google(cookie, { action: "link", wallet_hint: W2.publicKey })).status).toBe(409);
-    expect((await db.google(cookie, { action: "merge", confirm: true }, { origin: "https://evil.example" })).status).toBe(403);
-    expect((await db.google(cookie, { action: "link" }, { "sec-fetch-site": "cross-site" })).status).toBe(403);
-    expect((await db.claim(cookie, "Another", { wallet_hint: W2.publicKey })).status).toBe(409);
-    expect((await db.google(cookie, { action: "continue_google_only", confirm: true })).status).toBe(409);
-    expect(db.t.me_usernames[0].google_user_id).toBeNull();
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-  });
-
-  it("fails closed on database errors and malformed wallet hints", async () => {
-    const db = database();
-    db.setFail("me_usernames");
-    expect((await db.signGoogle(G1, await wc())).status).toBe(502);
-    db.setFail("");
-    for (const wallet_hint of ["", 1, {}, [], "G".repeat(56), "x' or 1=1"]) {
-      expect((await db.signGoogle(G1, "", { wallet_hint })).status).toBe(400);
-    }
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-  });
-
-  it("allows an explicit Google-only choice only after the wallet session is signed out", async () => {
-    const db = database();
-    const login = await db.signGoogle(G1, "", { wallet_hint: W1.publicKey });
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-    expect((await db.google(login.cookie, { action: "continue_google_only" })).status).toBe(400);
-    expect((await db.google(login.cookie, { action: "continue_google_only", confirm: true })).body.custodial).toBe("ready");
-    expect(db.t.me_custodial_accounts).toHaveLength(1);
-  });
-
-  it("does not create a second username when both sessions already have separate or conflicting profiles", async () => {
-    const db = database();
-    db.add({ username: "ExtraGoogle", google_user_id: G1 });
-    expect((await db.claim(await both(), "Another")).status).toBe(409);
-    expect(db.t.me_usernames).toHaveLength(1);
-    expect((await db.claim(await wc(), "Another", { google_expected: true })).status).toBe(401);
-    db.add({ username: "WalletTaken", wallet_address: W2.publicKey, google_user_id: G2 });
-    expect((await db.claim(await both("22222222-2222-4333-8444-555555555555", W2), "WalletTaken")).status).toBe(409);
-  });
-});
-
-describe("concurrency and stress", () => {
-  it("repeated concurrent sign-ins create no custody and preserve the wallet profile", async () => {
-    const db = database();
-    db.add({ username: "OriginalBoss", wallet_address: W1.publicKey });
-    const wallet = await wc();
-    await token(G1);
-    const rs = await Promise.all(Array.from({ length: 30 }, () => db.signGoogle(G1, wallet)));
-    expect(rs.every(r => r.status === 200 && r.body.link_status === "linked")).toBe(true);
-    expect(db.t.me_usernames).toHaveLength(1);
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-  });
-
-  it("different Google accounts racing for one wallet: exactly one wins", async () => {
-    const db = database();
-    db.add({ username: "OriginalBoss", wallet_address: W1.publicKey });
-    await Promise.all([token(G1), token(G2)]);
-    const wallet = await wc();
-    const rs = await Promise.all([db.signGoogle(G1, wallet), db.signGoogle(G2, wallet)]);
-    expect(rs.filter(r => r.body.link_status === "linked")).toHaveLength(1);
-    expect(rs.filter(r => r.body.link_status === "conflict")).toHaveLength(1);
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-    invariants(db);
-  });
-
-  it("one Google account racing to link two wallets links to only one", async () => {
-    const db = database();
-    db.add({ username: "WallOne", wallet_address: W1.publicKey });
-    db.add({ username: "WallTwo", wallet_address: W2.publicKey });
-    const rs = await Promise.all([
-      db.signGoogle(G1, await wc(W1)),
-      db.signGoogle(G1, await wc(W2)),
-    ]);
-    expect(rs.filter(r => r.body.link_status === "linked")).toHaveLength(1);
-    expect(db.t.me_usernames.filter(r => r.google_user_id === G1)).toHaveLength(1);
-    expect(db.t.me_custodial_accounts).toHaveLength(0);
-    invariants(db);
-  });
-
-  it("concurrent merges to two wallets retire the duplicate only once", async () => {
-    const db = database();
-    db.add({ username: "ExtraGoogle", google_user_id: G1 });
-    db.add({ username: "WallOne", wallet_address: W1.publicKey });
-    db.add({ username: "WallTwo", wallet_address: W2.publicKey });
-    const rs = await Promise.all(Array.from({ length: 20 }, async (_, i) =>
-      db.google(await both(G1, i % 2 ? W1 : W2), { action: "merge", confirm: true })));
-    expect(rs.filter(r => r.status === 200)).toHaveLength(10);
-    expect(rs.filter(r => r.status === 409)).toHaveLength(10);
-    expect(db.t.me_retired_profiles).toHaveLength(1);
-    expect(db.t.me_usernames).toHaveLength(2);
-    invariants(db);
-  });
-
-  it("STRESS: 120 players in both sign-in orders and duplicate merges remain consistent", async () => {
-    const db = database();
-    const players = await Promise.all(Array.from({ length: 120 }, async (_, i) => {
-      const sub = "00000000-0000-4000-8000-" + String(i + 1).padStart(12, "0");
-      const wallet = await generateTestnetKeypair();
-      await token(sub);
-      return { i, sub, wallet };
-    }));
-    // Limit batches so the test remains predictable on small machines.
-    for (let start = 0; start < players.length; start += 20) {
-      await Promise.all(players.slice(start, start + 20).map(async ({ i, sub, wallet }) => {
-        const w = await wc(wallet);
-        if (i % 3 === 0) {
-          db.add({ username: "Wallet_" + i, wallet_address: wallet.publicKey });
-          expect((await db.signGoogle(sub, w)).body.link_status).toBe("linked");
-        } else {
-          const login = await db.signGoogle(sub);
-          expect((await db.claim(login.cookie, "Google_" + i)).status).toBe(200);
-          if (i % 3 === 2) db.add({ username: "Wallet_" + i, wallet_address: wallet.publicKey });
-          const cookie = login.cookie + "; " + w;
-          const r = await db.google(cookie, i % 3 === 2 ? { action: "merge", confirm: true } : { action: "link" });
-          expect(r.status).toBe(200);
-        }
-        const state = (await db.google(await gc(sub))).body;
-        expect(state.username).toBe(i % 3 === 1 ? "Google_" + i : "Wallet_" + i);
-        expect(state.linked_wallet).toBe(true);
-      }));
-    }
-    expect(db.t.me_usernames).toHaveLength(120);
-    expect(db.t.me_custodial_accounts).toHaveLength(80);
-    expect(db.t.me_retired_profiles).toHaveLength(40);
-    invariants(db);
-  }, 60_000);
-});
-
 class MemoryStorage {
   data = new Map<string, string>();
   getItem(k: string) { return this.data.get(k) ?? null; }
   setItem(k: string, v: string) { this.data.set(k, String(v)); }
   removeItem(k: string) { this.data.delete(k); }
 }
+
+
+describe("wallet OR Google: fully separate identities", () => {
+  it("wallet first: Google sign-in does not link, creates its own custodial account, and clears the wallet cookie", async () => {
+    const db = database();
+    const wallet = await verifyWallet(db, W1);
+    await db.claim(wallet, "OriginalBoss");
+    const login = await db.signGoogle(G1, wallet, { wallet_hint: W1.publicKey });
+    expect(login.status).toBe(200);
+    expect(login.body).toMatchObject({ signed_in: true, linked_wallet: false });
+    expect(login.body.username ?? null).toBeNull();
+    const w = db.t.me_usernames.find((r) => r.wallet_address === W1.publicKey);
+    expect(w!.google_user_id).toBeNull();
+    expect(db.t.me_usernames).toHaveLength(1);
+    expect(db.t.me_custodial_accounts).toHaveLength(1);
+    invariants(db);
+  });
+
+  it("Google first: claiming a Google username then signing in a wallet keeps two separate profiles", async () => {
+    const db = database();
+    const g = await db.signGoogle(G1);
+    expect(g.status).toBe(200);
+    const gc1 = g.cookie;
+    expect((await db.claim(gc1, "GoogleKid")).status).toBe(200);
+    const wallet = await verifyWallet(db, W1);
+    expect((await db.claim(wallet, "WalletBoss")).status).toBe(200);
+    expect(db.t.me_usernames).toHaveLength(2);
+    const grow = db.t.me_usernames.find((r) => r.google_user_id === G1);
+    const wrow = db.t.me_usernames.find((r) => r.wallet_address === W1.publicKey);
+    expect(grow!.wallet_address).toBeNull();
+    expect(wrow!.google_user_id).toBeNull();
+    expect(grow!.username).toBe("GoogleKid");
+    expect(wrow!.username).toBe("WalletBoss");
+    invariants(db);
+  });
+
+  it("Google username claim is not blocked by a remembered wallet hint", async () => {
+    const db = database();
+    const g = await db.signGoogle(G1);
+    const r = await db.claim(g.cookie, "SoloGoogle", { wallet_hint: W1.publicKey });
+    expect(r.status).toBe(200);
+    expect(db.t.me_usernames[0].google_user_id).toBe(G1);
+  });
+
+  it("a wallet sign-in clears the Google cookie, and a Google sign-in clears the wallet cookie", async () => {
+    const db = database();
+    const g = await db.signGoogle(G1);
+    expect(g.cookie.startsWith("me_google=")).toBe(true);
+    // wallet verify response carries a cleared Google cookie
+    const n = await db.auth("", { action: "nonce", address: W1.publicKey });
+    const key = await importSeedForSigning(W1.seed, decodeStellarPublicKey(W1.publicKey)!);
+    const sig = await crypto.subtle.sign("Ed25519", key, (await sep53Digest(n.body.message)) as BufferSource);
+    const signature = btoa(String.fromCharCode(...new Uint8Array(sig)));
+    let headers: any = null;
+    const auth = createAuthHandler({ env: () => ENV, fetchImpl: db.fetchImpl as any, now: () => T0, rateLimiter: limiter as any });
+    await auth({ method: "POST", headers: { cookie: g.cookie }, body: { action: "verify", address: W1.publicKey, nonce: n.body.nonce, signature } }, {
+      setHeader(name: string, v: unknown) { if (name.toLowerCase() === "set-cookie") headers = v; },
+      status() { return this; }, json() {}, end() {},
+    } as unknown as ApiResponse);
+    const list = cookieList(headers);
+    expect(list.some((c) => c.startsWith("me_session=") && !c.includes("Max-Age=0"))).toBe(true);
+    expect(list.some((c) => c.startsWith("me_google=") && c.includes("Max-Age=0"))).toBe(true);
+
+    // Google exchange response carries a cleared wallet cookie
+    let gh: any = null;
+    const google = createGoogleHandler({ env: () => ENV, fetchImpl: db.fetchImpl as any, now: () => T0, rateLimiter: limiter as any, jwks: async () => [jwk], custodyEnv: () => CUSTODY });
+    await google({ method: "POST", headers: { cookie: await wc(W1) }, body: { action: "exchange", access_token: await token(G2) } }, {
+      setHeader(name: string, v: unknown) { if (name.toLowerCase() === "set-cookie") gh = v; },
+      status() { return this; }, json() {}, end() {},
+    } as unknown as ApiResponse);
+    const gl = cookieList(gh);
+    expect(gl.some((c) => c.startsWith("me_google=") && !c.includes("Max-Age=0"))).toBe(true);
+    expect(gl.some((c) => c.startsWith("me_session=") && c.includes("Max-Age=0"))).toBe(true);
+  });
+
+  it("switching back and forth never leaves both sessions active and never links rows", async () => {
+    const db = database();
+    for (let i = 0; i < 20; i++) {
+      const wallet = await verifyWallet(db, i % 2 ? W2 : W1);
+      const login = await db.signGoogle(i % 2 ? G2 : G1, wallet);
+      expect(login.status).toBe(200);
+    }
+    for (const r of db.t.me_usernames) expect(Boolean(r.wallet_address && r.google_user_id)).toBe(false);
+    invariants(db);
+  });
+
+  it("link and merge endpoints refuse with 410 and change nothing", async () => {
+    const db = database();
+    db.add({ wallet_address: W1.publicKey, username: "WalletGuy" });
+    db.add({ google_user_id: G1, username: "GoogleKid" });
+    const before = JSON.stringify(db.t.me_usernames);
+    for (const action of ["link", "merge"]) {
+      const r = await db.google(await both(G1, W1), { action, confirm: true });
+      expect(r.status).toBe(410);
+    }
+    expect(JSON.stringify(db.t.me_usernames)).toBe(before);
+  });
+
+  it("a Google account linked to a wallet in the past is still its own Google profile", async () => {
+    const db = database();
+    db.add({ wallet_address: W1.publicKey, google_user_id: G1, username: "LegacyLinked" });
+    const g = await db.google(await gc(G1));
+    expect(g.body).toMatchObject({ signed_in: true, username: "LegacyLinked", linked_wallet: false, can_merge: false });
+    const c = await db.custodial(await gc(G1));
+    expect(c.body.linked_wallet).not.toBe(true);
+    expect(c.status).toBe(200);
+  });
+
+  it("STRESS: 60 Google and wallet sign-ins in random order never create a linked row", async () => {
+    const db = database();
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let i = 0; i < 60; i++) {
+      if (rnd() < 0.5) await db.signGoogle(rnd() < 0.5 ? G1 : G2, await wc(rnd() < 0.5 ? W1 : W2), { wallet_hint: W1.publicKey });
+      else await verifyWallet(db, rnd() < 0.5 ? W1 : W2, await gc(G1));
+    }
+    for (const r of db.t.me_usernames) expect(Boolean(r.wallet_address && r.google_user_id)).toBe(false);
+    invariants(db);
+  });
+});
 
 describe("browser memory across the Google redirect", () => {
   function browser() {
@@ -591,7 +352,7 @@ describe("browser memory across the Google redirect", () => {
     return { local, session, location };
   }
 
-  it("keeps the saved world and sends only a wallet hint across Google sign-in", async () => {
+  it("keeps the saved world and sends no wallet hint or pending link across Google sign-in", async () => {
     const b = browser();
     const w = { connected: true, mode: "freighter" as const, publicKey: W1.publicKey, network: "TESTNET" };
     saveWalletSession(w);
@@ -605,11 +366,11 @@ describe("browser memory across the Google redirect", () => {
       return Response.json({ enabled: true, signed_in: true, username: "OriginalBoss", linked_wallet: true });
     }));
     expect((await startGoogleSignIn(world.activeProfileId)).ok).toBe(true);
-    expect(hasPendingLink()).toBe(true);
+    expect(hasPendingLink()).toBe(false);
     b.location.search = "?code=goodcode123";
     expect((await completeGoogleSignIn())?.ok).toBe(true);
-    expect(sent.wallet_hint).toBe(W1.publicKey);
-    expect(loadWalletProfile()?.profileId).toBe(world.activeProfileId);
+    expect(sent.wallet_hint).toBeUndefined();
+    
     expect(b.local.getItem("mobsters_enterpise_world_v1")).toBe(original);
     expect(Object.keys(loadWorld().enterprises)).toEqual(Object.keys(world.enterprises));
   });

@@ -219,10 +219,11 @@ npm run dev   # Opens the playable web UI locally (graceful Local Sandbox fallba
 - **Required usernames**: Every player picks a unique username (3–20 characters, case-insensitive uniqueness) before joining Live Sync. Public lists show usernames, never wallet addresses.
 - **Hidden wallets**: `/api/presence` and `/api/attacks` return opaque per-player ids (`p_…`) instead of Stellar `G…` addresses. The presence and attacks tables are server-only (Row-Level Security on, no public policies).
 - **Signed wallet sessions**: Wallet sign-in uses a one-time nonce and a signed message that never approves a transaction. The server issues an HttpOnly, HMAC-signed session cookie (`ME_SESSION_SECRET`); writes to presence, attacks, usernames and the deposit log require a valid session and reject cross-site requests.
-- **Google sign-in (coming online)**: Google sign-in through Supabase Auth (PKCE) is built in, with server-side verification of the Google identity token and one-to-one linking between a Google account and a wallet. The button stays hidden until the Supabase Google provider and public anon key are configured.
+- **Google sign-in (coming online)**: Google sign-in through Supabase Auth (PKCE) is built in, with server-side verification of the Google identity token. A Google account is its own player profile, separate from any wallet. The button stays hidden until the Supabase Google provider and public anon key are configured.
 - **Game-held Testnet accounts**: Google-only players can get a Stellar **Testnet** account held by the game server. Keys are generated server-side and stored only as AES-256-GCM ciphertext (`ME_CUSTODY_KEY`), bound to the player. The server builds and signs only allowlisted Testnet contract calls, uses idempotency keys with lease recovery, and gives every transaction a short time bound so an unknown send cannot land later.
 - **Starter packs**: A Google-signed-in player can claim one **Beta starter pack of 100 Test USDC** (no real value), sent from a server-held distributor account. Limit: one pack per Google account and 50 packs per UTC day, enforced atomically in Postgres. Unknown send results are recovered by checking the saved transaction hash on-chain, never by sending twice.
 - **$1,000 round deposit cap**: The website limits deposits to **$1,000 of Test USDC per player per round**. Custodial deposits reserve their amount atomically (advisory lock per wallet and round) before sending, so concurrent deposits cannot exceed the cap.
+- **Sign-in required to play**: signed-out visitors to `/play` see only a sign-in screen with **Connect Freighter wallet** and **Sign in with Google**, plus a small **Judges: try the sandbox** link. No game UI is shown until the visitor signs in. The server rejects game actions (presence and attack writes, custodial actions, starter packs, deposit caps, username claims) unless the request carries a valid wallet or Google session; forged cookies are rejected. Public read-only feeds stay readable. The landing page has one primary **Play** button, which leads to that sign-in screen, and a secondary **Judges sandbox** link.
 - **Judges demo**: `/judges` stays a separate local sandbox with no sign-in and no backend API calls.
 - **One-click Testnet redeploy script**: `scripts/redeploy-testnet.sh` rebuilds, deploys and initializes the contract, sets up the Test USDC asset, funds the bounty pool, runs the standard demo transactions, checks solvency, and rewrites the contract and SAC ids in `testnet-deployment.json`, this README and the web config. It is **dry-run by default** (add `--execute` to run), refuses any network other than Testnet, refers to Stellar CLI identities by name only, and records progress in a local state file so a re-run can resume safely.
 
@@ -240,10 +241,17 @@ Server environment variables used by these features: `SUPABASE_URL`, `SUPABASE_S
 
 MIT License — © 2026 mobsters-enterpise. See [LICENSE](LICENSE).
 
-## One profile for wallet and Google sign-in
+## Wallet or Google: separate player profiles
 
-When a verified wallet player signs in with Google in the same browser, Google is linked to the existing wallet profile. If the wallet session expired, the player verifies the wallet again before linking. Only Google-only players receive a game-held Testnet account.
+A player signs in with **either** a Freighter wallet **or** Google, never both at once. The two are fully separate player profiles with their own usernames.
 
-Players who already have separate Google and wallet profiles can choose **Merge into your wallet profile**. The wallet username is kept (or the Google username, if the wallet never had one), and any extra Google username is retired. The previous game-held Testnet account remains dormant; no funds are moved.
+- Signing in with a wallet ends any Google session, and signing in with Google ends any wallet session. The server clears the other session cookie, so switching never leaves both sessions active.
+- There is no automatic linking. The link and merge endpoints answer `410`, and the "Keep one player profile" and "Merge into your wallet profile" prompts are no longer shown.
+- A Google player's game-held Testnet account and starter pack always belong to the Google profile, even if that Google account was linked to a wallet in the past. The old link columns stay in the database but are no longer used.
+- The top bar shows **Signed in with Google** or **Wallet G…xxxx**, with a **Sign out** button.
 
-Deployment requires the additive migration supabase/migrations/20261231_google_single_profile.sql before releasing this version.
+The earlier additive migration `supabase/migrations/20261231_google_single_profile.sql` stays applied; this version does not remove its columns.
+
+### Starter pack trustline fix
+
+A Google starter pack claim failed when the game-held Testnet account had been funded by friendbot but had no Test USDC trustline, because the SAC transfer cannot credit an account without that trustline. Before reserving a pack, the server now checks the account and, if needed, adds the Test USDC trustline with a transaction signed by that game-held account. If the trustline cannot be added, no pack is reserved and the player can retry. A failed earlier claim can be retried.

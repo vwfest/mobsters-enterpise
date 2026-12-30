@@ -35,7 +35,7 @@ export const LandingPage: React.FC = () => (
               Play <span aria-hidden="true">→</span>
             </a>
             <a className="landing-btn landing-judges" href="/judges">
-              Hackathon Judges
+              Judges sandbox
             </a>
           </div>
           <p className="landing-demo-note">The judges' demo is a separate sandbox, ready to play with no sign-in.</p>

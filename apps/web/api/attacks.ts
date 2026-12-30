@@ -26,7 +26,8 @@ import {
   readSession,
   type AuthEnv,
 } from "./_lib/auth.js";
-import { loadUsernames, usernameForWallet } from "./_lib/store.js";
+import { loadUsernames, sbSelect, usernameForWallet } from "./_lib/store.js";
+import { readGoogleSession } from "./_lib/googleJwt.js";
 import { publicName, publicRecordId } from "./_lib/publicIds.js";
 
 const OPAQUE_RE = /^p_[A-Za-z0-9_-]{22}$/;
@@ -263,6 +264,15 @@ export function createAttacksHandler(deps: AttacksDeps = {}) {
     }
 
     // POST /api/attacks
+    {
+      // Anonymous callers are refused before their body is even parsed.
+      const w = await readSession(req, getEnv(), now());
+      const g = w ? null : await readGoogleSession(req, getEnv(), now());
+      if (!w && !g) {
+        sendJson(res, 401, { error: "Sign in with your wallet or Google to play." });
+        return;
+      }
+    }
     const parsed = parseJsonBody(req.body, MAX_BODY_BYTES);
     if (!parsed.ok) {
       sendJson(res, parsed.status, { error: parsed.error });
@@ -339,19 +349,35 @@ export function createAttacksHandler(deps: AttacksDeps = {}) {
       tx_hash: txHash.value,
     };
 
+    if (!config) {
+      // No live database: still refuse anonymous game actions.
+      const anonWallet = await readSession(req, getEnv(), now());
+      const anonGoogle = anonWallet ? null : await readGoogleSession(req, getEnv(), now());
+      if (!anonWallet && !anonGoogle) {
+        sendJson(res, 401, { error: "Sign in with your wallet or Google to play." });
+        return;
+      }
+    }
     if (config) {
       if (isCrossSiteWrite(req)) {
         sendJson(res, 403, { error: "Cross-site request blocked." });
         return;
       }
       const session = await readSession(req, getEnv(), now());
-      if (!session) {
+      const googleSub = session ? null : await readGoogleSession(req, getEnv(), now());
+      if (!session && !googleSub) {
         sendJson(res, 401, { error: "Sign in with your wallet to post attacks." });
         return;
       }
       let username: string | null;
       try {
-        username = await usernameForWallet(fetchImpl, config, session.w);
+        if (session) {
+          username = await usernameForWallet(fetchImpl, config, session.w);
+        } else {
+          const grows = await sbSelect(fetchImpl, config, "me_usernames", "select=username&google_user_id=eq." + encodeURIComponent(googleSub!) + "&limit=1");
+          const g = grows[0] as Record<string, unknown> | undefined;
+          username = g && typeof g.username === "string" ? g.username : null;
+        }
       } catch {
         sendJson(res, 502, { configured: true, mode: "error", error: "Attacks service unavailable." });
         return;
@@ -361,11 +387,11 @@ export function createAttacksHandler(deps: AttacksDeps = {}) {
         return;
       }
       // The attacker is always the verified session wallet; the body cannot spoof it.
-      if (record.defender_id === session.w) {
+      if (record.defender_id === (session ? session.w : "google:" + googleSub)) {
         sendJson(res, 400, { error: "attacker_id and defender_id must differ." });
         return;
       }
-      record.attacker_id = session.w;
+      record.attacker_id = session ? session.w : "google:" + googleSub;
       record.attacker_name = username;
       record.id = await publicRecordId(getEnv(), record.id);
     }

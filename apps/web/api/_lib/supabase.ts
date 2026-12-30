@@ -8,7 +8,7 @@ export interface ApiRequest {
 
 export interface ApiResponse {
   statusCode?: number;
-  setHeader(name: string, value: string): void;
+  setHeader(name: string, value: string | string[]): void;
   status?(code: number): ApiResponse;
   json?(body: unknown): void;
   end?(chunk?: string): void;

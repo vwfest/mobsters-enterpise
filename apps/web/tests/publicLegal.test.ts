@@ -46,11 +46,13 @@ describe("public privacy and terms pages", () => {
       location: { pathname: "/play", hash: "", search: "" },
       localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     });
-    for (const path of ["/", "/play"]) {
-      const html = render(path);
-      const footer = html.slice(html.lastIndexOf("<footer"));
-      expect(footer).toContain('href="/privacy"');
-      expect(footer).toContain('href="/terms"');
-    }
+    const html = render("/");
+    const footer = html.slice(html.lastIndexOf("<footer"));
+    expect(footer).toContain('href="/privacy"');
+    expect(footer).toContain('href="/terms"');
+    // Signed-out /play is only the sign-in screen; the legal pages stay public.
+    const play = render("/play");
+    expect(play).toContain('data-testid="play-signin"');
+    for (const path of ["/privacy", "/terms"]) expect(render(path).length).toBeGreaterThan(200);
   });
 });

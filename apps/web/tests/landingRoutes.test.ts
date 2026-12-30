@@ -10,18 +10,26 @@ const render = (pathname: string, hash = "") =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe("landing page and routes", () => {
-  it("renders the landing page with Play, Hackathon Judges, and footer links", () => {
+  it("renders the landing page with Play, Judges sandbox, and footer links", () => {
     const html = render("/");
     expect(html).toContain("MOBSTERS-ENTERPISE");
     expect(html).toContain('href="/play"');
     expect(html).toContain('href="/judges"');
-    expect(html).toContain("Hackathon Judges");
+    expect(html).toContain("Judges sandbox");
+    expect(html).not.toContain("Hackathon Judges");
     expect(html).toContain("test USDC has no real value");
     for (const page of ["guide", "risk"]) {
       expect(html).toContain('href="/play#' + page + '"');
     }
     expect(html).toContain('href="/terms"');
     expect(html).toContain('href="/privacy"');
+  });
+
+  it("keeps /judges open with no sign-in", () => {
+    vi.stubGlobal("window", { location: { pathname: "/judges", hash: "", search: "" }, localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } });
+    const html = render("/judges");
+    expect(html).toContain('aria-label="Syndicate HUD"');
+    expect(html).not.toContain('data-testid="play-signin"');
   });
 
   it("opens existing game deep links from old and new URLs", () => {
@@ -35,7 +43,7 @@ describe("landing page and routes", () => {
     expect(resolveRoute("/", "")).toBe("landing");
   });
 
-  it("renders the existing game on /play and legacy links", () => {
+  it("shows only the sign-in screen to signed-out visitors on /play and legacy links", () => {
     const data = new Map<string, string>();
     vi.stubGlobal("window", {
       location: { pathname: "/play", hash: "#privacy", search: "" },
@@ -47,8 +55,11 @@ describe("landing page and routes", () => {
     });
     for (const path of ["/play", "/"]) {
       const html = render(path, "#privacy");
-      expect(html).toContain('aria-label="Syndicate HUD"');
-      expect(html).toContain("Privacy");
+      expect(html).toContain('data-testid="play-signin"');
+      expect(html).toContain("Connect Freighter wallet");
+      expect(html).toContain("Sign in with Google");
+      expect(html).toContain("Judges: try the sandbox");
+      expect(html).not.toContain('aria-label="Syndicate HUD"');
       expect(html).not.toContain('id="landing-title"');
     }
   });

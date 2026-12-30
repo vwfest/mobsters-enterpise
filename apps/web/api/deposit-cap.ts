@@ -16,6 +16,7 @@ import {
   type ApiResponse,
 } from "./_lib/supabase.js";
 import { isCrossSiteWrite, readAuthEnv, readSession } from "./_lib/auth.js";
+import { readGoogleSession } from "./_lib/googleJwt.js";
 import { sbInsert, sbSelect } from "./_lib/store.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
 import type { AuthDeps } from "./auth.js";
@@ -131,12 +132,14 @@ export function createDepositCapHandler(deps: AuthDeps = {}) {
       return sendJson(res, 429, { error: "Too many requests. Please slow down." });
     }
     const env = getEnv();
-    const config = getSupabaseConfig(env);
-    if (!config) return sendJson(res, 200, { configured: false });
-
     if (method === "POST" && isCrossSiteWrite(req)) return sendJson(res, 403, { error: "Cross-site request blocked." });
     const session = await readSession(req, env, now());
-    if (!session) return sendJson(res, 401, { error: "Sign in with your wallet first." });
+    const googleSub = session ? null : await readGoogleSession(req, env, now());
+    if (!session && !googleSub) return sendJson(res, 401, { error: "Sign in with your wallet or Google first." });
+    if (!session) return sendJson(res, 403, { error: "Deposit caps are tracked per wallet. Connect and verify a Freighter wallet." });
+
+    const config = getSupabaseConfig(env);
+    if (!config) return sendJson(res, 200, { configured: false });
 
     let postAmount: bigint | null = null;
     if (method === "POST") {

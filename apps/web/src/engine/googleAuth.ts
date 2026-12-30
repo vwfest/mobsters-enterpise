@@ -1,6 +1,6 @@
 /** Google sign-in client (Supabase Auth PKCE). No SDK dependency. */
 import { isJudgesPath } from "./judgesDemo";
-import { loadWalletProfile, rememberWalletProfile, setPendingLink } from "./walletProfile";
+import { setPendingLink } from "./walletProfile";
 
 export interface GoogleState {
   enabled: boolean;
@@ -55,12 +55,7 @@ function b64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function walletHint(): Record<string, string> {
-  const profile = loadWalletProfile();
-  return profile?.wallet.publicKey ? { wallet_hint: profile.wallet.publicKey } : {};
-}
-
-export async function startGoogleSignIn(profileId?: string): Promise<{ ok: boolean; error?: string }> {
+export async function startGoogleSignIn(_profileId?: string): Promise<{ ok: boolean; error?: string }> {
   if (isJudgesPath()) return { ok: false, error: "Not available here." };
   try {
     const cfg = await json(await fetch("/api/google?action=config", { credentials: "same-origin" }));
@@ -71,13 +66,8 @@ export async function startGoogleSignIn(profileId?: string): Promise<{ ok: boole
     crypto.getRandomValues(rnd);
     const verifier = b64url(rnd);
     sessionStorage.setItem(VERIFIER_KEY, verifier);
-    const profile = loadWalletProfile();
-    if (profile) {
-      rememberWalletProfile({ ...profile, profileId: profileId ?? profile.profileId });
-      setPendingLink(true);
-    } else {
-      setPendingLink(false);
-    }
+    // Wallet and Google identities stay separate: never carry a wallet into Google sign-in.
+    setPendingLink(false);
     const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
     const redirect = window.location.origin + "/play";
     const url =
@@ -109,7 +99,7 @@ export async function completeGoogleSignIn(): Promise<{ ok: boolean; state?: Goo
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "exchange_code", code, code_verifier: verifier, ...walletHint() }),
+      body: JSON.stringify({ action: "exchange_code", code, code_verifier: verifier }),
     });
     const d = await json(res);
     if (!res.ok) return { ok: false, error: typeof d.error === "string" ? d.error : "Google sign-in failed." };
@@ -139,11 +129,11 @@ async function accountAction(body: Record<string, unknown>): Promise<{ ok: boole
 }
 
 export function linkGoogleToWallet(): Promise<{ ok: boolean; username?: string; error?: string }> {
-  return accountAction({ action: "link", ...walletHint() });
+  return accountAction({ action: "link" });
 }
 
 export function mergeGoogleIntoWallet(googleUsername: string, walletUsername: string | null) {
-  return accountAction({ action: "merge", confirm: true, google_username: googleUsername, wallet_username: walletUsername, ...walletHint() });
+  return accountAction({ action: "merge", confirm: true, google_username: googleUsername, wallet_username: walletUsername });
 }
 
 export function continueGoogleOnly() {

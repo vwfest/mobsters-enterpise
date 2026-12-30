@@ -19,14 +19,16 @@ import {
 import { decodeStellarPublicKey, isCrossSiteWrite } from "./_lib/auth.js";
 import { readGoogleSession } from "./_lib/googleJwt.js";
 import { sbPatchReturning, sbSelect } from "./_lib/store.js";
-import { importSeedForSigning, loadCustodial } from "./_lib/custody.js";
-import { TESTNET_PASSPHRASE } from "./_lib/txGuard.js";
+import { decryptSeed, importSeedForSigning, loadCustodial } from "./_lib/custody.js";
+import { TESTNET_PASSPHRASE, decodeAccountId } from "./_lib/txGuard.js";
 import {
   DAILY_PACK_CAP,
   PACK_LABEL,
   attachPackSignature,
   buildPackTransfer,
+  buildTrustlineTx,
   decodeStellarSecret,
+  hasTestUsdcTrustline,
   inspectPackEnvelope,
   packSignatureBase,
 } from "./_lib/starterPack.js";
@@ -85,6 +87,45 @@ export function createStarterPackHandler(deps: StarterDeps = {}) {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const limiter = deps.rateLimiter ?? limiterDefault;
 
+  async function ensureTrustline(sub: string, account: string): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+    const env = getEnv();
+    const config = getSupabaseConfig(env);
+    const load = async () => {
+      const r = await fetchImpl(HORIZON_URL + "/accounts/" + account, { headers: { Accept: "application/json" } }).catch(() => null);
+      if (!r || !r.ok) return null;
+      return (await r.json().catch(() => null)) as Record<string, unknown> | null;
+    };
+    const acc = await load();
+    if (!acc) return { ok: false, status: 502, error: "Testnet is unavailable." };
+    if (hasTestUsdcTrustline(acc)) return { ok: true };
+    const seqStr = acc.sequence;
+    if (!config || typeof seqStr !== "string" || !/^[0-9]{1,20}$/.test(seqStr)) return { ok: false, status: 502, error: "Testnet is unavailable." };
+    const row = await loadCustodial(fetchImpl, config, sub).catch(() => null);
+    if (!row || row.public_key !== account) return { ok: false, status: 409, error: "No Testnet account to receive the starter pack." };
+    const seed = await decryptSeed(env as { ME_CUSTODY_KEY?: string }, sub, row).catch(() => null);
+    const raw = decodeAccountId(account);
+    if (!seed || !raw) return { ok: false, status: 503, error: "Starter packs are not set up yet." };
+    try {
+      const unsigned = buildTrustlineTx({ account, sequence: BigInt(seqStr), nowSec: Math.floor(now() / 1000), networkPassphrase: TESTNET_PASSPHRASE });
+      const base = await packSignatureBase(unsigned, TESTNET_PASSPHRASE);
+      if (!base) return { ok: false, status: 500, error: "Could not prepare the Test USDC trustline." };
+      const key = await importSeedForSigning(seed, raw);
+      const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", key, base as BufferSource));
+      const signed = attachPackSignature(unsigned, raw, sig);
+      if (!signed) return { ok: false, status: 500, error: "Could not prepare the Test USDC trustline." };
+      await fetchImpl(HORIZON_URL + "/transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ tx: signed }).toString(),
+      }).catch(() => null);
+      const after = await load();
+      if (after && hasTestUsdcTrustline(after)) return { ok: true };
+      return { ok: false, status: 502, error: "Could not add the Test USDC trustline. Please try again." };
+    } finally {
+      seed.fill(0);
+    }
+  }
+
   return async function starterPackHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
     applySecurityHeaders(req, res);
     res.setHeader("Cache-Control", "no-store");
@@ -109,15 +150,10 @@ export function createStarterPackHandler(deps: StarterDeps = {}) {
     let kind: "custodial" | "wallet" = "custodial";
     let existing: Record<string, unknown> | undefined;
     try {
-      const rows = await sbSelect(fetchImpl, config, "me_usernames", "select=wallet_address&google_user_id=eq." + sub + "&limit=1");
-      const w = (rows[0] as Record<string, unknown> | undefined)?.wallet_address;
-      if (typeof w === "string" && decodeStellarPublicKey(w)) {
-        recipient = w;
-        kind = "wallet";
-      } else {
-        const c = await loadCustodial(fetchImpl, config, sub);
-        if (c?.funded_at) recipient = c.public_key;
-      }
+      // Separate identities: a Google player's starter pack always goes to the game-held
+      // Testnet account, never to a wallet that was linked in the past.
+      const c = await loadCustodial(fetchImpl, config, sub);
+      if (c?.funded_at) recipient = c.public_key;
       existing = (await sbSelect(fetchImpl, config, "me_starter_packs", "select=status,tx_hash,updated_at,valid_until&google_user_id=eq." + sub + "&limit=1"))[0] as Record<string, unknown> | undefined;
     } catch {
       return sendJson(res, 502, { error: "Starter pack service unavailable." });
@@ -170,6 +206,12 @@ export function createStarterPackHandler(deps: StarterDeps = {}) {
     }
     if (claimed) return sendJson(res, 409, { error: "This Google account already received its starter pack.", label: PACK_LABEL });
     if (!recipient) return sendJson(res, 409, { error: "No Testnet account or linked wallet to receive the starter pack." });
+    // A friendbot-funded custodial account has no Test USDC trustline, and the SAC
+    // transfer fails without one. Add it (signed by the game-held account) before reserving.
+    if (kind === "custodial") {
+      const ready = await ensureTrustline(sub, recipient);
+      if (!ready.ok) return sendJson(res, ready.status, { error: ready.error });
+    }
 
     const seed = decodeStellarSecret(env.ME_DISTRIBUTOR_SECRET);
     if (!seed) return sendJson(res, 503, { error: "Starter packs are not set up yet." });
@@ -230,8 +272,7 @@ export function createStarterPackHandler(deps: StarterDeps = {}) {
       // a new pack to a now-dormant custodial account. The player can retry the unsent pack.
       if (kind === "custodial") {
         const latest = await sbSelect(fetchImpl, config, "me_usernames", "select=wallet_address&google_user_id=eq." + sub + "&limit=1").catch(() => null);
-        const owner = latest?.[0] as Record<string, unknown> | undefined;
-        if (!latest || (owner && typeof owner.wallet_address === "string")) {
+        if (!latest) {
           await setStatus("failed", null);
           return sendJson(res, 409, { error: "Your account changed before the starter pack was sent. Please try again." });
         }

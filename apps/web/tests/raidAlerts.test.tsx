@@ -65,7 +65,7 @@ describe("raid alerts", () => {
     w.attackHistory = [copy(base, "third-hit"), ...w.attackHistory];
     const next = collectRaidAlerts({ mode: "play", world: w });
     expect(unreadAlerts(next, loadReadAlerts("play", me)).map((a) => a.key)).toEqual(["third-hit"]);
-    expect(renderToStaticMarkup(<Root location={{ pathname: "/play", hash: "" }} />)).toContain("raid-alerts-btn");
+    expect(renderToStaticMarkup(<Root location={{ pathname: "/judges", hash: "" }} />)).toContain("raid-alerts-btn");
   });
 
   it("merges matching live attacks by profile or wallet id and deduplicates", () => {

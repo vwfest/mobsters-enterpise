@@ -16,6 +16,9 @@ interface FloatingHudProps {
   onOpenLive: () => void;
   wallet: WalletSession;
   onOpenWallet: () => void;
+  /** "google" or "wallet": which sign-in is active on /play. */
+  signedInAs?: "google" | "wallet" | null;
+  onSignOut?: () => void;
   alerts?: React.ReactNode;
 }
 
@@ -29,6 +32,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   onOpenLive,
   wallet,
   onOpenWallet,
+  signedInAs,
+  onSignOut,
   alerts,
 }) => {
   const roundRemaining = Math.max(0, view.roundEnd - view.now);
@@ -118,7 +123,12 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           <span>{roundRemaining > 0 ? formatDuration(roundRemaining) : "Ended"}</span>
         </div>
 
-        {wallet.connected && wallet.publicKey ? (
+        {signedInAs === "google" ? (
+          <span className="hud-wallet-btn connected" data-testid="hud-identity" title="Signed in with Google">
+            <span className="presence-dot online" aria-hidden="true" />
+            <span>Signed in with Google</span>
+          </span>
+        ) : wallet.connected && wallet.publicKey ? (
           <button
             type="button"
             className="hud-wallet-btn connected"
@@ -127,7 +137,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             data-testid="hud-wallet-btn"
           >
             <span className="presence-dot online" aria-hidden="true" />
-            <span className="mono">{shortenAddress(wallet.publicKey)}</span>
+            <span className="mono">{signedInAs === "wallet" ? "Wallet " : ""}{shortenAddress(wallet.publicKey)}</span>
           </button>
         ) : (
           <button
@@ -139,6 +149,11 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           >
             <span aria-hidden="true">◈</span>
             <span>Connect Wallet</span>
+          </button>
+        )}
+        {signedInAs && onSignOut && (
+          <button type="button" className="hud-wallet-btn" onClick={onSignOut} data-testid="hud-signout" title="Sign out">
+            Sign out
           </button>
         )}
 

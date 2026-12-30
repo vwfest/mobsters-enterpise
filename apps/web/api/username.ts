@@ -99,9 +99,6 @@ export function createUsernameHandler(deps: AuthDeps = {}) {
     if (!session && googleSub) {
       // The browser remembers a wallet, but its verified session expired. Do not create
       // a separate Google profile; this untrusted hint can only prevent a write.
-      if (parsed.data.wallet_hint) {
-        return sendJson(res, 409, { error: "Verify your existing wallet with Freighter first." });
-      }
       const gcheck = validateUsername(parsed.data.username);
       if (!gcheck.ok) return sendJson(res, 400, { error: gcheck.error });
       try {

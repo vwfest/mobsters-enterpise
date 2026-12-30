@@ -200,7 +200,7 @@ async function jwt(k: Awaited<ReturnType<typeof makeKey>>, claims: Record<string
   return h + "." + p + "." + b64url(sig);
 }
 function mockRes() {
-  let statusCode = 200; let body: any = null; const headers: Record<string, string> = {};
+  let statusCode = 200; let body: any = null; const headers: Record<string, string | string[]> = {};
   const res: ApiResponse = { setHeader(n, v) { headers[n.toLowerCase()] = v; }, status(c) { statusCode = c; return res; }, json(p) { body = p; }, end() {} };
   return { res, get statusCode() { return statusCode; }, get body() { return body; } };
 }
