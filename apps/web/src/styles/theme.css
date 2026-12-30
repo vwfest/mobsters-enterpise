@@ -2256,3 +2256,10 @@ body::before {
 .boost-glow.both { color: #fff3c4; text-shadow: 0 0 6px #ff4d4d, 0 0 10px #2ec4b6, 0 0 16px #3a86ff; }
 .bounty-cooldown-row { display: flex; flex-wrap: wrap; gap: 8px; } .bounty-cooldown-row .bounty-cooldown { flex: 1 1 140px; }
 .bounty-cooldown-row { display: flex; flex-wrap: wrap; gap: 8px; } .bounty-cooldown-row .bounty-cooldown { flex: 1 1 140px; }
+
+/* Required username gate */
+.username-gate { z-index: 95; }
+.username-gate-card { max-width: 440px; display: flex; flex-direction: column; gap: 10px; }
+.username-gate-step { display: flex; flex-direction: column; gap: 8px; }
+.deposit-cap-note { font-size: 12px; margin-top: 6px; opacity: 0.85; }
+.username-gate .btn:not(.btn-gold) { background: transparent; color: var(--gold-bright, #f0c36a); border-color: rgba(240,195,106,0.45); }

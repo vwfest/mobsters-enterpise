@@ -15,6 +15,17 @@ import { ProfileModal } from "./components/ProfileModal";
 import { TargetsPanel } from "./components/TargetsPanel";
 import { TermsBanner } from "./components/TermsBanner";
 import { WalletModal } from "./components/WalletModal";
+import { UsernameGate } from "./components/UsernameGate";
+import { canDeposit, mergeCapSnapshot, type CapSnapshot } from "./engine/depositCap";
+import { fetchDepositCap, loadLocalCap, recordDeposit, saveLocalCap, CAP_STORAGE_KEY } from "./engine/depositCapClient";
+import {
+  canSignMessages,
+  fetchAccount,
+  signInWithWallet,
+  signOutWallet,
+  SIGNED_OUT,
+  type AccountState,
+} from "./engine/account";
 import {
   formatUsdc,
   PROJECT_NAME,
@@ -90,15 +101,13 @@ import {
   resetJudgesDemo, saveJudgesChecklist, saveJudgesWorld, type JudgesStep,
 } from "./engine/judgesDemo";
 import {
-  aliasWalletSelf,
-  bindAttackIdsToWallet,
+  aliasSelfOpaque,
+  bindAttackIdsToOpaque,
   clearWalletSession,
   linkPublicAddress,
-  liveSyncPlayerId,
   loadWalletSession,
   saveWalletSession,
   sessionFromFreighter,
-  shortenAddress,
   DISCONNECTED_WALLET,
   type WalletSession,
 } from "./engine/wallet";
@@ -142,6 +151,22 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [freighterBusy, setFreighterBusy] = useState(false);
   const [freighterError, setFreighterError] = useState<string | null>(null);
+  const [account, setAccount] = useState<AccountState>(SIGNED_OUT);
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const liveReady = account.authenticated && Boolean(account.username);
+  const liveReadyRef = useRef(liveReady);
+  const [capSnap, setCapSnap] = useState<CapSnapshot | null>(null);
+  const capRef = useRef<CapSnapshot | null>(null);
+  const applyCap = (incoming: CapSnapshot | null) => {
+    if (!incoming) return;
+    const merged = mergeCapSnapshot(capRef.current, incoming);
+    capRef.current = merged;
+    setCapSnap(merged);
+  };
+  liveReadyRef.current = liveReady;
 
   useEffect(() => {
     if (judges) saveJudgesWorld(world);
@@ -243,10 +268,10 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       const networkMode = "sandbox" as const;
 
       const [hbRes, presRes, atkRes] = await Promise.all([
-        activeEnt
+        activeEnt && liveReadyRef.current
           ? postPresenceHeartbeat({
-              player_id: liveSyncPlayerId(activeEnt.id, walletRef.current),
-              enterprise_name: activeEnt.name,
+              player_id: accountRef.current.playerId ?? activeEnt.id,
+              enterprise_name: accountRef.current.username ?? activeEnt.name,
               rank_tier: computeRankTier(activeEnt),
               network_mode: networkMode,
             })
@@ -276,7 +301,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       cancelled = true;
       window.clearInterval(remoteTimer);
     };
-  }, [world.activeProfileId, wallet.connected, wallet.publicKey, judges]);
+  }, [world.activeProfileId, wallet.connected, wallet.publicKey, judges, liveReady]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -312,11 +337,11 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     const localView = buildPresenceView(world, prunePresence(presenceBeats, world), presenceNowMs);
     return mergeRemotePresenceIntoView(
       localView,
-      aliasWalletSelf(remotePlayers, world.activeProfileId, wallet),
+      aliasSelfOpaque(remotePlayers, world.activeProfileId, account.playerId),
       presenceNowMs,
       world.activeProfileId
     );
-  }, [world, presenceBeats, presenceNowMs, remotePlayers, wallet]);
+  }, [world, presenceBeats, presenceNowMs, remotePlayers, account.playerId]);
 
   const mergedAttackHistory = useMemo(
     () => mergeAttackHistory(world.attackHistory ?? [], remoteAttacks),
@@ -333,8 +358,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     world,
     remote: judges ? [] : remoteAttacks,
     live: !judges && syncStatus === "live",
-    liveId: judges ? undefined : liveSyncPlayerId(world.activeProfileId, wallet),
-  }), [judges, world.activeProfileId, world.attackHistory, remoteAttacks, syncStatus, wallet]);
+    liveId: judges ? undefined : account.playerId ?? undefined,
+  }), [judges, world.activeProfileId, world.attackHistory, remoteAttacks, syncStatus, account.playerId]);
 
   const playableProfiles = useMemo(
     () =>
@@ -387,7 +412,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       }
       saveWalletSession(session);
       setWallet(session);
-      pushToast("success", "Wallet Connected", `${shortenAddress(session.publicKey)} linked to Live Sync.`);
+      pushToast("success", "Wallet Connected", "Verify wallet ownership to choose your username.");
     } finally {
       setFreighterBusy(false);
     }
@@ -401,7 +426,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     }
     setWallet(session);
     setFreighterError(null);
-    pushToast("success", "Wallet Linked", `${shortenAddress(session.publicKey)} linked to Live Sync.`);
+    pushToast("success", "Wallet Linked", "Public address linked for local viewing only.");
     return { ok: true };
   };
 
@@ -417,6 +442,97 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     if (judges) return;
     setFreighterError(null);
     setWalletModalOpen(true);
+  };
+
+  useEffect(() => {
+    if (judges) return;
+    let cancelled = false;
+    if (!wallet.connected) {
+      setAccount(SIGNED_OUT);
+      return;
+    }
+    void fetchAccount().then((st) => {
+      if (!cancelled) setAccount(st);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [wallet.connected, wallet.publicKey, judges]);
+
+  const handleSignIn = async () => {
+    const w = walletRef.current;
+    if (judges || !w.connected || !w.publicKey) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    const res = await signInWithWallet(w.publicKey);
+    setAuthBusy(false);
+    if (res.ok && res.state) setAccount(res.state);
+    else setAuthError(res.error ?? "Sign-in failed.");
+  };
+
+  const handleClaimed = (username: string, playerId: string | null) => {
+    setAccount((prev) => ({ ...prev, configured: true, authenticated: true, username, playerId: playerId ?? prev.playerId }));
+    pushToast("success", "Username Claimed", "You are now known as " + username + ".");
+  };
+
+  const handleGateDisconnect = () => {
+    void signOutWallet();
+    setAccount(SIGNED_OUT);
+    handleDisconnectWallet();
+  };
+
+  // Website-only $1,000 per-round deposit cap: refresh from the server (contract events
+  // preferred) and follow updates from other tabs.
+  useEffect(() => {
+    if (judges) return;
+    let cancelled = false;
+    const refresh = async () => {
+      const localRound = worldRef.current.roundId;
+      if (liveReadyRef.current) {
+        const remote = await fetchDepositCap();
+        if (!cancelled && remote) {
+          applyCap(remote);
+          return;
+        }
+      }
+      if (!cancelled) {
+        const local = loadLocalCap(localRound);
+        if (capRef.current && capRef.current.roundId !== localRound) capRef.current = null;
+        applyCap(local);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void refresh();
+    }, 30_000);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === CAP_STORAGE_KEY && !liveReadyRef.current) applyCap(loadLocalCap(worldRef.current.roundId));
+    };
+    const onFocus = () => void refresh();
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [judges, liveReady, world.roundId]);
+
+  const handleDepositRecorded = (amount: bigint) => {
+    if (judges) return;
+    const roundId = worldRef.current.roundId;
+    const base = capRef.current && (liveReadyRef.current || capRef.current.roundId === roundId)
+      ? capRef.current
+      : { roundId, deposited: 0n, version: 0 };
+    const next = { roundId: base.roundId, deposited: base.deposited + amount, version: base.version + 1 };
+    capRef.current = next;
+    setCapSnap(next);
+    if (liveReadyRef.current) {
+      void recordDeposit(amount).then((r) => applyCap(r));
+    } else {
+      saveLocalCap(next);
+    }
   };
 
   const resetJudges = () => {
@@ -501,9 +617,14 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             onNavigate={navigate}
             wallet={wallet}
             onOpenWallet={openWalletModal}
+            depositCap={judges ? undefined : { deposited: capSnap?.deposited ?? 0n, roundId: capSnap?.roundId ?? world.roundId }}
             onDeposit={(amt) =>
               runAction(() => {
+                if (!judges && !canDeposit(capRef.current?.deposited ?? 0n, amt)) {
+                  throw new Error("Round limit reached ($1,000). Deposits reset when a new round starts.");
+                }
                 setWorld((w) => depositCash(w, w.activeProfileId, amt));
+                if (!judges) handleDepositRecorded(amt);
                 pushToast("success", "Deposit Complete", `Added ${formatUsdc(amt)} to your vault.`);
               })
             }
@@ -577,13 +698,15 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                 const newestAttack = res.world.attackHistory?.[0];
                 completeJudgesStep(targetId === current.botThiefId ? "thief" : "raid");
                 if (newestAttack && !judges) {
-                  void postAttackRecord(
-                    bindAttackIdsToWallet(newestAttack, current.activeProfileId, walletRef.current),
-                    "sandbox",
-                    res.world.now - Math.floor(Date.now() / 1000)
-                  ).then((syncRes) => {
-                    if (syncRes.mode === "live") setSyncStatus("live");
-                  });
+                  if (liveReadyRef.current) {
+                    void postAttackRecord(
+                      bindAttackIdsToOpaque(newestAttack, current.activeProfileId, accountRef.current.playerId),
+                      "sandbox",
+                      res.world.now - Math.floor(Date.now() / 1000)
+                    ).then((syncRes) => {
+                      if (syncRes.mode === "live") setSyncStatus("live");
+                    });
+                  }
                 }
                 if (res.outcome.jackpotPayout > 0n) {
                   pushToast(
@@ -741,6 +864,21 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         }}
         wallet={wallet}
         onOpenWallet={openWalletModal}
+      />
+
+      <UsernameGate
+        open={!judges && wallet.connected && account.configured && !liveReady}
+        walletConnected={!judges && wallet.connected}
+        freighterMode={wallet.mode === "freighter"}
+        canSign={canSignMessages()}
+        authenticated={account.authenticated}
+        busy={authBusy}
+        error={authError}
+        onSignIn={() => {
+          void handleSignIn();
+        }}
+        onClaimed={handleClaimed}
+        onDisconnect={handleGateDisconnect}
       />
 
       <WalletModal

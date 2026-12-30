@@ -4,7 +4,6 @@ import {
   getClientIp,
   getSupabaseConfig,
   parseJsonBody,
-  readEnv,
   readQueryParam,
   sendJson,
   validateEnterpriseName,
@@ -15,6 +14,20 @@ import {
   type ApiResponse,
   type HandlerDeps,
 } from "./_lib/supabase.js";
+import {
+  deriveKey,
+  isCrossSiteWrite,
+  opaqueIdFor,
+  readAuthEnv,
+  readSession,
+  scrubAddresses,
+  type AuthEnv,
+} from "./_lib/auth.js";
+import { loadUsernames, usernameForWallet } from "./_lib/store.js";
+
+export interface PresenceDeps extends Omit<HandlerDeps, "env"> {
+  env?: () => AuthEnv;
+}
 
 const MAX_BODY_BYTES = 4096;
 const READ_LIMIT_PER_MIN = 180;
@@ -24,6 +37,7 @@ const WINDOW_MS = 60_000;
 export interface PresenceRecord {
   player_id: string;
   enterprise_name: string;
+  username?: string | null;
   rank_tier: number;
   network_mode: "testnet" | "sandbox";
   last_seen_at: string;
@@ -51,8 +65,8 @@ export function sanitizePresenceRow(raw: unknown): PresenceRecord | null {
   };
 }
 
-export function createPresenceHandler(deps: HandlerDeps = {}) {
-  const getEnv = deps.env ?? readEnv;
+export function createPresenceHandler(deps: PresenceDeps = {}) {
+  const getEnv = deps.env ?? readAuthEnv;
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const now = deps.now ?? Date.now;
   const limiter = deps.rateLimiter ?? defaultRateLimiter;
@@ -120,9 +134,26 @@ export function createPresenceHandler(deps: HandlerDeps = {}) {
         }
 
         const rows = (await upstream.json()) as unknown;
-        const players: PresenceRecord[] = Array.isArray(rows)
+        const base: PresenceRecord[] = Array.isArray(rows)
           ? rows.map(sanitizePresenceRow).filter((r): r is PresenceRecord => r !== null)
           : [];
+
+        // Never expose raw wallet addresses: map every stored id to a keyed opaque id
+        // and show the claimed username when there is one.
+        const idKey = await deriveKey(getEnv(), "opaque-id-v1");
+        const names = new Map<string, string>();
+        for (const u of await loadUsernames(fetchImpl, config)) names.set(u.wallet_address, u.username);
+        const players: PresenceRecord[] = [];
+        for (const r of base) {
+          const username = names.get(r.player_id) ?? null;
+          const shown = username ?? scrubAddresses(r.enterprise_name);
+          players.push({
+            ...r,
+            player_id: idKey ? await opaqueIdFor(idKey, r.player_id) : "p_unavailable",
+            enterprise_name: shown.trim() || "Syndicate",
+            username,
+          });
+        }
 
         sendJson(res, 200, { configured: true, mode: "live", players });
       } catch {
@@ -167,6 +198,32 @@ export function createPresenceHandler(deps: HandlerDeps = {}) {
       last_seen_at: new Date(now()).toISOString(),
     };
 
+    if (config) {
+      if (isCrossSiteWrite(req)) {
+        sendJson(res, 403, { error: "Cross-site request blocked." });
+        return;
+      }
+      const session = await readSession(req, getEnv(), now());
+      if (!session) {
+        sendJson(res, 401, { error: "Sign in with your wallet to appear in Live Sync." });
+        return;
+      }
+      let username: string | null;
+      try {
+        username = await usernameForWallet(fetchImpl, config, session.w);
+      } catch {
+        sendJson(res, 502, { configured: true, mode: "error", error: "Presence service unavailable." });
+        return;
+      }
+      if (!username) {
+        sendJson(res, 403, { error: "Choose a username before playing live.", needs_username: true });
+        return;
+      }
+      // Identity comes from the verified session, never from the request body.
+      record.player_id = session.w;
+      record.enterprise_name = username;
+    }
+
     if (!config) {
       sendJson(res, 200, { configured: false, mode: "local", synced: false, player: record });
       return;
@@ -189,7 +246,13 @@ export function createPresenceHandler(deps: HandlerDeps = {}) {
         return;
       }
 
-      sendJson(res, 200, { configured: true, mode: "live", synced: true, player: record });
+      const idKey = await deriveKey(getEnv(), "opaque-id-v1");
+      sendJson(res, 200, {
+        configured: true,
+        mode: "live",
+        synced: true,
+        player: { ...record, player_id: idKey ? await opaqueIdFor(idKey, record.player_id) : "p_unavailable" },
+      });
     } catch {
       sendJson(res, 502, { configured: true, mode: "error", error: "Presence service unavailable." });
     }

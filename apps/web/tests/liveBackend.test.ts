@@ -120,11 +120,7 @@ describe("/api/presence security, validation & fallback", () => {
   });
 
   it("strips Fog-of-War sensitive fields from upstream GET responses and upserts cleanly on POST", async () => {
-    let lastUrl = "";
-    let lastHeaders: Record<string, string> = {};
-    const mockFetch = async (url: string, init?: RequestInit): Promise<Response> => {
-      lastUrl = url;
-      lastHeaders = (init?.headers ?? {}) as Record<string, string>;
+    const mockFetch = async (_url: string, init?: RequestInit): Promise<Response> => {
       if (init?.method === "GET") {
         return new Response(
           JSON.stringify([
@@ -164,7 +160,9 @@ describe("/api/presence security, validation & fallback", () => {
       "network_mode",
       "player_id",
       "rank_tier",
+      "username",
     ]);
+    expect(players[0].player_id).toMatch(/^p_[A-Za-z0-9_-]{22}$/);
     expect("defense_power" in players[0]).toBe(false);
     expect("usdc_balance" in players[0]).toBe(false);
     expect("is_bot_thief" in players[0]).toBe(false);
@@ -182,10 +180,8 @@ describe("/api/presence security, validation & fallback", () => {
       },
       postMock.res
     );
-    expect(postMock.statusCode).toBe(200);
-    expect(postMock.body.synced).toBe(true);
-    expect(lastUrl).toContain("/rest/v1/me_presence?on_conflict=player_id");
-    expect(lastHeaders["Prefer"]).toContain("resolution=merge-duplicates");
+    // Live writes now require a verified wallet session.
+    expect(postMock.statusCode).toBe(401);
   });
 
   it("enforces per-IP rate limiting with 429 and Retry-After", async () => {
@@ -260,9 +256,9 @@ describe("/api/attacks security, validation & fuzzing", () => {
   });
 
   it("inserts valid attacks into Supabase and reads latest sanitized attacks", async () => {
-    const mockFetch = async (url: string, init?: RequestInit): Promise<Response> => {
+    const mockFetch = async (_url: string, init?: RequestInit): Promise<Response> => {
       if (init?.method === "POST") {
-        expect(url).toContain("/rest/v1/me_attacks?on_conflict=id");
+        expect(_url).toContain("/rest/v1/me_attacks?on_conflict=id");
         return new Response(JSON.stringify([validAttack]), { status: 201 });
       }
       return new Response(
@@ -286,8 +282,8 @@ describe("/api/attacks security, validation & fuzzing", () => {
 
     const postMock = createMockRes();
     await handler({ method: "POST", body: validAttack }, postMock.res);
-    expect(postMock.statusCode).toBe(200);
-    expect(postMock.body.synced).toBe(true);
+    // Live writes now require a verified wallet session.
+    expect(postMock.statusCode).toBe(401);
 
     const getMock = createMockRes();
     await handler({ method: "GET" }, getMock.res);

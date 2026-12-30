@@ -1,3 +1,4 @@
+import { hideAddresses } from "../engine/account";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatUsdc } from "../engine/constants";
@@ -16,7 +17,7 @@ export const RaidAlertList: React.FC<{ alerts: RaidAlert[]; read: string[]; now:
       {alerts.map((a) => (
         <li key={a.key} className={"raid-alert" + (seen.has(a.key) ? "" : " unread")}>
           <div className="raid-alert-top">
-            <strong>{a.attackerName}</strong>
+            <strong>{hideAddresses(a.attackerName)}</strong>
             <span className={a.won ? "emerald" : "crimson"}>{a.won ? "Won · Defended" : "Lost · Raided"}</span>
           </div>
           <div className="raid-alert-meta">

@@ -260,3 +260,27 @@ export function aliasWalletSelf<T extends { player_id: string }>(
   if (bound === profileId) return players;
   return players.map((p) => (p.player_id === bound ? { ...p, player_id: profileId } : p));
 }
+
+/** Maps the viewer's own opaque Live Sync id back to the local profile id so "self" is recognised. */
+export function aliasSelfOpaque<T extends { player_id: string }>(
+  players: T[],
+  profileId: string,
+  opaqueId: string | null | undefined
+): T[] {
+  if (!opaqueId) return players;
+  return players.map((p) => (p.player_id === opaqueId ? { ...p, player_id: profileId } : p));
+}
+
+/** Rewrites the local profile's ids in an outgoing attack record to the viewer's opaque Live Sync id. */
+export function bindAttackIdsToOpaque<T extends { attackerId: string; defenderId: string }>(
+  entry: T,
+  profileId: string,
+  opaqueId: string | null | undefined
+): T {
+  if (!opaqueId) return entry;
+  return {
+    ...entry,
+    attackerId: entry.attackerId === profileId ? opaqueId : entry.attackerId,
+    defenderId: entry.defenderId === profileId ? opaqueId : entry.defenderId,
+  };
+}

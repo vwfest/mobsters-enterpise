@@ -7,7 +7,6 @@ import {
   getClientIp,
   getSupabaseConfig,
   parseJsonBody,
-  readEnv,
   readQueryParam,
   sendJson,
   validateEnterpriseName,
@@ -19,6 +18,22 @@ import {
   type ApiResponse,
   type HandlerDeps,
 } from "./_lib/supabase.js";
+import {
+  deriveKey,
+  isCrossSiteWrite,
+  opaqueIdFor,
+  readAuthEnv,
+  readSession,
+  type AuthEnv,
+} from "./_lib/auth.js";
+import { loadUsernames, usernameForWallet } from "./_lib/store.js";
+import { publicName, publicRecordId } from "./_lib/publicIds.js";
+
+const OPAQUE_RE = /^p_[A-Za-z0-9_-]{22}$/;
+
+export interface AttacksDeps extends Omit<HandlerDeps, "env"> {
+  env?: () => AuthEnv;
+}
 
 const MAX_BODY_BYTES = 12_288;
 const READ_LIMIT_PER_MIN = 180;
@@ -142,8 +157,8 @@ export function sanitizeAttackRow(raw: unknown): AttackRecord | null {
   };
 }
 
-export function createAttacksHandler(deps: HandlerDeps = {}) {
-  const getEnv = deps.env ?? readEnv;
+export function createAttacksHandler(deps: AttacksDeps = {}) {
+  const getEnv = deps.env ?? readAuthEnv;
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const now = deps.now ?? Date.now;
   const limiter = deps.rateLimiter ?? defaultRateLimiter;
@@ -212,9 +227,33 @@ export function createAttacksHandler(deps: HandlerDeps = {}) {
         }
 
         const rows = (await upstream.json()) as unknown;
-        const attacks: AttackRecord[] = Array.isArray(rows)
+        const base: AttackRecord[] = Array.isArray(rows)
           ? rows.map(sanitizeAttackRow).filter((r): r is AttackRecord => r !== null)
           : [];
+
+        // Public projection: opaque ids + usernames, never raw wallet addresses.
+        const env = getEnv();
+        const idKey = await deriveKey(env, "opaque-id-v1");
+        const byWallet = new Map<string, string>();
+        const byOpaque = new Map<string, string>();
+        for (const u of await loadUsernames(fetchImpl, config)) {
+          byWallet.set(u.wallet_address, u.username);
+          if (idKey) byOpaque.set(await opaqueIdFor(idKey, u.wallet_address), u.username);
+        }
+        const pubId = async (stored: string) =>
+          OPAQUE_RE.test(stored) ? stored : idKey ? await opaqueIdFor(idKey, stored) : "p_unavailable";
+        const uname = (stored: string) => byWallet.get(stored) ?? byOpaque.get(stored) ?? null;
+        const attacks: AttackRecord[] = [];
+        for (const r of base) {
+          attacks.push({
+            ...r,
+            id: await publicRecordId(env, r.id),
+            attacker_id: await pubId(r.attacker_id),
+            defender_id: await pubId(r.defender_id),
+            attacker_name: publicName(uname(r.attacker_id), r.attacker_name, "Syndicate"),
+            defender_name: publicName(uname(r.defender_id), r.defender_name, "Syndicate"),
+          });
+        }
 
         sendJson(res, 200, { configured: true, mode: "live", attacks });
       } catch {
@@ -300,6 +339,37 @@ export function createAttacksHandler(deps: HandlerDeps = {}) {
       tx_hash: txHash.value,
     };
 
+    if (config) {
+      if (isCrossSiteWrite(req)) {
+        sendJson(res, 403, { error: "Cross-site request blocked." });
+        return;
+      }
+      const session = await readSession(req, getEnv(), now());
+      if (!session) {
+        sendJson(res, 401, { error: "Sign in with your wallet to post attacks." });
+        return;
+      }
+      let username: string | null;
+      try {
+        username = await usernameForWallet(fetchImpl, config, session.w);
+      } catch {
+        sendJson(res, 502, { configured: true, mode: "error", error: "Attacks service unavailable." });
+        return;
+      }
+      if (!username) {
+        sendJson(res, 403, { error: "Choose a username before playing live.", needs_username: true });
+        return;
+      }
+      // The attacker is always the verified session wallet; the body cannot spoof it.
+      if (record.defender_id === session.w) {
+        sendJson(res, 400, { error: "attacker_id and defender_id must differ." });
+        return;
+      }
+      record.attacker_id = session.w;
+      record.attacker_name = username;
+      record.id = await publicRecordId(getEnv(), record.id);
+    }
+
     if (!config) {
       sendJson(res, 200, { configured: false, mode: "local", synced: false, attack: record });
       return;
@@ -322,7 +392,21 @@ export function createAttacksHandler(deps: HandlerDeps = {}) {
         return;
       }
 
-      sendJson(res, 200, { configured: true, mode: "live", synced: true, attack: record });
+      const env = getEnv();
+      const idKey = await deriveKey(env, "opaque-id-v1");
+      const pub = async (stored: string) =>
+        OPAQUE_RE.test(stored) ? stored : idKey ? await opaqueIdFor(idKey, stored) : "p_unavailable";
+      sendJson(res, 200, {
+        configured: true,
+        mode: "live",
+        synced: true,
+        attack: {
+          ...record,
+          attacker_id: await pub(record.attacker_id),
+          defender_id: await pub(record.defender_id),
+          defender_name: publicName(null, record.defender_name, "Syndicate"),
+        },
+      });
     } catch {
       sendJson(res, 502, { configured: true, mode: "error", error: "Attacks service unavailable." });
     }

@@ -1,5 +1,6 @@
 import React from "react";
 import { formatCooldown, type FogOfWarView } from "../engine/gameEngine";
+import { hideAddresses } from "../engine/account";
 
 interface BoostNameProps {
   view: FogOfWarView;
@@ -25,6 +26,7 @@ export const BoostName: React.FC<BoostNameProps> = ({ view, id, name, showTimer 
   const parts: string[] = [];
   if (atk > 0) parts.push("Attack boost " + formatCooldown(atk));
   if (def > 0) parts.push("Defense boost " + formatCooldown(def));
+  name = hideAddresses(name);
   const tip = showTimer && parts.length > 0 ? parts.join(" · ") : undefined;
   if (!cls) return <>{name}</>;
   return (

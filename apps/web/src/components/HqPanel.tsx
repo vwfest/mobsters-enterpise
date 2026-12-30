@@ -6,6 +6,13 @@ import { ShieldArt, VaultArt } from "./Icons";
 import { HqTurnRegen } from "./TurnRegen";
 import { HomeSummary } from "./HomeSummary";
 import { shortenAddress, walletModeLabel, type WalletSession } from "../engine/wallet";
+import {
+  ROUND_LIMIT_LABEL,
+  clampDeposit,
+  formatUsdcShort,
+  isCapReached,
+  remainingRoom,
+} from "../engine/depositCap";
 
 interface HqPanelProps {
   view: FogOfWarView;
@@ -17,6 +24,8 @@ interface HqPanelProps {
   onNavigate: (page: PageKey) => void;
   wallet: WalletSession;
   onOpenWallet: () => void;
+  /** Website-only round deposit cap (omitted in the judges demo). */
+  depositCap?: { deposited: bigint; roundId: number } | null;
 }
 
 const VAULT_PRESETS = [
@@ -35,9 +44,14 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   onNavigate,
   wallet,
   onOpenWallet,
+  depositCap,
 }) => {
   const [selectedAmt, setSelectedAmt] = useState<bigint>(25n * ONE_USDC);
   const ent = view.myEnterprise;
+  const capActive = Boolean(depositCap);
+  const depositedThisRound = depositCap ? depositCap.deposited : 0n;
+  const capReached = capActive && isCapReached(depositedThisRound);
+  const depositAmt = capActive ? clampDeposit(depositedThisRound, selectedAmt) : selectedAmt;
   const roundEnded = view.now >= view.roundEnd;
   const shieldLeft = Math.max(0, ent.protectionUntil - view.now);
   const floorActive = view.myEffectivePower > view.myPowerRating;
@@ -240,20 +254,33 @@ export const HqPanel: React.FC<HqPanelProps> = ({
               type="button"
               className={`preset-btn ${selectedAmt === p.amount ? "selected" : ""}`}
               onClick={() => setSelectedAmt(p.amount)}
+              disabled={capActive && p.amount > remainingRoom(depositedThisRound)}
             >
               {p.label}
             </button>
           ))}
         </div>
 
+        {depositCap && (
+          <div className="deposit-cap-note" data-testid="deposit-cap-note">
+            {capReached
+              ? "You have deposited " + formatUsdcShort(depositCap.deposited) + " this round. The $1,000 round limit resets when a new round starts."
+              : "Round deposit room left: " + formatUsdcShort(remainingRoom(depositCap.deposited)) + " of $1,000 (withdrawals do not free up room)."}
+          </div>
+        )}
+
         <div className="hq-vault-actions">
           <button
             type="button"
             className="btn btn-gold"
-            disabled={roundEnded || ent.settled}
-            onClick={() => onDeposit(selectedAmt)}
+            disabled={roundEnded || ent.settled || capReached || depositAmt <= 0n}
+            onClick={() => {
+              if (capReached || depositAmt <= 0n) return;
+              onDeposit(depositAmt);
+            }}
+            data-testid="deposit-btn"
           >
-            Deposit {formatUsdc(selectedAmt)}
+            {capReached ? ROUND_LIMIT_LABEL : "Deposit " + formatUsdc(depositAmt)}
           </button>
           <button
             type="button"
