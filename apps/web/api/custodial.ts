@@ -40,6 +40,7 @@ import {
   transactionSignatureBase,
   validateAction,
 } from "./_lib/txGuard.js";
+import { TEST_USDC_ISSUER } from "./_lib/starterPack.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
 
 export const RPC_URL = "https://soroban-testnet.stellar.org";
@@ -187,8 +188,11 @@ const CONTRACT_ERRORS: Record<number, string> = {
 export function contractErrorText(simError: string): string {
   const m = /Error\(Contract, #(\d+)\)/.exec(simError);
   const code = m ? Number(m[1]) : null;
-  if (code !== null && CONTRACT_ERRORS[code]) return CONTRACT_ERRORS[code];
+  // Token (SAC) errors share the Contract error numbering: SAC #13 is a missing trustline,
+  // not the game's TargetProtected. Check the diagnostic text before mapping codes.
   if (/trustline entry is missing/i.test(simError)) return "Your Testnet account has no Test USDC trustline yet. Claim the starter pack first.";
+  if (/balance is not sufficient|insufficient balance/i.test(simError)) return "Not enough Test USDC. Claim the starter pack first.";
+  if (code !== null && CONTRACT_ERRORS[code]) return CONTRACT_ERRORS[code];
   return code !== null ? "The game rejected this action (contract error #" + code + ")." : "The game rejected this action.";
 }
 
@@ -258,7 +262,20 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
           hasEnterprise = null;
         }
       }
-      return sendJson(res, 200, { available: Boolean(row), funded: Boolean(row?.funded_at), has_enterprise: hasEnterprise });
+      let usdcBalance: string | null = null;
+      if (row?.funded_at) {
+        try {
+          const hr = await fetchImpl(HORIZON_URL + "/accounts/" + row.public_key, { headers: { Accept: "application/json" } });
+          if (hr.ok) {
+            const acc = (await hr.json()) as { balances?: Array<Record<string, unknown>> };
+            const b = (acc.balances ?? []).find((x) => x.asset_code === "USDC" && x.asset_issuer === TEST_USDC_ISSUER);
+            usdcBalance = b && typeof b.balance === "string" ? b.balance : "0";
+          }
+        } catch {
+          usdcBalance = null;
+        }
+      }
+      return sendJson(res, 200, { available: Boolean(row), funded: Boolean(row?.funded_at), has_enterprise: hasEnterprise, usdc_balance: usdcBalance });
     }
     if (!row) return sendJson(res, 409, { error: "No Testnet account yet. Sign in with Google again." });
     if (!row.funded_at) return sendJson(res, 409, { error: "Your Testnet account is still being funded. Try again shortly." });

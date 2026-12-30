@@ -44,3 +44,14 @@ describe("contract error text", () => {
     expect(contractErrorText("")).toBe("The game rejected this action.");
   });
 });
+
+describe("SAC error #13 is not TargetProtected", () => {
+  it("reports a missing trustline when the token reports Contract #13 with the trustline diagnostic", () => {
+    const msg = contractErrorText("HostError: Error(Contract, #13)\ntrustline entry is missing for account, GBNOHC...");
+    expect(msg).toMatch(/trustline/);
+    expect(msg).not.toMatch(/protected/);
+  });
+  it("still reports the shield for a game TargetProtected error", () => {
+    expect(contractErrorText("HostError: Error(Contract, #13)")).toMatch(/protected/);
+  });
+});

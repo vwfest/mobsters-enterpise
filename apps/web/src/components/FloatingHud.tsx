@@ -18,6 +18,8 @@ interface FloatingHudProps {
   onOpenWallet: () => void;
   /** "google" or "wallet": which sign-in is active on /play. */
   signedInAs?: "google" | "wallet" | null;
+  /** Google mode before an on-chain enterprise exists: hide local simulated stats. */
+  hideLocalStats?: boolean;
   onSignOut?: () => void;
   alerts?: React.ReactNode;
 }
@@ -33,6 +35,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   wallet,
   onOpenWallet,
   signedInAs,
+  hideLocalStats,
   onSignOut,
   alerts,
 }) => {
@@ -59,7 +62,8 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         {alerts}
       </div>
 
-      <div className="hud-metrics">
+      <div className="hud-metrics" data-local-stats={hideLocalStats ? "hidden" : undefined}>
+        {!hideLocalStats && (<>
         <button
           type="button"
           className="profile-switch-btn"
@@ -107,6 +111,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           </span>
         </div>
 
+        </>)}
         <button
           type="button"
           className="hud-pill hud-online-pill"

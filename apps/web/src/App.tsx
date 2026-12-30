@@ -188,6 +188,9 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const [googleMsg, setGoogleMsg] = useState<string | null>(null);
   const [custodialLive, setCustodialLive] = useState(false);
   const [googleEnterprise, setGoogleEnterprise] = useState<boolean | null>(null);
+  const [googleUsdc, setGoogleUsdc] = useState<string | null>(null);
+  const [statusTick, setStatusTick] = useState(0);
+  const refreshGoogleStatus = useCallback(() => setStatusTick((n) => n + 1), []);
   const [createBusy, setCreateBusy] = useState(false);
   const custodialLiveRef = useRef(false);
   const [rememberedWallet, setRememberedWallet] = useState<WalletProfile | null>(() => judges ? null : loadWalletProfile());
@@ -831,14 +834,21 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     }
     let cancelled = false;
     void fetchCustodialStatus().then((st) => {
-      if (!cancelled) setGoogleEnterprise(st.hasEnterprise);
+      if (!cancelled) {
+        setGoogleEnterprise(st.hasEnterprise);
+        setGoogleUsdc(st.usdcBalance);
+        if (st.available && st.funded) setCustodialLive(true);
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [judges, google.signedIn, google.username]);
+  }, [judges, google.signedIn, google.username, statusTick]);
 
-  const googleNeedsSyndicate = !judges && google.signedIn && !account.authenticated && googleEnterprise === false;
+  const googleMode = !judges && google.signedIn && !account.authenticated;
+  const googleNeedsSyndicate = googleMode && googleEnterprise !== true;
+  const googleUsdcStroops = (() => { if (googleUsdc === null || !/^[0-9]+(\.[0-9]{1,7})?$/.test(googleUsdc)) return null; const [w, f = ""] = googleUsdc.split("."); return BigInt(w) * 10_000_000n + BigInt(f.padEnd(7, "0")); })();
+  const googleCanCreate = googleEnterprise === false && googleUsdcStroops !== null && googleUsdcStroops >= 1_000_000_000n;
 
   const createGoogleSyndicate = async () => {
     if (createBusy) return;
@@ -942,6 +952,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         wallet={wallet}
         onOpenWallet={openWalletModal}
         signedInAs={judges ? null : google.signedIn ? "google" : account.authenticated ? "wallet" : null}
+        hideLocalStats={googleNeedsSyndicate}
         onSignOut={judges ? undefined : () => {
           if (google.signedIn) signGoogleOut();
           else handleGateDisconnect();
@@ -974,36 +985,17 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       )}
 
       {!judges && google.signedIn && Boolean(google.username) && (
-        <StarterPackClaim enabled={!judges && google.signedIn && Boolean(google.username)} />
+        <StarterPackClaim enabled={!judges && google.signedIn && Boolean(google.username)} onChanged={refreshGoogleStatus} />
       )}
 
 
 
       {!judges && google.signedIn && google.username && !google.linkedWallet && !browserHasWallet && (
         <div className="google-sandbox-note" role="status" data-testid="google-sandbox-note">
-          {custodialLive ? (
-            <>
-              <strong data-testid="custodial-label">{CUSTODIAL_LABEL}</strong>{" "}
-              Playing live on Testnet as {google.username} with a Testnet account held by the game.
-            </>
-          ) : (
-            <>
-              Signed in with Google as {google.username}. You are playing locally in Sandbox.{" "}
-              <button
-                type="button"
-                className="btn"
-                data-testid="custodial-live-btn"
-                onClick={() => {
-                  void fetchCustodialStatus().then((st) => {
-                    if (st.available && st.funded) setCustodialLive(true);
-                    else pushToast("gold", "Testnet Account Not Ready", "Your Testnet account is not ready yet. Connect Freighter to play live instead.");
-                  });
-                }}
-              >
-                Play live (Testnet account)
-              </button>
-            </>
-          )}
+          <>
+            <strong data-testid="custodial-label">{CUSTODIAL_LABEL}</strong>{" "}
+            Playing live on Testnet as {google.username} with a Testnet account held by the game.
+          </>
         </div>
       )}
 
@@ -1025,9 +1017,10 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
           <section className="play-signin-card" data-testid="create-syndicate" role="status">
             <h2>Create your syndicate</h2>
             <p className="card-sub">No enterprise on this contract yet. Creating one needs Test USDC: claim the starter pack first.</p>
-            <button type="button" className="btn btn-gold" disabled={createBusy} onClick={() => { void createGoogleSyndicate(); }} data-testid="create-syndicate-btn">
+            <button type="button" className="btn btn-gold" disabled={createBusy || !googleCanCreate} onClick={() => { void createGoogleSyndicate(); }} data-testid="create-syndicate-btn">
               {createBusy ? "Creating…" : "Create your syndicate (100 Test USDC)"}
             </button>
+            {!googleCanCreate && <p className="card-sub" data-testid="claim-first">Claim starter pack first.</p>}
           </section>
         )}
         {!googleNeedsSyndicate && (<>

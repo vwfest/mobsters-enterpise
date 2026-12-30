@@ -85,7 +85,7 @@ export const UsernameGate: React.FC<UsernameGateProps> = ({
                 {saving ? "Saving…" : "Claim username"}
               </button>
             </form>
-            <p className="card-sub" data-testid="google-freighter-note">Connect Freighter to play live. Until then you can play locally in Sandbox.</p>
+            <p className="card-sub" data-testid="google-freighter-note">Your Google sign-in plays live on Testnet with a Testnet account held by the game.</p>
           </div>
         ) : !authenticated ? (
           <div className="username-gate-step">

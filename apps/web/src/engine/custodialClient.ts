@@ -20,15 +20,15 @@ function idemKey(): string {
   return "c" + s;
 }
 
-export async function fetchCustodialStatus(): Promise<{ available: boolean; funded: boolean; hasEnterprise: boolean | null }> {
-  if (isJudgesPath()) return { available: false, funded: false, hasEnterprise: null };
+export async function fetchCustodialStatus(): Promise<{ available: boolean; funded: boolean; hasEnterprise: boolean | null; usdcBalance: string | null }> {
+  if (isJudgesPath()) return { available: false, funded: false, hasEnterprise: null, usdcBalance: null };
   try {
     const r = await fetch("/api/custodial", { credentials: "same-origin" });
-    if (!r.ok) return { available: false, funded: false, hasEnterprise: null };
+    if (!r.ok) return { available: false, funded: false, hasEnterprise: null, usdcBalance: null };
     const d = (await r.json()) as Record<string, unknown>;
-    return { available: d.available === true, funded: d.funded === true, hasEnterprise: typeof d.has_enterprise === "boolean" ? d.has_enterprise : null };
+    return { available: d.available === true, funded: d.funded === true, hasEnterprise: typeof d.has_enterprise === "boolean" ? d.has_enterprise : null, usdcBalance: typeof d.usdc_balance === "string" ? d.usdc_balance : null };
   } catch {
-    return { available: false, funded: false, hasEnterprise: null };
+    return { available: false, funded: false, hasEnterprise: null, usdcBalance: null };
   }
 }
 

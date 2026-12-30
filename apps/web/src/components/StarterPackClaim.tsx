@@ -6,7 +6,7 @@ type PackState = "hidden" | "available" | "claiming" | "claimed" | "pending" | "
 
 const HASH_RE = /^[0-9a-f]{64}$/;
 
-export function StarterPackClaim({ enabled }: { enabled: boolean }) {
+export function StarterPackClaim({ enabled, onChanged }: { enabled: boolean; onChanged?: () => void }) {
   const [state, setState] = useState<PackState>("hidden");
   const [tx, setTx] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -30,6 +30,10 @@ export function StarterPackClaim({ enabled }: { enabled: boolean }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (state === "claimed" || state === "already_claimed") onChanged?.();
+  }, [state, onChanged]);
 
   const claim = async () => {
     setState("claiming");

@@ -210,7 +210,7 @@ describe("/api/custodial", () => {
     const w = await world();
     const m = await call(w, undefined, { method: "GET", headers: { "x-forwarded-for": "10.77.0.1" } });
     expect(m.statusCode).toBe(200);
-    expect(m.body).toEqual({ available: true, funded: true, has_enterprise: true });
+    expect(m.body).toEqual({ available: true, funded: true, has_enterprise: true, usdc_balance: "0" });
   });
 });
 void OTHER;
