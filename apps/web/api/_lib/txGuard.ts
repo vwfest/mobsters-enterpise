@@ -299,6 +299,8 @@ export interface BuildInput {
   /** SorobanAuthorizationEntry XDR list (base64) from simulation. */
   authB64?: string[];
   fee?: number;
+  /** Optional maxTime (unix seconds) -> PRECOND_TIME so an unsubmitted tx can never land later. */
+  maxTimeSec?: number;
 }
 
 export function b64ToBytes(b64: string): Uint8Array | null {
@@ -345,7 +347,14 @@ export function buildInvokeTransaction(input: BuildInput): string {
   w.raw(src);
   w.u32(input.fee ?? BASE_FEE);
   w.u64(input.sequence + 1n);
-  w.u32(0); // PRECOND_NONE
+  if (input.maxTimeSec !== undefined) {
+    if (!Number.isInteger(input.maxTimeSec) || input.maxTimeSec <= 0) throw new Error("bad maxTime");
+    w.u32(1); // PRECOND_TIME
+    w.u64(0n); // minTime
+    w.u64(BigInt(input.maxTimeSec));
+  } else {
+    w.u32(0); // PRECOND_NONE
+  }
   w.u32(0); // MEMO_NONE
   w.u32(1); // one operation
   w.u32(0); // no op source
@@ -430,7 +439,9 @@ export function inspectEnvelopeForSigning(envelopeB64: unknown, expectedSource: 
     if (hex(src) !== hex(expected)) return null;
     r.u32(); // fee
     r.skip(8); // seq
-    if (r.u32() !== 0) return null; // preconditions must be none
+    const pre = r.u32();
+    if (pre === 1) r.skip(16); // PRECOND_TIME
+    else if (pre !== 0) return null;
     if (r.u32() !== 0) return null; // memo none
     if (r.u32() !== 1) return null; // exactly one op
     if (r.u32() !== 0) return null; // no op source

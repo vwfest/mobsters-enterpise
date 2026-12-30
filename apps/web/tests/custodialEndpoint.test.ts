@@ -24,10 +24,37 @@ async function world(opts: { funded?: boolean; simError?: boolean; sendStatus?: 
   const accounts = [{ google_user_id: SUB, public_key: kp.publicKey, ...enc, funded_at: opts.funded === false ? null : new Date(T0).toISOString() }];
   const actions: Record<string, any>[] = [];
   const deposits: Record<string, any>[] = [];
+  const reservations: Record<string, any>[] = [];
   const sent: string[] = [];
   let seq = 100n;
   const fetchImpl = async (url: string, init?: RequestInit): Promise<Response> => {
     const u = new URL(url);
+    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+      const fn = u.pathname.split("/").pop()!;
+      const a = JSON.parse(String(init?.body));
+      await new Promise((r) => setTimeout(r, 2));
+      if (fn === "me_reserve_custodial_deposit") {
+        const ex = reservations.find((r) => r.g === a.p_google && r.k === a.p_idem);
+        if (ex && ex.state !== "released") return Response.json("already_reserved");
+        const logged = deposits.filter((d) => d.wallet_address === a.p_wallet && d.round_id === a.p_round).reduce((t, d) => t + BigInt(d.amount_stroops), 0n);
+        const held = reservations.filter((r) => r.w === a.p_wallet && r.state === "reserved").reduce((t, r) => t + BigInt(r.amt), 0n);
+        const base = logged > BigInt(a.p_chain_total) ? logged : BigInt(a.p_chain_total);
+        if (base + held + BigInt(a.p_amount) > BigInt(a.p_cap)) return Response.json("over_cap");
+        if (ex) Object.assign(ex, { state: "reserved", amt: a.p_amount, w: a.p_wallet });
+        else reservations.push({ g: a.p_google, k: a.p_idem, w: a.p_wallet, amt: a.p_amount, round: a.p_round, state: "reserved" });
+        return Response.json("reserved");
+      }
+      const ex = reservations.find((r) => r.g === a.p_google && r.k === a.p_idem);
+      if (!ex) return Response.json("missing");
+      if (ex.state !== "reserved") return Response.json(ex.state);
+      if (a.p_confirmed) {
+        deposits.push({ wallet_address: ex.w, round_id: ex.round, amount_stroops: ex.amt });
+        ex.state = "confirmed";
+        return Response.json("confirmed");
+      }
+      ex.state = "released";
+      return Response.json("released");
+    }
     if (u.hostname === "horizon-testnet.stellar.org") return Response.json({ sequence: seq.toString() });
     if (u.hostname === "soroban-testnet.stellar.org") {
       const b = JSON.parse(String(init?.body));
@@ -58,17 +85,17 @@ async function world(opts: { funded?: boolean; simError?: boolean; sendStatus?: 
         await new Promise((r) => setTimeout(r, 1));
         if (actions.some((r) => r.google_user_id === body.google_user_id && r.idempotency_key === body.idempotency_key)) return new Response("{}", { status: 409 });
       }
-      store.push({ tx_hash: null, ...body });
+      store.push({ tx_hash: null, updated_at: new Date(T0).toISOString(), attempts: 1, ...body });
       return new Response(null, { status: 201 });
     }
     if (method === "PATCH") {
-      const hit = actions.filter((r) => r.google_user_id === eq("google_user_id") && r.idempotency_key === eq("idempotency_key"));
+      const hit = actions.filter((r) => r.google_user_id === eq("google_user_id") && r.idempotency_key === eq("idempotency_key") && (!q.get("status") || r.status === eq("status")) && (!q.get("updated_at") || r.updated_at === eq("updated_at")));
       for (const r of hit) Object.assign(r, JSON.parse(String(init?.body)));
       return Response.json(hit);
     }
     return new Response("[]", { status: 404 });
   };
-  return { kp, accounts, actions, deposits, sent, fetchImpl };
+  return { kp, accounts, actions, deposits, reservations, sent, fetchImpl };
 }
 
 async function cookie(sub = SUB) { return "me_google=" + (await issueGoogleSession(ENV, sub, T0)); }

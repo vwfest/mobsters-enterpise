@@ -58,6 +58,32 @@ const ipLimiterDefault = createRateLimiter();
 
 type Cfg = { url: string; serviceKey: string };
 
+async function sbRpc(fetchImpl: typeof fetch, cfg: Cfg, fn: string, args: Record<string, unknown>): Promise<string | null> {
+  try {
+    const res = await fetchImpl(cfg.url + "/rest/v1/rpc/" + fn, {
+      method: "POST",
+      headers: { apikey: cfg.serviceKey, Authorization: "Bearer " + cfg.serviceKey, "Content-Type": "application/json" },
+      body: JSON.stringify(args),
+    });
+    if (!res.ok) return null;
+    const d = (await res.json()) as unknown;
+    return typeof d === "string" ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+function hex(b: Uint8Array): string {
+  let s = "";
+  for (const x of b) s += x.toString(16).padStart(2, "0");
+  return s;
+}
+
+export const LEASE_MS = 2 * 60_000;
+export const TX_VALID_SEC = 120;
+const EXPIRY_GRACE_MS = 30_000;
+
+
 async function rpc(fetchImpl: typeof fetch, method: string, params: unknown): Promise<Record<string, unknown> | null> {
   try {
     const res = await fetchImpl(RPC_URL, {
@@ -117,20 +143,6 @@ async function chainDeposits(fetchImpl: typeof fetch, owner: string): Promise<{ 
   return { roundId, total };
 }
 
-async function logTotal(fetchImpl: typeof fetch, cfg: Cfg, owner: string, roundId: number): Promise<bigint> {
-  const rows = await sbSelect(fetchImpl, cfg, "me_deposit_log", "select=amount_stroops&wallet_address=eq." + owner + "&round_id=eq." + roundId + "&limit=10000");
-  let t = 0n;
-  for (const r of rows) {
-    const v = (r as Record<string, unknown>)?.amount_stroops;
-    try {
-      const b = BigInt(typeof v === "number" || typeof v === "string" ? v : 0);
-      if (b > 0n) t += b;
-    } catch {
-      /* ignore */
-    }
-  }
-  return t;
-}
 
 function canonical(action: string, params: unknown): string {
   const sort = (v: unknown): unknown => {
@@ -242,6 +254,7 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     const requestHash = await sha256Hex(canonical(action.fn, paramsIn ?? body.params));
 
     // Idempotency: claim the key first; replays return the stored outcome.
+    let retrying = false;
     try {
       const ins = await sbInsert(fetchImpl, config, "me_custodial_actions", {
         google_user_id: sub,
@@ -256,20 +269,65 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
           fetchImpl,
           config,
           "me_custodial_actions",
-          "select=request_hash,status,tx_hash&google_user_id=eq." + sub + "&idempotency_key=eq." + idem + "&limit=1"
+          "select=request_hash,status,tx_hash,action,updated_at,valid_until,attempts&google_user_id=eq." + sub + "&idempotency_key=eq." + idem + "&limit=1"
         ))[0] as Record<string, unknown> | undefined;
         if (!prev) return sendJson(res, 409, { error: "Duplicate request." });
         if (prev.request_hash !== requestHash) return sendJson(res, 409, { error: "This idempotency key was already used for a different action." });
         if (prev.status === "submitted" && typeof prev.tx_hash === "string") return sendJson(res, 200, { tx_hash: prev.tx_hash, status: "submitted", replayed: true });
         if (prev.status === "failed") return sendJson(res, 409, { error: "This action already failed. Start a new one.", replayed: true });
-        return sendJson(res, 409, { error: "This action is already in progress.", replayed: true });
+        // Pending: honour the lease before touching anything.
+        const updated = typeof prev.updated_at === "string" ? Date.parse(prev.updated_at) : NaN;
+        if (!Number.isFinite(updated) || now() - updated < LEASE_MS) {
+          return sendJson(res, 409, { error: "This action is already in progress.", replayed: true });
+        }
+        const prevHash = typeof prev.tx_hash === "string" && /^[0-9a-f]{64}$/.test(prev.tx_hash) ? prev.tx_hash : null;
+        const settlePrev = async (confirmed: boolean) => {
+          if (prev.action === "deposit_cash" || prev.action === "create_enterprise") {
+            await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: confirmed });
+          }
+        };
+        const casPrev = async (patch: Record<string, unknown>) =>
+          sbPatchReturning(
+            fetchImpl,
+            config,
+            "me_custodial_actions",
+            "google_user_id=eq." + sub + "&idempotency_key=eq." + idem + "&status=eq.pending&updated_at=eq." + encodeURIComponent(String(prev.updated_at)),
+            { ...patch, updated_at: new Date(now()).toISOString() }
+          );
+        if (prevHash) {
+          const g = await rpc(fetchImpl, "getTransaction", { hash: prevHash });
+          const st = g && typeof g.status === "string" ? g.status : null;
+          if (st === "SUCCESS") {
+            await casPrev({ status: "submitted" });
+            await settlePrev(true);
+            return sendJson(res, 200, { tx_hash: prevHash, status: "submitted", replayed: true });
+          }
+          if (st === "FAILED") {
+            await casPrev({ status: "failed" });
+            await settlePrev(false);
+            return sendJson(res, 409, { error: "This action failed on Testnet. Start a new one.", replayed: true });
+          }
+          if (st !== "NOT_FOUND") return sendJson(res, 409, { error: "This action is already in progress.", replayed: true });
+          // Not found: only safe to retry once the signed transaction's time bound has passed,
+          // because before that the original could still land.
+          const validUntil = typeof prev.valid_until === "string" ? Date.parse(prev.valid_until) : NaN;
+          if (!Number.isFinite(validUntil) || now() < validUntil + EXPIRY_GRACE_MS) {
+            return sendJson(res, 409, { error: "This action is still being confirmed.", replayed: true });
+          }
+        }
+        // No transaction was ever prepared (no hash), or the prepared one expired without landing.
+        // Claim the stale record atomically; only the winner may retry, so nothing is double-submitted.
+        const claimed = await casPrev({ tx_hash: null, attempts: (typeof prev.attempts === "number" ? prev.attempts : 1) + 1 });
+        if (claimed.length !== 1) return sendJson(res, 409, { error: "This action is already in progress.", replayed: true });
+        await settlePrev(false);
+        retrying = true;
       }
     } catch {
       return sendJson(res, 502, { error: "Could not start action." });
     }
     const finish = async (status: "submitted" | "failed", txHash: string | null) => {
       try {
-        await sbPatchReturning(fetchImpl, config, "me_custodial_actions", "google_user_id=eq." + sub + "&idempotency_key=eq." + idem, { status, tx_hash: txHash });
+        await sbPatchReturning(fetchImpl, config, "me_custodial_actions", "google_user_id=eq." + sub + "&idempotency_key=eq." + idem, { status, tx_hash: txHash, updated_at: new Date(now()).toISOString() });
       } catch {
         /* best effort */
       }
@@ -277,6 +335,7 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
 
     // Deposit cap (server-side) for deposits.
     let depositAmount: bigint | null = null;
+    let reserved = false;
     let roundId = 1;
     if (action.fn === "deposit_cash" || action.fn === "create_enterprise") {
       const amtArg = action.args.find((a) => a.k === "i128") as { k: "i128"; v: bigint } | undefined;
@@ -284,12 +343,26 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
       try {
         const chain = await chainDeposits(fetchImpl, row.public_key);
         roundId = chain ? chain.roundId : 1;
-        const logged = await logTotal(fetchImpl, config, row.public_key, roundId);
-        const already = chain && chain.total > logged ? chain.total : logged;
-        if (depositAmount === null || already + depositAmount > CAP_STROOPS) {
+        const chainTotal = chain ? chain.total : 0n;
+        if (retrying) await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: false });
+        const verdict = depositAmount === null ? "invalid" : await sbRpc(fetchImpl, config, "me_reserve_custodial_deposit", {
+          p_wallet: row.public_key,
+          p_round: roundId,
+          p_amount: depositAmount.toString(),
+          p_google: sub,
+          p_idem: idem,
+          p_chain_total: chainTotal.toString(),
+          p_cap: CAP_STROOPS.toString(),
+        });
+        if (verdict === "over_cap") {
           await finish("failed", null);
-          return sendJson(res, 409, { error: "Round limit reached ($1,000).", cap_stroops: CAP_STROOPS.toString(), deposited_stroops: already.toString() });
+          return sendJson(res, 409, { error: "Round limit reached ($1,000).", cap_stroops: CAP_STROOPS.toString(), deposited_stroops: chainTotal.toString() });
         }
+        if (verdict !== "reserved" && verdict !== "already_reserved") {
+          await finish("failed", null);
+          return sendJson(res, 502, { error: "Could not check the round deposit limit." });
+        }
+        reserved = true;
       } catch {
         await finish("failed", null);
         return sendJson(res, 502, { error: "Could not check the round deposit limit." });
@@ -309,7 +382,8 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
         await finish("failed", null);
         return sendJson(res, 502, { error: "Testnet is unavailable." });
       }
-      const base = { sourcePublicKey: row.public_key, sequence, action, networkPassphrase: TESTNET_PASSPHRASE, nowSec: Math.floor(now() / 1000) };
+      const maxTimeSec = Math.floor(now() / 1000) + TX_VALID_SEC;
+      const base = { sourcePublicKey: row.public_key, sequence, action, networkPassphrase: TESTNET_PASSPHRASE, nowSec: Math.floor(now() / 1000), maxTimeSec };
       const simEnvelope = buildInvokeTransaction(base);
       const sim = await rpc(fetchImpl, "simulateTransaction", { transaction: simEnvelope });
       if (!sim || typeof sim.error === "string" || typeof sim.transactionData !== "string") {
@@ -333,11 +407,26 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
       const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", key, hash as BufferSource));
       const signed = attachSignature(unsigned, pubRaw, sig);
       if (!signed) throw new Error("sign");
+      // Record the hash and validity bound BEFORE submitting, so a crash mid-submit leaves a
+      // pending record that recovery can check on chain instead of blindly retrying.
+      const txHash = hex(hash);
+      const marked = await sbPatchReturning(
+        fetchImpl,
+        config,
+        "me_custodial_actions",
+        "google_user_id=eq." + sub + "&idempotency_key=eq." + idem + "&status=eq.pending",
+        { tx_hash: txHash, valid_until: new Date(maxTimeSec * 1000).toISOString(), updated_at: new Date(now()).toISOString() }
+      );
+      if (marked.length !== 1) throw new Error("lost lease");
       const sent = await rpc(fetchImpl, "sendTransaction", { transaction: signed });
-      const txHash = sent && typeof sent.hash === "string" && /^[0-9a-f]{64}$/.test(sent.hash) ? sent.hash : null;
-      if (!sent || !txHash || sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER") {
-        await finish("failed", null);
+      if (sent && sent.status === "ERROR") {
+        await finish("failed", txHash);
+        if (reserved) await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: false });
         return sendJson(res, 502, { error: "Testnet did not accept the transaction." });
+      }
+      if (!sent || sent.status === "TRY_AGAIN_LATER") {
+        // Unknown outcome: keep pending with the hash; lease recovery re-checks the chain.
+        return sendJson(res, 202, { tx_hash: txHash, status: "pending", action: action.fn });
       }
       let status = "pending";
       for (let i = 0; i < 10; i++) {
@@ -350,19 +439,28 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
       }
       if (status === "FAILED") {
         await finish("failed", txHash);
+        if (reserved) await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: false });
         return sendJson(res, 422, { error: "The transaction failed on Testnet.", tx_hash: txHash });
       }
       await finish("submitted", txHash);
-      if (depositAmount !== null) {
-        try {
-          await sbInsert(fetchImpl, config, "me_deposit_log", { wallet_address: row.public_key, round_id: roundId, amount_stroops: depositAmount.toString() });
-        } catch {
-          /* chain events remain the primary source */
-        }
+      if (reserved && status === "SUCCESS") {
+        await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: true });
       }
+      // If still pending on chain, the reservation stays held until lease recovery settles it.
       return sendJson(res, 200, { tx_hash: txHash, status: status === "SUCCESS" ? "success" : "pending", action: action.fn });
     } catch {
+      // If the hash was already recorded, the transaction may have been submitted: leave the
+      // record pending so lease recovery checks the chain instead of allowing a double submit.
+      let recorded = false;
+      try {
+        const cur = (await sbSelect(fetchImpl, config, "me_custodial_actions", "select=tx_hash,status&google_user_id=eq." + sub + "&idempotency_key=eq." + idem + "&limit=1"))[0] as Record<string, unknown> | undefined;
+        recorded = Boolean(cur && typeof cur.tx_hash === "string");
+      } catch {
+        recorded = true;
+      }
+      if (recorded) return sendJson(res, 202, { status: "pending", action: action.fn });
       await finish("failed", null);
+      if (reserved) await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: false });
       return sendJson(res, 502, { error: "Action failed." });
     } finally {
       seed.fill(0);
