@@ -18,6 +18,17 @@ interface WalletModalProps {
   onConnectFreighter: () => void;
   onLinkPublicAddress: (raw: string) => { ok: boolean; error?: string };
   onDisconnect: () => void;
+  google?: {
+    enabled: boolean;
+    signedIn: boolean;
+    username: string | null;
+    linkedWallet: boolean;
+    walletVerified: boolean;
+    onSignIn: () => void;
+    onSignOut: () => void;
+    onLink: () => void;
+    message: string | null;
+  };
 }
 
 export const WalletModal: React.FC<WalletModalProps> = ({
@@ -30,6 +41,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onConnectFreighter,
   onLinkPublicAddress,
   onDisconnect,
+  google,
 }) => {
   const [draft, setDraft] = useState("");
   const [linkError, setLinkError] = useState<{ secret: boolean; text: string } | null>(null);
@@ -100,6 +112,29 @@ export const WalletModal: React.FC<WalletModalProps> = ({
     return (
       <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Stellar Wallet" data-testid="wallet-modal">
         <div className="modal-sheet wallet-sheet">
+        {google && (google.enabled || google.signedIn) && (
+          <div className="google-signin-box" data-testid="google-signin-box">
+            {google.signedIn ? (
+              <>
+                <div className="card-sub" data-testid="google-status">
+                  Signed in with Google{google.username ? " as " + google.username : ""}.
+                  {!google.linkedWallet && (google.walletVerified ? " Link it to your wallet username to keep it on every device." : " Connect Freighter to play live.")}
+                </div>
+                {google.walletVerified && !google.linkedWallet && (
+                  <button type="button" className="btn" onClick={google.onLink} data-testid="google-link-btn">
+                    Link Google to my wallet username
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={google.onSignOut} data-testid="google-signout-wallet-btn">Sign out of Google</button>
+              </>
+            ) : (
+              <button type="button" className="btn" onClick={google.onSignIn} data-testid="google-signin-wallet-btn">
+                Sign in with Google
+              </button>
+            )}
+            {google.message && <div className="card-sub" role="status">{google.message}</div>}
+          </div>
+        )}
           <div className="card-header">
             <div>
               <h2 className="card-title">Stellar Wallet</h2>
@@ -160,6 +195,29 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Connect Stellar Wallet" data-testid="wallet-modal">
       <div className="modal-sheet wallet-sheet">
+        {google && (google.enabled || google.signedIn) && (
+          <div className="google-signin-box" data-testid="google-signin-box">
+            {google.signedIn ? (
+              <>
+                <div className="card-sub" data-testid="google-status">
+                  Signed in with Google{google.username ? " as " + google.username : ""}.
+                  {!google.linkedWallet && (google.walletVerified ? " Link it to your wallet username to keep it on every device." : " Connect Freighter to play live.")}
+                </div>
+                {google.walletVerified && !google.linkedWallet && (
+                  <button type="button" className="btn" onClick={google.onLink} data-testid="google-link-btn">
+                    Link Google to my wallet username
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={google.onSignOut} data-testid="google-signout-wallet-btn">Sign out of Google</button>
+              </>
+            ) : (
+              <button type="button" className="btn" onClick={google.onSignIn} data-testid="google-signin-wallet-btn">
+                Sign in with Google
+              </button>
+            )}
+            {google.message && <div className="card-sub" role="status">{google.message}</div>}
+          </div>
+        )}
         <div className="card-header">
           <div>
             <h2 className="card-title">Connect Stellar Wallet</h2>

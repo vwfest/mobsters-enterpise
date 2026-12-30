@@ -16,6 +16,15 @@ import { TargetsPanel } from "./components/TargetsPanel";
 import { TermsBanner } from "./components/TermsBanner";
 import { WalletModal } from "./components/WalletModal";
 import { UsernameGate } from "./components/UsernameGate";
+import {
+  completeGoogleSignIn,
+  fetchGoogleState,
+  linkGoogleToWallet,
+  signOutGoogle,
+  startGoogleSignIn,
+  GOOGLE_SIGNED_OUT,
+  type GoogleState,
+} from "./engine/googleAuth";
 import { canDeposit, mergeCapSnapshot, type CapSnapshot } from "./engine/depositCap";
 import { fetchDepositCap, loadLocalCap, recordDeposit, saveLocalCap, CAP_STORAGE_KEY } from "./engine/depositCapClient";
 import {
@@ -158,6 +167,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const [authError, setAuthError] = useState<string | null>(null);
   const liveReady = account.authenticated && Boolean(account.username);
   const liveReadyRef = useRef(liveReady);
+  const [google, setGoogle] = useState<GoogleState>(GOOGLE_SIGNED_OUT);
+  const [googleMsg, setGoogleMsg] = useState<string | null>(null);
   const [capSnap, setCapSnap] = useState<CapSnapshot | null>(null);
   const capRef = useRef<CapSnapshot | null>(null);
   const applyCap = (incoming: CapSnapshot | null) => {
@@ -535,6 +546,26 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     }
   };
 
+  useEffect(() => {
+    if (judges) return;
+    let cancelled = false;
+    void (async () => {
+      const done = await completeGoogleSignIn();
+      if (cancelled) return;
+      if (done && !done.ok) setGoogleMsg(done.error ?? "Google sign-in failed.");
+      const st = await fetchGoogleState();
+      if (!cancelled) setGoogle(st);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [judges]);
+
+  const handleGoogleClaimed = (username: string) => {
+    setGoogle((prev) => ({ ...prev, signedIn: true, username }));
+    pushToast("success", "Username Claimed", "You are now known as " + username + ".");
+  };
+
   const resetJudges = () => {
     const fresh = resetJudgesDemo();
     clearJudgesAlerts();
@@ -593,6 +624,12 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
       {!termsAccepted && (
         <TermsBanner onAccept={handleAcceptTerms} onNavigate={navigate} />
+      )}
+
+      {!judges && google.signedIn && google.username && !wallet.connected && (
+        <div className="google-sandbox-note" role="status" data-testid="google-sandbox-note">
+          Signed in with Google as {google.username}. Connect Freighter to play live. Until then you are playing locally in Sandbox.
+        </div>
       )}
 
       <nav className="desktop-tabs" aria-label="Main Navigation">
@@ -867,7 +904,11 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       />
 
       <UsernameGate
-        open={!judges && wallet.connected && account.configured && !liveReady}
+        open={
+          !judges &&
+          ((wallet.connected && account.configured && !liveReady && !(google.signedIn && google.username)) ||
+            (google.signedIn && !google.username && !liveReady))
+        }
         walletConnected={!judges && wallet.connected}
         freighterMode={wallet.mode === "freighter"}
         canSign={canSignMessages()}
@@ -877,8 +918,19 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         onSignIn={() => {
           void handleSignIn();
         }}
-        onClaimed={handleClaimed}
+        onClaimed={!wallet.connected && google.signedIn ? (u) => handleGoogleClaimed(u) : handleClaimed}
         onDisconnect={handleGateDisconnect}
+        googleEnabled={google.enabled}
+        googleSignedIn={google.signedIn}
+        googleOnly={!wallet.connected && google.signedIn}
+        onGoogleSignIn={() => {
+          void startGoogleSignIn().then((r) => {
+            if (!r.ok) setGoogleMsg(r.error ?? null);
+          });
+        }}
+        onGoogleSignOut={() => {
+          void signOutGoogle().then(() => setGoogle((prev) => ({ ...prev, signedIn: false, username: null, linkedWallet: false })));
+        }}
       />
 
       <WalletModal
@@ -893,6 +945,32 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         }}
         onLinkPublicAddress={handleLinkPublicAddress}
         onDisconnect={handleDisconnectWallet}
+        google={
+          judges
+            ? undefined
+            : {
+                enabled: google.enabled,
+                signedIn: google.signedIn,
+                username: google.username,
+                linkedWallet: google.linkedWallet,
+                walletVerified: account.authenticated,
+                onSignIn: () => {
+                  void startGoogleSignIn().then((r) => {
+                    if (!r.ok) setGoogleMsg(r.error ?? null);
+                  });
+                },
+                onSignOut: () => {
+                  void signOutGoogle().then(() => setGoogle((prev) => ({ ...prev, signedIn: false, username: null, linkedWallet: false })));
+                },
+                onLink: () => {
+                  void linkGoogleToWallet().then((r) => {
+                    setGoogleMsg(r.ok ? "Google account linked to " + (r.username ?? "your username") + "." : r.error ?? "Could not link.");
+                    if (r.ok) void fetchGoogleState().then(setGoogle);
+                  });
+                },
+                message: googleMsg,
+              }
+        }
       />
     </div>
   );
