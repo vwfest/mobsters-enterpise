@@ -30,6 +30,7 @@ use soroban_sdk::{contract, contractimpl, token, Address, Bytes, Env, String, Ve
 
 use crate::combat::{
     can_attack_by_rank, compute_defense_power, compute_power_rating, compute_rank_tier,
+    effective_defense_power,
     resolve_combat, validate_attack_force,
 };
 use crate::errors::Error;
@@ -50,7 +51,7 @@ use crate::types::{
     BODYGUARD_DEFENSE, BOT_THIEF_DEFENSE_RATIO_PCT, BOT_THIEF_MAX_REBUILD_PER_TICK,
     BOT_THIEF_MIN_BODYGUARDS, BOT_THIEF_MIN_THUGS, BOT_THIEF_REBUILD_SLICE_PCT,
     BOT_THIEF_SIPHON_PCT, BOT_THIEF_UNIT_REBUILD_COST, BOUNTY_BONUS_TURNS, BOUNTY_COST_TURNS,
-    BOUNTY_USDC_REWARD, DEFAULT_BOUNTY_USDC_COST, DEFAULT_HIRE_USDC_COST, DEFAULT_MIN_SCOUT_FEE,
+    BOUNTY_BOOST_DURATION_SECS, BOUNTY_COOLDOWN_SECS, DEFAULT_BOUNTY_USDC_COST, DEFAULT_HIRE_USDC_COST, DEFAULT_MIN_SCOUT_FEE,
     MAX_NAME_LEN, MAX_PENDING_BONUS_TURNS, MAX_TURNS, PROTECTION_DURATION_SECS,
     ROUND_DURATION_SECS, SCOUT_BPS_DENOMINATOR, SCOUT_MAX_CHANCE_BPS, SCOUT_MIN_CHANCE_BPS,
     STARTING_TURNS, THUG_DEFENSE, TURNS_PER_CYCLE, TURN_CYCLE_SECS,
@@ -170,6 +171,9 @@ impl MobstersEnterpiseContract {
                 wins: 0,
                 losses: 0,
                 peak_power: 0,
+                last_bounty_claim_ts: 0,
+                attack_boost_until: 0,
+                defense_boost_until: 0,
             };
 
             // Effects before interaction (CEI).
@@ -372,7 +376,7 @@ impl MobstersEnterpiseContract {
         result
     }
 
-    /// Funds the contract's dedicated USDC bounty pool used to pay 2 USDC bounty rewards.
+    /// Funds the contract's dedicated USDC bounty pool (a segregated reserve; bounties pay perks, not USDC).
     ///
     /// Anyone (sponsor, treasury, or admin) may fund the pool. Funds in `bounty_pool`
     /// are strictly separated from player deposits.
@@ -524,10 +528,17 @@ impl MobstersEnterpiseContract {
         Ok(enterprise)
     }
 
-    /// Completes a bounty mission costing 2 turns and `config.bounty_usdc_cost`, awarding either:
+    /// Completes a bounty mission costing 2 turns and `config.bounty_usdc_cost` (default 0.50 USDC),
+    /// awarding one perk:
     /// - `BountyReward::BonusTurns`: +3 extra turns on the next 10-minute cycle
-    /// - `BountyReward::Usdc`: 2.0000000 real USDC transferred from `bounty_pool` into
-    ///   the player's immediately withdrawable enterprise balance
+    /// - `BountyReward::AttackBoost`: +15% attack power for 24 hours
+    /// - `BountyReward::DefenseBoost`: +15% defense power for 24 hours
+    ///
+    /// **Daily limit**: each enterprise may claim at most one bounty (of any type) per 24 hours
+    /// (`Error::BountyCooldownActive` otherwise). The cooldown is tracked per `(round_id, owner)`,
+    /// so it starts fresh for each enterprise in a new round.
+    ///
+    /// Bounties never pay USDC out of `bounty_pool`; the pool only receives the 97% share.
     ///
     /// **Bot Thief Siphon**: 3% of the bounty USDC spend flows to the Bot Thief enterprise,
     /// and 97% flows to the USDC bounty pool.
@@ -553,6 +564,19 @@ impl MobstersEnterpiseContract {
             return Err(Error::AlreadySettled);
         }
 
+        // Shared 24-hour cooldown across all reward types. Checked before any mutation.
+        // A never-claimed enterprise stores 0, which can never be inside a cooldown window
+        // because ledger timestamps are far larger than 86,400.
+        if enterprise.last_bounty_claim_ts != 0 {
+            let next_claim_at = enterprise
+                .last_bounty_claim_ts
+                .checked_add(BOUNTY_COOLDOWN_SECS)
+                .ok_or(Error::ArithmeticOverflow)?;
+            if now < next_claim_at {
+                return Err(Error::BountyCooldownActive);
+            }
+        }
+
         accrue_turns(&mut enterprise, now, config.round_end)?;
 
         if enterprise.turns < BOUNTY_COST_TURNS {
@@ -569,34 +593,19 @@ impl MobstersEnterpiseContract {
         }
 
         // Pre-validate reward constraints before mutating storage.
-        let siphon_preview = usdc_spent
-            .checked_mul(BOT_THIEF_SIPHON_PCT)
-            .ok_or(Error::ArithmeticOverflow)?
-            / 100;
-        let pool_inflow = usdc_spent
-            .checked_sub(siphon_preview)
-            .ok_or(Error::ArithmeticOverflow)?;
-
-        match reward {
-            BountyReward::BonusTurns => {
-                let next_pending = enterprise
-                    .pending_bonus_turns
-                    .checked_add(BOUNTY_BONUS_TURNS)
-                    .ok_or(Error::ArithmeticOverflow)?;
-                if next_pending > MAX_PENDING_BONUS_TURNS {
-                    return Err(Error::BonusTurnCapExceeded);
-                }
-            }
-            BountyReward::Usdc => {
-                let available_pool = config
-                    .bounty_pool
-                    .checked_add(pool_inflow)
-                    .ok_or(Error::ArithmeticOverflow)?;
-                if available_pool < BOUNTY_USDC_REWARD {
-                    return Err(Error::InsufficientBountyPool);
-                }
+        if reward == BountyReward::BonusTurns {
+            let next_pending = enterprise
+                .pending_bonus_turns
+                .checked_add(BOUNTY_BONUS_TURNS)
+                .ok_or(Error::ArithmeticOverflow)?;
+            if next_pending > MAX_PENDING_BONUS_TURNS {
+                return Err(Error::BonusTurnCapExceeded);
             }
         }
+        // Boost expiry is computed up front so an overflow rejects before any state change.
+        let boost_until = now
+            .checked_add(BOUNTY_BOOST_DURATION_SECS)
+            .ok_or(Error::ArithmeticOverflow)?;
 
         // Deduct turns and USDC spend.
         enterprise.turns = enterprise
@@ -617,7 +626,7 @@ impl MobstersEnterpiseContract {
         // Route 3% siphon to Bot Thief and 97% to bounty pool.
         route_spend_with_bot_thief_siphon(&env, &mut config, usdc_spent)?;
 
-        // Credit chosen bounty reward.
+        // Credit chosen bounty perk. Boosts are set (never extended or stacked) to now + 24h.
         match reward {
             BountyReward::BonusTurns => {
                 enterprise.pending_bonus_turns = enterprise
@@ -625,21 +634,14 @@ impl MobstersEnterpiseContract {
                     .checked_add(BOUNTY_BONUS_TURNS)
                     .ok_or(Error::ArithmeticOverflow)?;
             }
-            BountyReward::Usdc => {
-                config.bounty_pool = config
-                    .bounty_pool
-                    .checked_sub(BOUNTY_USDC_REWARD)
-                    .ok_or(Error::ArithmeticOverflow)?;
-                enterprise.cash = enterprise
-                    .cash
-                    .checked_add(BOUNTY_USDC_REWARD)
-                    .ok_or(Error::ArithmeticOverflow)?;
-                config.total_player_cash = config
-                    .total_player_cash
-                    .checked_add(BOUNTY_USDC_REWARD)
-                    .ok_or(Error::ArithmeticOverflow)?;
+            BountyReward::AttackBoost => {
+                enterprise.attack_boost_until = boost_until;
+            }
+            BountyReward::DefenseBoost => {
+                enterprise.defense_boost_until = boost_until;
             }
         }
+        enterprise.last_bounty_claim_ts = now;
 
         write_enterprise(&env, &enterprise);
         write_config(&env, &config);
@@ -739,6 +741,7 @@ impl MobstersEnterpiseContract {
             &mut defender,
             defender_is_bot_thief,
             protection_forfeited,
+            now,
         )?;
 
         write_enterprise(&env, &attacker);
@@ -870,7 +873,7 @@ impl MobstersEnterpiseContract {
 
             let intel = ScoutIntel {
                 target: target.clone(),
-                defense_power: compute_defense_power(&target_ent)?,
+                defense_power: effective_defense_power(&target_ent, now)?,
                 cash: target_ent.cash,
                 revealed_at_ts: now,
                 source: IntelSource::Scout,
@@ -1181,6 +1184,9 @@ fn spawn_bot_thief(env: &Env, config: &mut GameConfig, now: u64) -> Result<(), E
         wins: 0,
         losses: 0,
         peak_power: 0,
+        last_bounty_claim_ts: 0,
+        attack_boost_until: 0,
+        defense_boost_until: 0,
     };
     bot_enterprise.peak_power = compute_power_rating(&bot_enterprise)?;
 

@@ -1,9 +1,10 @@
 mod common;
 
 use common::Harness;
+use mobsters_enterpise::errors::Error;
 use mobsters_enterpise::types::{
     AttackMethod, BountyReward, IntelSource, UnitForce, UnitType, BOT_THIEF_MIN_BODYGUARDS,
-    BOT_THIEF_MIN_THUGS, DEFAULT_BOUNTY_USDC_COST, DEFAULT_HIRE_USDC_COST, DEFAULT_MIN_SCOUT_FEE,
+    BOT_THIEF_MIN_THUGS, DEFAULT_BOUNTY_USDC_COST, DEFAULT_HIRE_USDC_COST, DEFAULT_MIN_SCOUT_FEE, BOUNTY_COOLDOWN_SECS,
     MAX_TURNS, ONE_USDC, PROTECTION_DURATION_SECS, ROUND_DURATION_SECS, STARTING_TURNS,
     TURNS_PER_CYCLE, TURN_CYCLE_SECS,
 };
@@ -123,12 +124,12 @@ fn test_hiring_all_unit_types_and_3pct_bot_thief_siphon() {
 }
 
 #[test]
-fn test_bounties_bonus_turns_and_usdc_rewards() {
+fn test_bounties_bonus_turns_and_attack_boost_perks() {
     let h = Harness::new();
     h.fund_bounty(20 * ONE_USDC);
     let alice = h.create_player("Bounty Crew", 50 * ONE_USDC);
 
-    // Claim BonusTurns bounty (costs 2 turns + 0.20 USDC -> queues +3 turns for next cycle)
+    // Claim BonusTurns bounty (costs 2 turns + 0.50 USDC -> queues +3 turns for next cycle)
     let ent1 = h.bounty(&alice, BountyReward::BonusTurns);
     assert_eq!(ent1.turns, 23);
     assert_eq!(ent1.pending_bonus_turns, 3);
@@ -137,13 +138,26 @@ fn test_bounties_bonus_turns_and_usdc_rewards() {
     h.advance_secs(TURN_CYCLE_SECS);
     assert_eq!(h.client.preview_turns(&alice), 51);
 
-    // Claim USDC bounty (costs 2 turns + 0.20 USDC -> +2.00 USDC credited immediately)
-    let ent2 = h.bounty(&alice, BountyReward::Usdc);
-    assert_eq!(ent2.turns, 49);
+    // Second claim is blocked by the shared 24h cooldown.
+    let err = h
+        .client
+        .try_claim_bounty(&alice, &BountyReward::AttackBoost)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err, Error::BountyCooldownActive);
+
+    // After 24h the AttackBoost perk can be claimed (costs 2 turns + 0.50 USDC, pays no USDC).
+    h.advance_secs(BOUNTY_COOLDOWN_SECS);
+    let pool_before = h.client.get_bounty_pool();
+    let cash_before = h.client.get_my_enterprise(&alice).cash;
+    let ent2 = h.bounty(&alice, BountyReward::AttackBoost);
     assert_eq!(ent2.pending_bonus_turns, 0);
+    assert_eq!(ent2.cash, cash_before - DEFAULT_BOUNTY_USDC_COST);
+    assert!(ent2.attack_boost_until > ent2.last_bounty_claim_ts);
+    assert_eq!(ent2.defense_boost_until, 0);
     assert_eq!(
-        ent2.cash,
-        50 * ONE_USDC - 2 * DEFAULT_BOUNTY_USDC_COST + 2 * ONE_USDC
+        h.client.get_bounty_pool(),
+        pool_before + DEFAULT_BOUNTY_USDC_COST - DEFAULT_BOUNTY_USDC_COST * 3 / 100
     );
 
     // Bot Thief received 3% of both bounty spends

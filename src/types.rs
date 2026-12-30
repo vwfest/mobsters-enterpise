@@ -31,16 +31,26 @@ pub const BOUNTY_COST_TURNS: u32 = 2;
 /// Bonus turns credited on the next 10-minute cycle when choosing `BountyReward::BonusTurns`.
 pub const BOUNTY_BONUS_TURNS: u32 = 3;
 
-/// Direct USDC reward when choosing `BountyReward::Usdc`: 2.0000000 USDC.
-pub const BOUNTY_USDC_REWARD: i128 = 2 * ONE_USDC;
+/// Minimum time between two bounty claims by the same enterprise: 24 hours (86,400 seconds).
+/// Shared across every `BountyReward` type. Resets naturally each round because enterprises
+/// are stored per `(round_id, owner)`.
+pub const BOUNTY_COOLDOWN_SECS: u64 = 86_400;
+
+/// Duration of an `AttackBoost` or `DefenseBoost` bounty perk: 24 hours (86,400 seconds).
+pub const BOUNTY_BOOST_DURATION_SECS: u64 = 86_400;
+
+/// Bounty perk multiplier in basis points: +15% (11,500 / 10,000), rounded DOWN.
+/// Boosts never stack: an active boost is always exactly this multiplier.
+pub const BOUNTY_BOOST_BPS: u64 = 11_500;
+pub const BPS_DENOMINATOR: u64 = 10_000;
 
 /// Default USDC spend fee per unit hired: 0.10 USDC (1_000_000 stroops).
 /// 3% of this spend siphons to the Bot Thief; 97% funds the USDC bounty pool.
 pub const DEFAULT_HIRE_USDC_COST: i128 = 1_000_000;
 
-/// Default USDC spend fee per bounty executed: 0.20 USDC (2_000_000 stroops).
+/// Default USDC spend fee per bounty executed: 0.50 USDC (5_000_000 stroops).
 /// 3% of this spend siphons to the Bot Thief; 97% funds the USDC bounty pool.
-pub const DEFAULT_BOUNTY_USDC_COST: i128 = 2_000_000;
+pub const DEFAULT_BOUNTY_USDC_COST: i128 = 5_000_000;
 
 /// Default minimum USDC fee to scout another enterprise: 0.50 USDC (5_000_000 stroops).
 pub const DEFAULT_MIN_SCOUT_FEE: i128 = 5_000_000;
@@ -180,14 +190,16 @@ pub enum AttackMethod {
     DriveBy = 2,
 }
 
-/// Reward choice when completing a 2-turn bounty.
+/// Perk choice when completing a 2-turn bounty. Bounties never pay USDC out of `bounty_pool`.
 #[contracttype]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum BountyReward {
     /// Receive +3 extra turns on the next 10-minute turn cycle.
     BonusTurns = 0,
-    /// Receive 2 real USDC credited immediately from the segregated bounty pool.
-    Usdc = 1,
+    /// +15% attack power for 24 hours from the claim (non-stacking).
+    AttackBoost = 1,
+    /// +15% defense power for 24 hours from the claim (non-stacking).
+    DefenseBoost = 2,
 }
 
 /// How fog-of-war intelligence on another enterprise was obtained.
@@ -250,6 +262,13 @@ pub struct Enterprise {
     /// Highest Offense + Defense power rating reached by this enterprise in the current round.
     /// Used for the anti-smurfing rank floor: `effective_power = max(current_power, peak_power / 2)`.
     pub peak_power: u64,
+    /// Ledger timestamp of this enterprise's last bounty claim (0 if never claimed this round).
+    /// Enforces the shared 24-hour bounty cooldown across all reward types.
+    pub last_bounty_claim_ts: u64,
+    /// Ledger timestamp until which the +15% attack boost is active (0 if none). Private.
+    pub attack_boost_until: u64,
+    /// Ledger timestamp until which the +15% defense boost is active (0 if none). Private.
+    pub defense_boost_until: u64,
 }
 
 /// Fog-of-war safe public view of an enterprise shown in listings.
@@ -351,7 +370,7 @@ pub struct GameConfig {
     pub min_scout_fee: i128,
     /// Running sum of `enterprise.cash` across all unsettled enterprises (including Bot Thief).
     pub total_player_cash: i128,
-    /// Dedicated USDC reserve for 2 USDC bounty rewards (strictly isolated from player cash).
+    /// Dedicated USDC bounty reserve (strictly isolated from player cash). Bounties never pay out of it.
     pub bounty_pool: i128,
     /// Segregated USDC budget sliced from incoming Bot Thief siphons to slowly rebuild defense.
     pub bot_thief_rebuild_budget: i128,

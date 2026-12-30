@@ -28,7 +28,7 @@ pub enum Error {
     InsufficientTurns = 9,
     /// Requested withdrawal, lock, spend, or scout fee exceeds unlocked USDC balance.
     InsufficientUnlockedCash = 10,
-    /// Contract bounty pool does not have at least 2 USDC available for a USDC bounty.
+    /// Reserved (formerly: bounty pool could not cover a USDC bounty payout). Kept to preserve error codes.
     InsufficientBountyPool = 11,
     /// Player attempted to attack their own enterprise.
     SelfAttackNotAllowed = 12,
@@ -63,4 +63,6 @@ pub enum Error {
     InvalidBotThiefAddress = 26,
     /// Attacker's Syndicate Rank Tier is more than 1 tier above defender's tier (downward protection).
     RankGapTooLarge = 27,
+    /// Enterprise already claimed a bounty within the last 24 hours (shared across reward types).
+    BountyCooldownActive = 28,
 }

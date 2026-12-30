@@ -115,7 +115,7 @@ fn fuzz_250_scenarios_strict_usdc_conservation_and_game_invariants() {
                     let reward = if rng.range(2) == 0 {
                         BountyReward::BonusTurns
                     } else {
-                        BountyReward::Usdc
+                        BountyReward::AttackBoost
                     };
                     let _ = h.client.try_claim_bounty(actor, &reward);
                 }

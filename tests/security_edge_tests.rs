@@ -3,7 +3,7 @@ mod common;
 use common::Harness;
 use mobsters_enterpise::errors::Error;
 use mobsters_enterpise::types::{
-    AttackMethod, BountyReward, UnitForce, UnitType, DEFAULT_MIN_SCOUT_FEE, ONE_USDC,
+    AttackMethod, BountyReward, UnitForce, UnitType, DEFAULT_MIN_SCOUT_FEE, DEFAULT_BOUNTY_USDC_COST, ONE_USDC,
     PROTECTION_DURATION_SECS, ROUND_DURATION_SECS,
 };
 use mobsters_enterpise::{MobstersEnterpiseContract, MobstersEnterpiseContractClient};
@@ -114,18 +114,15 @@ fn test_bounty_pool_insolvency_never_drains_player_deposits() {
     // Alice deposits 1,000 USDC, but bounty_pool starts at 0 USDC!
     let alice = h.create_player("Safe Deposits", 1_000 * ONE_USDC);
 
-    // Claiming 2 USDC bounty must fail with InsufficientBountyPool — never touching Alice's 1,000 USDC!
-    let err = h
-        .client
-        .try_claim_bounty(&alice, &BountyReward::Usdc)
-        .unwrap_err()
-        .unwrap();
-    assert_eq!(err, Error::InsufficientBountyPool);
-
-    // Verify Alice's balance and turns were completely untouched
-    let ent = h.client.get_my_enterprise(&alice);
-    assert_eq!(ent.cash, 1_000 * ONE_USDC);
-    assert_eq!(ent.turns, 25);
+    // Bounties pay perks, never USDC: even with an empty pool the claim succeeds and
+    // Alice only pays the 0.50 USDC mission fee (97% of which funds the pool).
+    let ent = h.bounty(&alice, BountyReward::AttackBoost);
+    assert_eq!(ent.cash, 1_000 * ONE_USDC - DEFAULT_BOUNTY_USDC_COST);
+    assert_eq!(ent.turns, 23);
+    assert_eq!(
+        h.client.get_bounty_pool(),
+        DEFAULT_BOUNTY_USDC_COST - DEFAULT_BOUNTY_USDC_COST * 3 / 100
+    );
 
     h.assert_strict_solvency();
 }
@@ -416,7 +413,7 @@ fn test_stress_15_player_high_frequency_round_and_settlement() {
         h.hire(p, UnitType::Hitman, 5);
         h.hire(p, UnitType::Thug, 6);
         h.hire(p, UnitType::Bodyguard, 4);
-        h.bounty(p, if idx % 2 == 0 { BountyReward::Usdc } else { BountyReward::BonusTurns });
+        h.bounty(p, if idx % 2 == 0 { BountyReward::AttackBoost } else { BountyReward::BonusTurns });
 
         let target = &players[(idx + 1) % players.len()];
         let _ = h.client.scout_enterprise(p, target, &ONE_USDC);

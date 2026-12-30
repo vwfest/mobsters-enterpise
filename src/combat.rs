@@ -1,5 +1,6 @@
 use crate::errors::Error;
 use crate::types::{
+    BOUNTY_BOOST_BPS, BPS_DENOMINATOR,
     AttackMethod, AttackOutcome, Enterprise, RankTier, UnitForce, BODYGUARD_ATTACK,
     BODYGUARD_DEFENSE, DRIVEBY_ATTACKER_LOSS_PCT, DRIVEBY_DEFENDER_LOSS_PCT, DRIVEBY_LOOT_PCT,
     HACK_ATTACKER_LOSS_PCT, HACK_DEFENDER_LOSS_PCT, HACK_LOOT_PCT, HITMAN_ATTACK, HITMAN_DEFENSE,
@@ -128,6 +129,42 @@ pub fn compute_power_rating(enterprise: &Enterprise) -> Result<u64, Error> {
     attack.checked_add(defense).ok_or(Error::ArithmeticOverflow)
 }
 
+/// Applies the +15% bounty boost multiplier (11,500 / 10,000) with checked math, rounding DOWN.
+/// The multiplier is fixed, so a boost can never stack above +15%.
+pub fn apply_boost(power: u64) -> Result<u64, Error> {
+    power
+        .checked_mul(BOUNTY_BOOST_BPS)
+        .map(|v| v / BPS_DENOMINATOR)
+        .ok_or(Error::ArithmeticOverflow)
+}
+
+/// Attack power of the sent force including the attacker's bounty attack boost while
+/// now < attack_boost_until. Used only for combat resolution, never for Syndicate Rank.
+pub fn effective_attack_power(
+    sent: &UnitForce,
+    attacker: &Enterprise,
+    now: u64,
+) -> Result<u64, Error> {
+    let base = compute_attack_power(sent)?;
+    if now < attacker.attack_boost_until {
+        apply_boost(base)
+    } else {
+        Ok(base)
+    }
+}
+
+/// Defense power including the defender's bounty defense boost while now < defense_boost_until.
+/// Used for combat resolution and for defense power revealed by scouting or a winning attack.
+/// Syndicate Rank always uses the unboosted compute_defense_power.
+pub fn effective_defense_power(defender: &Enterprise, now: u64) -> Result<u64, Error> {
+    let base = compute_defense_power(defender)?;
+    if now < defender.defense_boost_until {
+        apply_boost(base)
+    } else {
+        Ok(base)
+    }
+}
+
 /// Computes anti-smurfing effective power: `max(current_power, peak_power / 2)`.
 pub fn compute_effective_power(enterprise: &Enterprise) -> Result<u64, Error> {
     let current = compute_power_rating(enterprise)?;
@@ -220,10 +257,12 @@ pub fn resolve_combat(
     defender: &mut Enterprise,
     defender_is_bot_thief: bool,
     protection_forfeited: bool,
+    now: u64,
 ) -> Result<AttackOutcome, Error> {
     let spec = method_spec(method);
-    let attack_power = compute_attack_power(sent)?;
-    let defense_power = compute_defense_power(defender)?;
+    // Bounty perks: +15% attack / defense while active (rounded down, never stacked).
+    let attack_power = effective_attack_power(sent, attacker, now)?;
+    let defense_power = effective_defense_power(defender, now)?;
 
     // Attacker wins strictly when attack_power > defense_power; ties hold for the defender.
     let attacker_won = attack_power > defense_power;
@@ -315,7 +354,7 @@ pub fn resolve_combat(
 
     // Fog-of-war: only reveal post-combat defender defense power & exact USDC if attacker won.
     let (revealed_defense_power, revealed_defender_cash) = if attacker_won {
-        (Some(compute_defense_power(defender)?), Some(defender.cash))
+        (Some(effective_defense_power(defender, now)?), Some(defender.cash))
     } else {
         (None, None)
     };
