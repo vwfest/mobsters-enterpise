@@ -126,7 +126,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
             <span className="hq-hero-eyebrow">STELLAR SOROBAN · TESTNET · TEST USDC</span>
             <h1 className="hq-hero-wordmark">
               <span className="wordmark-silver">mobsters-</span>
-              <span className="wordmark-crimson">enterpise</span>
+              <span className="wordmark-crimson">enterprise</span>
             </h1>
             <p className="hq-hero-tagline">
               Commanding <strong>{ent.name}</strong> · Fog-of-War Raids &amp; Disguised Bot Thief Jackpot

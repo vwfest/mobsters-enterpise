@@ -57,9 +57,9 @@ const defaultLimiter = createRateLimiter();
 
 export function buildSignInMessage(address: string, nonce: string, expiresAtIso: string): string {
   return [
-    "mobsters-enterpise wants you to sign in with your Stellar wallet.",
+    "mobsters-enterprise wants you to sign in with your Stellar wallet.",
     "",
-    "This signature only proves you own this wallet for the mobsters-enterpise player name.",
+    "This signature only proves you own this wallet for the mobsters-enterprise player name.",
     "It does not approve any transaction or payment.",
     "",
     "Wallet: " + address,
