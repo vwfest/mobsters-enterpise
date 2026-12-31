@@ -1264,6 +1264,10 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                   }))
                 )
                   return;
+                if (liveDisplayRef.current && liveReadyRef.current) {
+                  pushToast("danger", "Raids coming soon", "Live Freighter raids are not available yet. No practice raid was run.");
+                  return;
+                }
                 if (liveDisplayRef.current && !liveReadyRef.current) {
                   pushToast("success", "Raid submitted", "Refreshing your on-chain syndicate.");
                   void chainHire.refresh();
