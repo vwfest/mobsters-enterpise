@@ -34,7 +34,7 @@ import {
   fetchCustodialStatus,
 } from "./engine/custodialClient";
 import { chainHireView, chainMaxHire } from "./engine/maxHire";
-import { applyLiveRivals, parseLiveRivals, type LiveRival } from "./engine/liveRivals";
+import { applyLiveRivals, liveRivalTarget, parseLiveRivals, type LiveRival } from "./engine/liveRivals";
 import { parseLiveFeed } from "./engine/liveFeed";
 import { useChainHire } from "./engine/chainHireStore";
 import { UNIT_SPECS } from "./engine/constants";
@@ -1282,8 +1282,22 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             onScout={(targetId: string, fee: bigint) =>
               runAction(async () => {
                 const current = syncRealTime(worldRef.current, Date.now());
-                const tName = liveDisplayRef.current ? (hireViewRef.current?.directory.find((d) => d.publicInfo.id === targetId)?.publicInfo.name ?? "") : (current.enterprises[targetId]?.name ?? "");
-                if (!(await custodialGate("scout_enterprise", { target_username: tName, fee_usdc: fee.toString() }))) return;
+                const liveScout = liveDisplayRef.current;
+                const scoutTarget = liveScout ? liveRivalTarget(hireViewRef.current, targetId) : null;
+                if (liveScout && !scoutTarget) {
+                  pushToast("danger", "Rival unavailable", "Refresh the Rivals list and choose again.");
+                  return;
+                }
+                if (liveScout && liveReadyRef.current) {
+                  pushToast("danger", "Scouting coming soon", "Live Freighter scouting is not available yet.");
+                  return;
+                }
+                if (!(await custodialGate("scout_enterprise", { target_id: scoutTarget ?? "", fee_usdc: fee.toString() }))) return;
+                if (liveScout) {
+                  pushToast("success", "Scout submitted", "Refreshing your on-chain syndicate.");
+                  void chainHire.refresh();
+                  return;
+                }
                 const res = scoutEnterprise(current, current.activeProfileId, targetId, fee);
                 worldRef.current = res.world;
                 setWorld(res.world);
@@ -1306,10 +1320,18 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             onAttack={(targetId: string, method: AttackMethod, force: UnitForce) =>
               runAction(async () => {
                 const current = syncRealTime(worldRef.current, Date.now());
-                const dName = liveDisplayRef.current ? (hireViewRef.current?.directory.find((d) => d.publicInfo.id === targetId)?.publicInfo.name ?? "") : (current.enterprises[targetId]?.name ?? "");
+                const attackTarget = liveDisplayRef.current ? liveRivalTarget(hireViewRef.current, targetId) : null;
+                if (liveDisplayRef.current && liveReadyRef.current) {
+                  pushToast("danger", "Raids coming soon", "Live Freighter raids are not available yet. No practice raid was run.");
+                  return;
+                }
+                if (liveDisplayRef.current && !attackTarget) {
+                  pushToast("danger", "Rival unavailable", "Refresh the Rivals list and choose again.");
+                  return;
+                }
                 if (
                   !(await custodialGate("attack", {
-                    defender_username: dName,
+                    defender_id: attackTarget ?? "",
                     method: METHOD_TO_CHAIN[method],
                     sent_units: { hitmen: force.hitmen, thugs: force.thugs, bodyguards: force.bodyguards },
                   }))

@@ -34,6 +34,7 @@ import {
   type AuthEnv,
 } from "./_lib/auth.js";
 import { sbInsert, sbPatchReturning, sbSelect, usernameForWallet } from "./_lib/store.js";
+import { rivalKey } from "./_lib/rivalTargets.js";
 import { readHireState, readPublicRivals } from "./_lib/hireState.js";
 import { attacksFromEvents } from "./_lib/attackFeed.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
@@ -156,7 +157,9 @@ export function createAuthHandler(deps: AuthDeps = {}) {
           if (!acc.ok) return sendJson(res, 200, { rivals: null });
           const d = (await acc.json()) as { sequence?: unknown };
           if (typeof d.sequence !== "string" || !/^[0-9]{1,20}$/.test(d.sequence)) return sendJson(res, 200, { rivals: null });
-          const listed = await readPublicRivals(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now());
+          const key = await rivalKey(env);
+          if (!key) return sendJson(res, 200, { rivals: null });
+          const listed = await readPublicRivals(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now(), key);
           return sendJson(res, 200, { rivals: listed?.rivals ?? null, round_end: listed?.roundEnd ?? null, now: listed?.now ?? null });
         } catch {
           return sendJson(res, 200, { rivals: null });

@@ -2,6 +2,7 @@
 import {
   buildInvokeTransaction, decodeAccountId, TESTNET_PASSPHRASE, b64ToBytes,
 } from "./txGuard.js";
+import { rivalId } from "./rivalTargets.js";
 
 type Rpc = (fetchImpl: typeof fetch, method: string, params: unknown) => Promise<Record<string, unknown> | null>;
 type Value = number | bigint | boolean | string | Uint8Array | Map<string, Value> | Value[];
@@ -244,6 +245,7 @@ export async function readPublicRivals(
   viewerPublicKey: string,
   sequence: bigint,
   nowMs: number,
+  key: Uint8Array | null = null,
 ) {
   const viewer = decodeAccountId(viewerPublicKey);
   if (!viewer) return null;
@@ -270,9 +272,11 @@ export async function readPublicRivals(
   const cfg = resultMap(cfgSim);
   if (!cfg) return null;
   const roundEnd = cfg.get("round_end");
-  if (typeof roundEnd !== "number") return null;
+  const roundId = cfg.get("round_id");
+  if (typeof roundEnd !== "number" || typeof roundId !== "number") return null;
   const rivals: PublicRival[] = [];
   const names = new Map<string, string>();
+  const owners = new Map<string, boolean>();
   let i = 0;
   for (const item of list) {
     if (!(item instanceof Map)) return null;
@@ -285,11 +289,14 @@ export async function readPublicRivals(
     const settled = item.get("settled");
     if (!(owner instanceof Uint8Array) || typeof name !== "string" || typeof rankTier !== "number" || typeof protectionUntil !== "number" || typeof wins !== "number" || typeof losses !== "number" || typeof settled !== "boolean") return null;
     i++;
-    names.set(encodeAccount(owner), name.slice(0, 64));
+    const address = encodeAccount(owner);
+    if (owners.has(address) || item.get("round_id") !== roundId) return null;
+    names.set(address, name.slice(0, 64));
+    owners.set(address, settled);
     if (sameBytes(owner, viewer)) continue;
     const shielded = nowSec < protectionUntil && nowSec < roundEnd - 86400;
     rivals.push({
-      id: "chain-" + i,
+      id: key ? await rivalId(key, roundId, address) : "",
       name: name.slice(0, 64),
       rankTier,
       protectionUntil,
@@ -299,7 +306,7 @@ export async function readPublicRivals(
       shielded,
     });
   }
-  return { rivals, roundEnd, now: nowSec, names };
+  return { rivals, roundEnd, now: nowSec, names, owners, roundId };
 }
 
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

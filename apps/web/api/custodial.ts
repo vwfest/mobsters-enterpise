@@ -44,7 +44,8 @@ import { TEST_USDC_ISSUER } from "./_lib/starterPack.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
 import { contractErrorText } from "./_lib/contractErrors.js";
-import { readHireState } from "./_lib/hireState.js";
+import { readHireState, readPublicRivals } from "./_lib/hireState.js";
+import { RIVAL_ID_RE, resolveRival, rivalKey } from "./_lib/rivalTargets.js";
 import { createActionLimiter, type ActionLimiter } from "./_lib/custodialLimits.js";
 
 export const RPC_URL = "https://soroban-testnet.stellar.org";
@@ -354,27 +355,33 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     const body = parsed.data;
     const idem = body.idempotency_key;
     if (typeof idem !== "string" || !IDEM_RE.test(idem)) return sendJson(res, 400, { error: "A valid idempotency_key is required." });
-    // Targets arrive as usernames (addresses are never exposed to clients). Resolve server-side.
+    // Targets arrive as server-issued opaque rival ids. Resolve only from the current contract list.
     let resolvedBody: Record<string, unknown> = body;
     const paramsIn = body.params && typeof body.params === "object" && !Array.isArray(body.params) ? (body.params as Record<string, unknown>) : null;
-    if ((body.action === "attack" || body.action === "scout_enterprise") && paramsIn) {
+    if (body.action === "attack" || body.action === "scout_enterprise") {
       const field = body.action === "attack" ? "defender" : "target";
-      const uname = paramsIn[field + "_username"];
-      if (typeof uname !== "string" || !/^[A-Za-z0-9_]{3,20}$/.test(uname) || field in paramsIn) {
-        return sendJson(res, 400, { error: "Choose a target player by username." });
+      if (!paramsIn) return sendJson(res, 400, { error: "Choose a rival from the Rivals list." });
+      const idField = field + "_id";
+      const conflicting = ["defender", "target", "defender_username", "target_username", "defender_id", "target_id", "address", "owner"].filter(k => k !== idField && k in paramsIn);
+      if (conflicting.length || !(idField in paramsIn)) {
+        return sendJson(res, 400, { error: "Choose a rival from the Rivals list. If the list looks old, refresh the page." });
+      }
+      const id = paramsIn[idField];
+      if (typeof id !== "string" || !RIVAL_ID_RE.test(id)) {
+        return sendJson(res, 404, { error: "That rival is no longer available. Refresh the Rivals list and choose again." });
       }
       try {
-        const rows = await sbSelect(fetchImpl, config, "me_usernames", "select=wallet_address,google_user_id&username_key=eq." + uname.toLowerCase() + "&limit=1");
-        const t = rows[0] as Record<string, unknown> | undefined;
-        let addr: string | null = t && typeof t.wallet_address === "string" ? t.wallet_address : null;
-        if (!addr && t && typeof t.google_user_id === "string") {
-          const c = await loadCustodial(fetchImpl, config, t.google_user_id);
-          addr = c?.public_key ?? null;
-        }
-        if (!addr) return sendJson(res, 404, { error: "That player has no live Testnet account." });
-        const { [field + "_username"]: _drop, ...rest } = paramsIn;
+        const key = await rivalKey(env as unknown as Parameters<typeof rivalKey>[0]);
+        if (!key) return sendJson(res, 502, { error: "Target lookup unavailable." });
+        const sequence = await accountSequence(fetchImpl, row.public_key);
+        if (sequence === null) return sendJson(res, 502, { error: "Target lookup unavailable." });
+        const listed = await readPublicRivals(fetchImpl, rpc, row.public_key, sequence, now(), key);
+        if (!listed) return sendJson(res, 502, { error: "Target lookup unavailable." });
+        const resolved = await resolveRival(id, row.public_key, key, listed.roundId, listed.owners, body.action);
+        if (!resolved.ok) return sendJson(res, resolved.status, { error: resolved.error });
+        const { [idField]: _drop, ...rest } = paramsIn;
         void _drop;
-        resolvedBody = { ...body, params: { ...rest, [field]: addr } };
+        resolvedBody = { ...body, params: { ...rest, [field]: resolved.address } };
       } catch {
         return sendJson(res, 502, { error: "Target lookup unavailable." });
       }

@@ -3,14 +3,14 @@ import { applyLiveRivals, parseLiveRivals } from "../src/engine/liveRivals";
 import { createInitialWorld, getFogOfWarView } from "../src/engine/gameEngine";
 
 const rival = (over: Record<string, unknown> = {}) => ({
-  id: "chain-1", name: "Velvet Syndicate", rankTier: 2, protectionUntil: 1_800_100_000,
+  id: "r_" + "0".repeat(22), name: "Velvet Syndicate", rankTier: 2, protectionUntil: 1_800_100_000,
   wins: 1, losses: 0, settled: false, shielded: true, ...over,
 });
 
 describe("live rivals", () => {
   it("accepts zero rivals and many rivals without addresses", () => {
     expect(parseLiveRivals([])).toEqual([]);
-    const many = Array.from({ length: 80 }, (_, i) => rival({ id: "chain-" + (i + 1), name: "Syndicate " + i }));
+    const many = Array.from({ length: 80 }, (_, i) => rival({ id: "r_" + String(i + 1).padStart(22, "0"), name: "Syndicate " + i }));
     expect(parseLiveRivals(many)).toHaveLength(80);
   });
 

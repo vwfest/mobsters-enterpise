@@ -17,10 +17,13 @@ const ADDRESS = /G[A-Z2-7]{55}/;
 export function parseLiveRivals(v: unknown): LiveRival[] | null {
   if (!Array.isArray(v) || v.length > 500) return null;
   const out: LiveRival[] = [];
+  const seen = new Set<string>();
   for (const item of v) {
     if (!item || typeof item !== "object") return null;
     const r = item as Record<string, unknown>;
-    if (typeof r.id !== "string" || !/^chain-[0-9]{1,4}$/.test(r.id)) return null;
+    if (typeof r.id !== "string" || !/^r_[A-Za-z0-9_-]{22}$/.test(r.id)) return null;
+    if (seen.has(r.id)) return null;
+    seen.add(r.id);
     if (typeof r.name !== "string" || r.name.length > 64 || ADDRESS.test(r.name)) return null;
     if (typeof r.rankTier !== "number" || r.rankTier < 1 || r.rankTier > 5) return null;
     for (const k of ["protectionUntil", "wins", "losses"]) {
@@ -68,4 +71,10 @@ export function applyLiveRivals(view: FogOfWarView, rivals: LiveRival[] | null):
     };
   });
   return { ...view, directory };
+}
+
+/** Return the selected server-issued rival id, or null if that row is no longer listed. */
+export function liveRivalTarget(view: FogOfWarView | null, targetId: string): string | null {
+  const row = view?.directory.find((d) => !d.isSelf && d.publicInfo.id === targetId);
+  return row && /^r_[A-Za-z0-9_-]{22}$/.test(row.publicInfo.id) ? row.publicInfo.id : null;
 }
