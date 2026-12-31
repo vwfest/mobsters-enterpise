@@ -1,12 +1,12 @@
 # mobsters-enterprise — Game Rules & Balance Guide
 
-Welcome to **mobsters-enterprise**, a real-USDC on-chain strategy game built on **Stellar Soroban**. Every dollar inside an enterprise is backed 1:1 by real USDC held in the smart contract, and every rule is enforced deterministically on-chain.
+Welcome to **mobsters-enterprise**, a Testnet USDC on-chain strategy game built on **Stellar Soroban**. Every dollar inside an enterprise is backed 1:1 by Testnet USDC held in the smart contract, and every rule is enforced deterministically on-chain.
 
 ---
 
-## 1. Real USDC Cash, Locks, and Withdrawals
+## 1. Testnet USDC Cash, Locks, and Withdrawals
 
-- **Real USDC at all times**: Players join a round by calling `create_enterprise(owner, name, initial_deposit)` with real USDC (7 decimals: `1 USDC = 10,000,000 stroops`). Players can top up anytime during an active round via `deposit_cash`.
+- **Testnet USDC at all times**: Players join a round by calling `create_enterprise(owner, name, initial_deposit)` with Testnet USDC (7 decimals: `1 USDC = 10,000,000 stroops`). Players can top up anytime during an active round via `deposit_cash`.
 - **Withdraw when unlocked**: Any unlocked balance (`cash - locked_cash`) can be withdrawn back to the player's wallet immediately via `withdraw_cash` — no admin approval required.
 - **Optional commitment lock**: Players may voluntarily lock part of their bankroll until round settlement using `lock_cash`. Locked cash is automatically released when the 72-hour round ends and `settle_player` pays out 100% of the player's final balance.
 - **Zero-custody guarantee**: All player balances, the USDC bounty pool, and the Bot Thief's rebuild reserve are strictly segregated and verified 1:1 against the contract's live USDC balance via `get_solvency()`.
@@ -82,7 +82,7 @@ Once a defender's 24-hour protection has expired, any rival enterprise may attac
 
 The **Bot Thief** is an autonomous on-chain syndicate that adds a dynamic PvPvE jackpot layer to every round:
 
-- **Disguised as a normal player**: Appears in `list_enterprises()` under a normal syndicate name (e.g., *"Velvet Syndicate"*) with its own address, units, protection timer, and real USDC balance.
+- **Disguised as a normal player**: Appears in `list_enterprises()` under a normal syndicate name (e.g., *"Velvet Syndicate"*) with its own address, units, protection timer, and Testnet USDC balance.
 - **3% Siphon**: Receives **3%** of every USDC amount spent by players on hiring units or bounties.
 - **Defense Maintenance**:
   - Maintains a target defense equal to **~40% of the average active human player's defense power**, with a **minimum floor of 8 Bodyguards + 6 Thugs** (`110` defense power).
@@ -161,4 +161,4 @@ To prevent large high-defense accounts from farming new or smaller players while
 2. **No beginner-shield bullying**: New enterprises get 24 hours to build safely, but striking early forfeits protection immediately.
 3. **Genuine risk/reward across all three attacks**: Drive-by is safest (6% loot, 10% loss), Hack lets defensive Bodyguard builds raid for 8%, and Invade HQ offers 15% loot at a steep 35% casualty rate.
 4. **Fog-of-war + paid scouting**: Blindly invading a fortified rival risks 35% casualties; scouting lets you verify targets first, while failed scouts reward defenders with 100% of the scout fee.
-5. **Organic PvPvE jackpot**: The disguised Bot Thief accumulates 3% of player spend into a real-USDC pot, rewarding players who identify it via scouting and coordinate a 0-unit wipeout.
+5. **Organic PvPvE jackpot**: The disguised Bot Thief accumulates 3% of player spend into a Testnet USDC pot, rewarding players who identify it via scouting and coordinate a 0-unit wipeout.

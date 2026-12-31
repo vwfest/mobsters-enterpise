@@ -28,7 +28,7 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
               How to Play {PROJECT_NAME}
             </h2>
             <p className="card-sub" style={{ marginTop: 6, maxWidth: 740, lineHeight: 1.55 }}>
-              Run a rival syndicate over a <strong>3-day (72-hour) round</strong> backed by real USDC.
+              Run a rival syndicate over a <strong>3-day (72-hour) round</strong> backed by Testnet USDC.
               Build your crew, spy through the fog of war, raid rivals for their cash, and hunt down the hidden
               <strong> Bot Thief</strong> before the clock hits zero.
             </p>
@@ -47,7 +47,7 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
           <div className="guide-pillar">
             <div className="guide-pillar-head">
               <VaultArt size={20} />
-              <strong>1. 72-Hour Rounds &amp; Real USDC</strong>
+              <strong>1. 72-Hour Rounds &amp; Testnet USDC</strong>
             </div>
             <p className="card-sub">
               Deposit USDC into your syndicate vault to play. Withdraw any unlocked USDC anytime, or settle and cash out when the 72-hour round ends.
@@ -307,7 +307,7 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
         </div>
         <ul className="guide-list">
           <li>
-            <strong>Disguised rival:</strong> Looks like a normal syndicate in the Rivals list, holds guards and real USDC, and <strong>never initiates attacks</strong>.
+            <strong>Disguised rival:</strong> Looks like a normal syndicate in the Rivals list, holds guards and Testnet USDC, and <strong>never initiates attacks</strong>.
           </li>
           <li>
             <strong>Growing vault:</strong> Collects <strong>3% of all USDC</strong> spent by players on hiring and bounties, while keeping moderate defense (~40% of average active player defense, minimum 8 Bodyguards + 6 Thugs) and slowly rebuilding after hits.

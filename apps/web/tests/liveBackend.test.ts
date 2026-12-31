@@ -49,7 +49,7 @@ function createMockRes() {
 
 const LIVE_ENV = () => ({
   SUPABASE_URL: "https://hihzwgdplltwpzdnzvaa.supabase.co",
-  SUPABASE_SERVICE_ROLE_KEY: "test_service_role_key_placeholder",
+  SUPABASE_SERVICE_ROLE_KEY: "test_service_role_key_placeholder", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef",
 });
 
 const EMPTY_ENV = () => ({});

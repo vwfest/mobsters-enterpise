@@ -269,7 +269,7 @@ describe("maximum hiring", () => {
 
 describe("read-only chain hiring API", () => {
   const SUB = "11111111-2222-4333-8444-555555555555";
-  const ENV = { SUPABASE_URL: "https://hihzwgdplltwpzdnzvaa.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_CUSTODY_KEY: "custody-test-key-0123456789abcdef0123456789" };
+  const ENV = { SUPABASE_URL: "https://hihzwgdplltwpzdnzvaa.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef", ME_CUSTODY_KEY: "custody-test-key-0123456789abcdef0123456789" };
 
   async function setup(options: { mismatch?: boolean; fail?: boolean; wrongOwner?: boolean } = {}) {
     const kp = await generateTestnetKeypair();

@@ -10,7 +10,7 @@ import type { ActionLimiter } from "../api/_lib/custodialLimits";
 const SB = "https://hihzwgdplltwpzdnzvaa.supabase.co";
 const SUB = "11111111-2222-4333-8444-555555555555";
 const OTHER = "GBQRWBE4F3LI4E4WQGKA6GGKGVCPNVJ7NXNQXMPGSCHRH57IL3TT76DK";
-const ENV = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_CUSTODY_KEY: "custody-test-key-0123456789abcdef0123456789" };
+const ENV = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef", ME_CUSTODY_KEY: "custody-test-key-0123456789abcdef0123456789" };
 const T0 = Date.now();
 
 function mockRes() {

@@ -103,7 +103,7 @@ TX_BOUNTY_USDC="$(run_invoke "claim_bounty (AttackBoost +15% attack for 24h)"   
 
 TX_SCOUT="$(run_invoke "scout_enterprise (Player A scouts Player B for 2 USDC)"   --id "$CONTRACT_ID" --source "$ALICE_KEY" --network "$NETWORK" --   scout_enterprise --caller "$ALICE_ADDR" --target "$BOB_ADDR" --fee_usdc 20000000)"
 
-TX_WITHDRAW="$(run_invoke "withdraw_cash (Player A withdraws 10 real USDC)"   --id "$CONTRACT_ID" --source "$ALICE_KEY" --network "$NETWORK" --   withdraw_cash --owner "$ALICE_ADDR" --amount 100000000)"
+TX_WITHDRAW="$(run_invoke "withdraw_cash (Player A withdraws 10 Testnet USDC)"   --id "$CONTRACT_ID" --source "$ALICE_KEY" --network "$NETWORK" --   withdraw_cash --owner "$ALICE_ADDR" --amount 100000000)"
 
 echo "=== [6/6] Reading live solvency & public enterprise directory ==="
 SOLVENCY_OUT="$(stellar contract invoke --id "$CONTRACT_ID" --source "$ADMIN_KEY" --network "$NETWORK" --send=no -- get_solvency 2>/dev/null | tail -n 1)"
@@ -139,7 +139,7 @@ cat > "$OUT_JSON" <<EOF
     { "step": "claim_bounty_turns", "description": "Player A claims BonusTurns bounty (+100 turns next cycle)", "hash": "$TX_BOUNTY_TURNS" },
     { "step": "claim_bounty_usdc", "description": "Player B claims AttackBoost bounty (+15% attack power for 5 min)", "hash": "$TX_BOUNTY_USDC" },
     { "step": "scout_enterprise", "description": "Player A pays 2 USDC to scout Player B (fog-of-war intel)", "hash": "$TX_SCOUT" },
-    { "step": "withdraw_cash", "description": "Player A withdraws 10 unlocked real USDC back to wallet", "hash": "$TX_WITHDRAW" }
+    { "step": "withdraw_cash", "description": "Player A withdraws 10 unlocked Testnet USDC back to wallet", "hash": "$TX_WITHDRAW" }
   ],
   "liveSnapshot": {
     "solvency": $SOLVENCY_OUT,

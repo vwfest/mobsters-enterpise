@@ -9,7 +9,7 @@ import { bytesToB64, decodeAccountId, validateAction } from "../api/_lib/txGuard
 import { applyLiveRivals, liveRivalTarget, parseLiveRivals } from "../src/engine/liveRivals";
 import { createInitialWorld, getFogOfWarView } from "../src/engine/gameEngine";
 
-const ENV = { SUPABASE_URL: "https://hihzwgdplltwpzdnzvaa.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_CUSTODY_KEY: "custody-test-key-0123456789abcdef0123456789" };
+const ENV = { SUPABASE_URL: "https://hihzwgdplltwpzdnzvaa.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef", ME_CUSTODY_KEY: "custody-test-key-0123456789abcdef0123456789" };
 const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const u64 = (n: number) => [...u32(0), ...u32(n)];
 const str = (s: string, t = 14) => {

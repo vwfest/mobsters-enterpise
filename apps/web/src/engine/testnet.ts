@@ -60,7 +60,7 @@ export const TESTNET_MANIFEST = {
     },
     {
       step: "withdraw_cash",
-      description: "Player A withdraws 10 unlocked real USDC back to wallet",
+      description: "Player A withdraws 10 unlocked Testnet USDC back to wallet",
       hash: "580729f8b9a7df525963d43db41d7039b1e20630a7e3c1af90662f5c59e54524",
     },
   ] as TestnetTx[],

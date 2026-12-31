@@ -87,7 +87,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           <span style={{ opacity: 0.72, fontSize: "0.72rem" }}>({profileCount}) ▾</span>
         </button>
 
-        <div className="hud-pill emerald" title="Your Real USDC Vault Balance (unlocked + locked)">
+        <div className="hud-pill emerald" title="Your Testnet USDC Vault Balance (unlocked + locked)">
           <VaultArt size={15} />
           <span style={{ opacity: 0.75, fontSize: "0.72rem" }}>Vault</span>
           <span data-testid="hud-vault-total">{chainPending ? "—" : formatUsdc((cashView ?? view).myEnterprise.cash)}</span>
