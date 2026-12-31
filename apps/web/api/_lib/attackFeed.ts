@@ -1,0 +1,63 @@
+import { decodeScVal, encodeStellarAccount, type Scv } from "./eventXdr.js";
+
+export interface FeedAttack {
+  id: string;
+  timestamp: number;
+  attackerName: string;
+  defenderName: string;
+  method: "hack" | "invade" | "driveby";
+  attackerWon: boolean;
+  cashStolen: string;
+}
+
+function methodOf(v: Scv | undefined): FeedAttack["method"] | null {
+  if (!v) return null;
+  let raw = "";
+  if (v.t === "symbol" || v.t === "string") raw = v.v;
+  else if (v.t === "vec" && v.v[0] && (v.v[0].t === "symbol" || v.v[0].t === "string")) raw = v.v[0].v;
+  const s = raw.toLowerCase().replace(/[^a-z]/g, "");
+  if (s.includes("hack")) return "hack";
+  if (s.includes("invade")) return "invade";
+  if (s.includes("drive")) return "driveby";
+  return null;
+}
+
+/** Parse one RPC event. Malformed events are dropped. Addresses are replaced with names. */
+export function parseAttackEvent(e: unknown, names: Map<string, string>): FeedAttack | null {
+  if (!e || typeof e !== "object") return null;
+  const ev = e as Record<string, unknown>;
+  if (!Array.isArray(ev.topic) || ev.topic.length < 4 || typeof ev.value !== "string") return null;
+  const head = typeof ev.topic[0] === "string" ? decodeScVal(ev.topic[0]) : null;
+  if (!head || (head.t !== "symbol" && head.t !== "string") || head.v !== "attack_resolved_event") return null;
+  const atk = typeof ev.topic[2] === "string" ? decodeScVal(ev.topic[2]) : null;
+  const def = typeof ev.topic[3] === "string" ? decodeScVal(ev.topic[3]) : null;
+  if (!atk || atk.t !== "account" || !def || def.t !== "account") return null;
+  const value = decodeScVal(ev.value);
+  if (!value || value.t !== "map") return null;
+  const method = methodOf(value.v.get("method"));
+  const won = value.v.get("attacker_won");
+  if (!method || !won || won.t !== "bool") return null;
+  const stolen = value.v.get("cash_stolen");
+  const ts = typeof ev.ledgerClosedAt === "string" ? Math.floor(Date.parse(ev.ledgerClosedAt) / 1000) : 0;
+  if (!Number.isFinite(ts) || ts <= 0) return null;
+  return {
+    id: typeof ev.id === "string" && ev.id.length < 80 ? ev.id : "attack-" + ts,
+    timestamp: ts,
+    attackerName: names.get(encodeStellarAccount(atk.v)) ?? "Unknown syndicate",
+    defenderName: names.get(encodeStellarAccount(def.v)) ?? "Unknown syndicate",
+    method,
+    attackerWon: won.v,
+    cashStolen: stolen && stolen.t === "i128" && stolen.v >= 0n ? stolen.v.toString() : "0",
+  };
+}
+
+export function attacksFromEvents(events: unknown, names: Map<string, string>): FeedAttack[] {
+  if (!Array.isArray(events)) return [];
+  const out: FeedAttack[] = [];
+  for (const e of events) {
+    const parsed = parseAttackEvent(e, names);
+    if (parsed) out.push(parsed);
+  }
+  out.sort((a, b) => b.timestamp - a.timestamp || (a.id < b.id ? 1 : -1));
+  return out.slice(0, 100);
+}

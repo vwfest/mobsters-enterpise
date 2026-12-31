@@ -35,6 +35,7 @@ import {
 } from "./engine/custodialClient";
 import { chainHireView, chainMaxHire } from "./engine/maxHire";
 import { applyLiveRivals, parseLiveRivals, type LiveRival } from "./engine/liveRivals";
+import { parseLiveFeed } from "./engine/liveFeed";
 import { useChainHire } from "./engine/chainHireStore";
 import { UNIT_SPECS } from "./engine/constants";
 import {
@@ -406,6 +407,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     [view, chainHire]
   );
   const [liveRivals, setLiveRivals] = useState<LiveRival[] | null>(null);
+  const [liveFeed, setLiveFeed] = useState<AttackHistoryEntry[]>([]);
   useEffect(() => {
     if (!chainHire.enabled) {
       setLiveRivals(null);
@@ -425,6 +427,25 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void load(); }, 30_000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [chainHire.enabled, chainHire.state?.roundId]);
+  useEffect(() => {
+    if (!chainHire.enabled) {
+      setLiveFeed([]);
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/auth?feed=1", { credentials: "same-origin", cache: "no-store" });
+        const d = r.ok ? await r.json() as { attacks?: unknown } : null;
+        if (!cancelled) setLiveFeed(parseLiveFeed(d?.attacks));
+      } catch {
+        if (!cancelled) setLiveFeed([]);
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void load(); }, 30_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [chainHire.enabled]);
   const hireView = useMemo(
     () => chainHire.enabled ? applyLiveRivals(hireViewBase, liveRivals) : hireViewBase,
     [chainHire.enabled, hireViewBase, liveRivals]
@@ -1066,6 +1087,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         view={chainHire.enabled ? hireView : view}
         turnsView={chainHire.enabled ? hireView : undefined}
         cashView={chainHire.enabled ? hireView : undefined}
+        chainPending={chainHire.enabled && !chainHire.state}
         profileCount={playableProfiles.length}
         onOpenProfiles={() => setProfileModalOpen(true)}
         onOpenDemoDrawer={() => setDemoDrawerOpen(true)}
@@ -1150,6 +1172,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         {activePage === "hq" && (
           <HqPanel
             view={chainHire.enabled ? hireView : view}
+            chainPending={chainHire.enabled && !chainHire.state}
             nextMoveDismissed={nextMoveDismissed}
             onDismissNextMove={handleDismissNextMove}
             onNavigate={navigate}
@@ -1365,7 +1388,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         {activePage === "live" && (
           <LiveActivityPanel
             view={chainHire.enabled ? hireView : view}
-            history={chainHire.enabled ? [] : mergedAttackHistory}
+            history={chainHire.enabled ? liveFeed : mergedAttackHistory}
             presence={presence}
             syncStatus={syncStatus}
           />

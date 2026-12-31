@@ -272,6 +272,7 @@ export async function readPublicRivals(
   const roundEnd = cfg.get("round_end");
   if (typeof roundEnd !== "number") return null;
   const rivals: PublicRival[] = [];
+  const names = new Map<string, string>();
   let i = 0;
   for (const item of list) {
     if (!(item instanceof Map)) return null;
@@ -284,6 +285,7 @@ export async function readPublicRivals(
     const settled = item.get("settled");
     if (!(owner instanceof Uint8Array) || typeof name !== "string" || typeof rankTier !== "number" || typeof protectionUntil !== "number" || typeof wins !== "number" || typeof losses !== "number" || typeof settled !== "boolean") return null;
     i++;
+    names.set(encodeAccount(owner), name.slice(0, 64));
     if (sameBytes(owner, viewer)) continue;
     const shielded = nowSec < protectionUntil && nowSec < roundEnd - 86400;
     rivals.push({
@@ -297,5 +299,30 @@ export async function readPublicRivals(
       shielded,
     });
   }
-  return { rivals, roundEnd, now: nowSec };
+  return { rivals, roundEnd, now: nowSec, names };
+}
+
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function encodeAccount(raw: Uint8Array): string {
+  const payload = new Uint8Array(35);
+  payload[0] = 6 << 3;
+  payload.set(raw.subarray(0, 32), 1);
+  let crc = 0;
+  for (const b of payload.subarray(0, 33)) {
+    crc ^= b << 8;
+    for (let i = 0; i < 8; i++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  payload[33] = crc & 0xff;
+  payload[34] = crc >> 8;
+  let bits = 0, value = 0, out = "";
+  for (const b of payload) {
+    value = (value << 8) | b;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += B32[(value >>> bits) & 31];
+    }
+  }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+  return out;
 }

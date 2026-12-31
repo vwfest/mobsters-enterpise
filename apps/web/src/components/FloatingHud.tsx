@@ -10,6 +10,7 @@ interface FloatingHudProps {
   view: FogOfWarView;
   turnsView?: FogOfWarView;
   cashView?: FogOfWarView;
+  chainPending?: boolean;
   profileCount: number;
   onOpenProfiles: () => void;
   onOpenDemoDrawer: () => void;
@@ -30,6 +31,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   view,
   turnsView,
   cashView,
+  chainPending,
   profileCount,
   onOpenProfiles,
   onOpenDemoDrawer,
@@ -87,7 +89,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
         <div className="hud-pill emerald" title="Your Real USDC Vault Balance">
           <VaultArt size={15} />
-          <span>{formatUsdc((cashView ?? view).myEnterprise.cash)}</span>
+          <span>{chainPending ? "—" : formatUsdc((cashView ?? view).myEnterprise.cash)}</span>
         </div>
         {(() => {
           const atk = Math.max(0, (view.myEnterprise.attackBoostUntil ?? 0) - view.now);

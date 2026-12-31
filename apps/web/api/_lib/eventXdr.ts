@@ -40,14 +40,30 @@ export type Scv =
   | { t: "string"; v: string }
   | { t: "account"; v: Uint8Array }
   | { t: "map"; v: Map<string, Scv> }
+  | { t: "bool"; v: boolean }
+  | { t: "vec"; v: Scv[] }
   | { t: "other" };
 
 function readScv(r: Reader, depth = 0): Scv {
   if (depth > 8) throw new Error("deep");
   const d = r.u32();
   switch (d) {
+    case 0: {
+      const v = r.u32();
+      if (v > 1) throw new Error("bool");
+      return { t: "bool", v: v === 1 };
+    }
     case 3:
       return { t: "u32", v: r.u32() };
+    case 16: {
+      const present = r.u32();
+      if (!present) return { t: "vec", v: [] };
+      const n = r.u32();
+      if (n > 16) throw new Error("big vec");
+      const arr: Scv[] = [];
+      for (let i = 0; i < n; i++) arr.push(readScv(r, depth + 1));
+      return { t: "vec", v: arr };
+    }
     case 10: {
       const hi = BigInt.asIntN(64, r.u64());
       const lo = r.u64();

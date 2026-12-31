@@ -29,6 +29,7 @@ interface HqPanelProps {
   /** Hide the wallet chip when signed in with Google. */
   hideWalletChip?: boolean;
   custodialWalletBalance?: bigint | null;
+  chainPending?: boolean;
 }
 
 const VAULT_PRESETS = [
@@ -50,6 +51,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   depositCap,
   hideWalletChip,
   custodialWalletBalance,
+  chainPending,
 }) => {
   const [selectedAmt, setSelectedAmt] = useState<bigint>(25n * ONE_USDC);
   const ent = view.myEnterprise;
@@ -158,7 +160,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
         </div>
       </section>
 
-      <HomeSummary view={view} />
+      <HomeSummary view={view} pending={chainPending} />
 
       {/* Guided Next Move Banner */}
       {!nextMoveDismissed && (

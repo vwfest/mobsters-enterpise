@@ -88,7 +88,7 @@ describe("live HQ uses chain state, not the practice engine", () => {
 
   it("keeps the live feed empty and skips the practice tick in live mode", () => {
     const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
-    expect(app).toContain("history={chainHire.enabled ? [] : mergedAttackHistory}");
+    expect(app).toContain("history={chainHire.enabled ? liveFeed : mergedAttackHistory}");
     expect(app).toContain("if (liveDisplayRef.current) return;");
     expect(app).toContain("remote: judges || chainHire.enabled ? [] : remoteAttacks");
     expect(app).toContain("walletLive");

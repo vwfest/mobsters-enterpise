@@ -35,6 +35,9 @@ import {
 } from "./_lib/auth.js";
 import { sbInsert, sbPatchReturning, sbSelect, usernameForWallet } from "./_lib/store.js";
 import { readHireState, readPublicRivals } from "./_lib/hireState.js";
+import { attacksFromEvents } from "./_lib/attackFeed.js";
+import { fetchContractEvents } from "./_lib/contractEvents.js";
+import { GAME_CONTRACT } from "./_lib/txGuard.js";
 import { readGoogleSession } from "./_lib/googleJwt.js";
 import { loadCustodial } from "./_lib/custody.js";
 
@@ -91,6 +94,41 @@ export function createAuthHandler(deps: AuthDeps = {}) {
       }
       if (!config) return sendJson(res, 200, { configured: false, authenticated: false });
       const session = await readSession(req, env, now());
+      const feedQ = req.query?.feed ?? (req.url ? new URL(req.url, "http://localhost").searchParams.get("feed") : null);
+      if (feedQ === "1") {
+        try {
+          let viewer: string | null = session?.w ?? null;
+          if (!viewer && config) {
+            const sub = await readGoogleSession(req, env, now());
+            if (sub) {
+              const row = await loadCustodial(fetchImpl, config, sub);
+              viewer = row?.public_key ?? null;
+            }
+          }
+          if (!viewer) return sendJson(res, 200, { attacks: [] });
+          const rpc = async (_f: typeof fetch, method: string, params: unknown) => {
+            if (method !== "simulateTransaction" && method !== "getEvents" && method !== "getHealth") return null;
+            const res = await fetchImpl("https://soroban-testnet.stellar.org", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+            });
+            if (!res.ok) return null;
+            const data = (await res.json()) as { result?: Record<string, unknown> };
+            return data.result ?? null;
+          };
+          const acc = await fetchImpl("https://horizon-testnet.stellar.org/accounts/" + viewer, { headers: { Accept: "application/json" } });
+          if (!acc.ok) return sendJson(res, 200, { attacks: [] });
+          const d = (await acc.json()) as { sequence?: unknown };
+          if (typeof d.sequence !== "string" || !/^[0-9]{1,20}$/.test(d.sequence)) return sendJson(res, 200, { attacks: [] });
+          const listed = await readPublicRivals(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now());
+          const events = await fetchContractEvents((method, params) => rpc(fetchImpl as typeof fetch, method, params), GAME_CONTRACT);
+          const attacks = attacksFromEvents(events ?? [], listed?.names ?? new Map());
+          return sendJson(res, 200, { attacks });
+        } catch {
+          return sendJson(res, 200, { attacks: [] });
+        }
+      }
       const rivalsQ = req.query?.rivals ?? (req.url ? new URL(req.url, "http://localhost").searchParams.get("rivals") : null);
       if (rivalsQ === "1") {
         try {
