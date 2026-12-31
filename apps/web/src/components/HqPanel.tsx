@@ -1,3 +1,5 @@
+import { LEGACY_V1_CONTRACT_ID, TESTNET_MANIFEST } from "../engine/testnet";
+import { isJudgesPath } from "../engine/judgesDemo";
 import React, { useState } from "react";
 import { formatDuration, formatUsdc, ONE_USDC } from "../engine/constants";
 import type { FogOfWarView } from "../engine/gameEngine";
@@ -54,6 +56,59 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   chainPending,
 }) => {
   const [selectedAmt, setSelectedAmt] = useState<bigint>(25n * ONE_USDC);
+  const [legacyStatus, setLegacyStatus] = useState<string | null>(null);
+  const [legacyUnlocked, setLegacyUnlocked] = useState<bigint | null>(null);
+  const [legacyBusy, setLegacyBusy] = useState(false);
+
+  const checkLegacyV1 = async () => {
+    setLegacyBusy(true);
+    setLegacyStatus(null);
+    try {
+      const res = await fetch("/api/custodial?legacy_v1=1", { credentials: "same-origin" });
+      if (!res.ok) {
+        setLegacyStatus("Sign in with Google to check custodial v1 balance, or withdraw via Stellar CLI / Freighter.");
+        return;
+      }
+      const d = (await res.json()) as { unlocked_stroops?: string };
+      const amt = d.unlocked_stroops && /^\d+$/.test(d.unlocked_stroops) ? BigInt(d.unlocked_stroops) : 0n;
+      setLegacyUnlocked(amt);
+      setLegacyStatus(amt > 0n ? `Found ${formatUsdc(amt)} unlocked in retired v1 vault.` : "No unlocked Testnet USDC in retired v1 vault.");
+    } catch {
+      setLegacyStatus("Could not check retired v1 vault right now.");
+    } finally {
+      setLegacyBusy(false);
+    }
+  };
+
+  const withdrawLegacyV1 = async () => {
+    if (!legacyUnlocked || legacyUnlocked <= 0n) return;
+    setLegacyBusy(true);
+    setLegacyStatus(null);
+    try {
+      const res = await fetch("/api/custodial", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "withdraw_cash",
+          legacy_v1: true,
+          params: { amount: legacyUnlocked.toString() },
+          idempotency_key: "legacy_v1_wd_" + Date.now(),
+        }),
+      });
+      const d = (await res.json()) as { tx_hash?: string; error?: string };
+      if (!res.ok) {
+        setLegacyStatus(d.error ?? "Legacy v1 withdrawal failed.");
+        return;
+      }
+      setLegacyUnlocked(0n);
+      setLegacyStatus(d.tx_hash ? `Withdrawn from v1 (tx ${d.tx_hash.slice(0, 10)}…).` : "Withdrawn from v1 vault.");
+    } catch {
+      setLegacyStatus("Legacy v1 withdrawal failed.");
+    } finally {
+      setLegacyBusy(false);
+    }
+  };
   const ent = view.myEnterprise;
   const capActive = Boolean(depositCap);
   const depositedThisRound = depositCap ? depositCap.deposited : 0n;
@@ -78,7 +133,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
     ? {
         stepNum: 1,
         title: "Hire your first crew",
-        detail: "Spend turns + $0.10 USDC per unit to build attack and defense power while your 24h shield is up.",
+        detail: "Spend turns + $0.10 USDC per unit to build attack and defense power while your 12h shield is up.",
         cta: "Hire Crew →",
         target: "crew",
       }
@@ -319,6 +374,33 @@ export const HqPanel: React.FC<HqPanelProps> = ({
             Lock 50%
           </button>
         </div>
+
+        {!isJudgesPath() && TESTNET_MANIFEST.contractId !== LEGACY_V1_CONTRACT_ID && (
+          <details style={{ marginTop: 14, fontSize: 12, color: "var(--text-dim)" }}>
+            <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+              Legacy v1 Vault (retired contract withdraw)
+            </summary>
+            <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <button type="button" className="btn btn-ghost" disabled={legacyBusy} onClick={checkLegacyV1}>
+                Check v1 Balance
+              </button>
+              {legacyUnlocked !== null && legacyUnlocked > 0n && (
+                <button type="button" className="btn btn-emerald" disabled={legacyBusy} onClick={withdrawLegacyV1}>
+                  Withdraw {formatUsdc(legacyUnlocked)} from v1
+                </button>
+              )}
+              <a
+                href={`https://stellar.expert/explorer/testnet/contract/${LEGACY_V1_CONTRACT_ID}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "var(--gold)" }}
+              >
+                Retired v1 Contract ↗
+              </a>
+            </div>
+            {legacyStatus && <div style={{ marginTop: 6 }}>{legacyStatus}</div>}
+          </details>
+        )}
       </section>
 
       {/* Your Crew & Shield Summary */}

@@ -1,6 +1,7 @@
 import { HISTORY_METHOD_LABELS, normalizeHistoryEntry, type AttackHistoryEntry } from "./attackHistory";
 import type { GameWorld } from "./gameEngine";
 import { isJudgesPath } from "./judgesDemo";
+import { CONTRACT_NS } from "./saveVersion";
 
 export type AlertMode = "play" | "judges";
 export type AlertStorage = Pick<Storage, "getItem" | "setItem">;
@@ -19,7 +20,8 @@ const LIMIT = 200;
 const fallback = new Map<string, string>();
 
 export function alertStorageKey(mode: AlertMode, profileId: string): string {
-  return PREFIX + mode + ":" + encodeURIComponent(profileId);
+  const scope = mode === "play" ? mode + "_" + CONTRACT_NS : mode;
+  return PREFIX + scope + ":" + encodeURIComponent(profileId);
 }
 
 function sharedId(id: string): string {

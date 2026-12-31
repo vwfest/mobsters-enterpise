@@ -2,19 +2,27 @@ use soroban_sdk::{contractevent, Address, String};
 
 use crate::types::{AttackMethod, BountyReward, UnitForce, UnitType};
 
-/// Emitted when the contract is initialized and Round 1 begins.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InitializedEvent {
     #[topic]
     pub admin: Address,
     pub usdc_token: Address,
+    pub dev_fee_address: Address,
     pub round_id: u32,
     pub round_start: u64,
     pub round_end: u64,
 }
 
-/// Emitted when a player creates a new enterprise with an initial USDC deposit.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DevFeeAddressUpdatedEvent {
+    #[topic]
+    pub admin: Address,
+    pub old_address: Address,
+    pub new_address: Address,
+}
+
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EnterpriseCreatedEvent {
@@ -23,10 +31,10 @@ pub struct EnterpriseCreatedEvent {
     #[topic]
     pub owner: Address,
     pub name: String,
+    pub initial_deposit: i128,
     pub protection_until: u64,
 }
 
-/// Emitted when a player deposits additional real USDC into their enterprise.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CashDepositedEvent {
@@ -35,20 +43,9 @@ pub struct CashDepositedEvent {
     #[topic]
     pub owner: Address,
     pub amount: i128,
+    pub new_cash: i128,
 }
 
-/// Emitted when a player locks a portion of their cash until round settlement.
-#[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CashLockedEvent {
-    #[topic]
-    pub round_id: u32,
-    #[topic]
-    pub owner: Address,
-    pub amount: i128,
-}
-
-/// Emitted when a player withdraws unlocked real USDC to their wallet.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CashWithdrawnEvent {
@@ -57,19 +54,20 @@ pub struct CashWithdrawnEvent {
     #[topic]
     pub owner: Address,
     pub amount: i128,
+    pub remaining_cash: i128,
 }
 
-/// Emitted when someone funds the segregated USDC bounty pool.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BountyPoolFundedEvent {
+pub struct CashLockedEvent {
     #[topic]
-    pub funder: Address,
+    pub round_id: u32,
+    #[topic]
+    pub owner: Address,
     pub amount: i128,
-    pub new_bounty_pool: i128,
+    pub total_locked: i128,
 }
 
-/// Emitted when a player hires units by spending turns and USDC.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnitsHiredEvent {
@@ -83,7 +81,6 @@ pub struct UnitsHiredEvent {
     pub usdc_spent: i128,
 }
 
-/// Emitted when a player completes a 2-turn bounty mission.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BountyClaimedEvent {
@@ -93,9 +90,20 @@ pub struct BountyClaimedEvent {
     pub owner: Address,
     pub reward: BountyReward,
     pub usdc_spent: i128,
+    pub usdc_payout: i128,
+    pub bonus_turns_queued: u32,
+    pub boost_until: u64,
 }
 
-/// Emitted when an enterprise forfeits its 24-hour protection early by attacking another player.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BountyPoolFundedEvent {
+    #[topic]
+    pub funder: Address,
+    pub amount: i128,
+    pub new_pool: i128,
+}
+
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProtectionForfeitedEvent {
@@ -106,7 +114,28 @@ pub struct ProtectionForfeitedEvent {
     pub forfeited_at: u64,
 }
 
-/// Emitted after every combat engagement (fog-of-war safe: never leaks hidden defender cash/defense).
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RevengeGrantedEvent {
+    #[topic]
+    pub round_id: u32,
+    #[topic]
+    pub victim: Address,
+    pub attacker: Address,
+    pub expires_at: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RevengeUsedEvent {
+    #[topic]
+    pub round_id: u32,
+    #[topic]
+    pub revenger: Address,
+    pub target: Address,
+    pub used_at: u64,
+}
+
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AttackResolvedEvent {
@@ -123,9 +152,12 @@ pub struct AttackResolvedEvent {
     pub jackpot_payout: i128,
     pub attacker_losses: UnitForce,
     pub defender_losses: UnitForce,
+    pub attacker_score_delta: i128,
+    pub defender_score_delta: i128,
+    pub revenge_used: bool,
+    pub revenge_granted_until: u64,
 }
 
-/// Emitted when a player wipes out the Bot Thief's defending units to 0 and claims the jackpot.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BotThiefJackpotEvent {
@@ -137,7 +169,6 @@ pub struct BotThiefJackpotEvent {
     pub jackpot_usdc: i128,
 }
 
-/// Emitted after every scout attempt (fog-of-war safe: never exposes hidden cash or defense power).
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScoutAttemptedEvent {
@@ -150,9 +181,9 @@ pub struct ScoutAttemptedEvent {
     pub fee_usdc: i128,
     pub success: bool,
     pub success_chance_bps: u32,
+    pub intel_expires_at: u64,
 }
 
-/// Emitted when a player's final cash is settled and paid out after a 72-hour round ends.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RoundSettledEvent {
@@ -163,7 +194,38 @@ pub struct RoundSettledEvent {
     pub payout_usdc: i128,
 }
 
-/// Emitted when a new 72-hour round starts.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RoundJackpotFinalizedEvent {
+    #[topic]
+    pub round_id: u32,
+    pub total_pool_usdc: i128,
+    pub dev_fee_usdc: i128,
+    pub player_pool_usdc: i128,
+    pub rollover_usdc: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct JackpotClaimedEvent {
+    #[topic]
+    pub round_id: u32,
+    #[topic]
+    pub winner: Address,
+    pub tier: u32,
+    pub amount_usdc: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DevFeeClaimedEvent {
+    #[topic]
+    pub round_id: u32,
+    #[topic]
+    pub dev_fee_address: Address,
+    pub amount_usdc: i128,
+}
+
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NewRoundStartedEvent {

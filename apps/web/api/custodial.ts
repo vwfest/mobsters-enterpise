@@ -32,6 +32,7 @@ import {
   BASE_FEE,
   decodeAccountId,
   GAME_CONTRACT,
+  LEGACY_V1_CONTRACT,
   TESTNET_PASSPHRASE,
   b64ToBytes,
   buildInvokeTransaction,
@@ -44,7 +45,7 @@ import { TEST_USDC_ISSUER } from "./_lib/starterPack.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
 import { contractErrorText } from "./_lib/contractErrors.js";
-import { decodeScoutResult, readHireState, readPublicRivals } from "./_lib/hireState.js";
+import { decodeHireMap, decodeScoutResult, readHireState, readPublicRivals } from "./_lib/hireState.js";
 import { RIVAL_ID_RE, resolveRival, rivalKey } from "./_lib/rivalTargets.js";
 import { createActionLimiter, type ActionLimiter } from "./_lib/custodialLimits.js";
 
@@ -294,6 +295,37 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
     }
 
     if (method === "GET") {
+      const queryLegacyV1 = req.query?.legacy_v1 ?? (req.url ? new URL(req.url, "http://localhost").searchParams.get("legacy_v1") : null);
+      if (queryLegacyV1 === "1") {
+        if (!row?.funded_at) return sendJson(res, 200, { contract_id: LEGACY_V1_CONTRACT, unlocked_stroops: "0" });
+        try {
+          const sequence = await accountSequence(fetchImpl, row.public_key);
+          const me = decodeAccountId(row.public_key);
+          if (sequence === null || !me) return sendJson(res, 200, { contract_id: LEGACY_V1_CONTRACT, unlocked_stroops: "0" });
+          const nowSec = Math.floor(now() / 1000);
+          const envl = buildInvokeTransaction({
+            sourcePublicKey: row.public_key,
+            sequence,
+            action: { fn: "get_my_enterprise", args: [{ k: "account", raw: me }] },
+            contractId: LEGACY_V1_CONTRACT,
+            networkPassphrase: TESTNET_PASSPHRASE,
+            nowSec,
+            maxTimeSec: nowSec + 60,
+          });
+          const sim = await rpc(fetchImpl, "simulateTransaction", { transaction: envl });
+          const first = sim && !sim.error && Array.isArray(sim.results) ? (sim.results[0] as Record<string, unknown> | undefined) : undefined;
+          const map = decodeHireMap(first?.xdr);
+          const cash = map?.get("cash");
+          const locked = map?.get("locked_cash");
+          const unlocked = typeof cash === "bigint" ? cash - (typeof locked === "bigint" ? locked : 0n) : 0n;
+          return sendJson(res, 200, {
+            contract_id: LEGACY_V1_CONTRACT,
+            unlocked_stroops: (unlocked > 0n ? unlocked : 0n).toString(),
+          });
+        } catch {
+          return sendJson(res, 200, { contract_id: LEGACY_V1_CONTRACT, unlocked_stroops: "0" });
+        }
+      }
       const queryHire = req.query?.hire ?? (req.url ? new URL(req.url, "http://localhost").searchParams.get("hire") : null);
       if (queryHire === "1") {
         if (!row?.funded_at) return sendJson(res, 200, { hire_state: null });
@@ -386,10 +418,15 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
         return sendJson(res, 502, { error: "Target lookup unavailable." });
       }
     }
+    const legacyV1 = body.legacy_v1 === true;
+    if (legacyV1 && body.action !== "withdraw_cash") {
+      return sendJson(res, 400, { error: "Only withdraw_cash is allowed on the retired v1 contract." });
+    }
+    const targetContractId = legacyV1 ? LEGACY_V1_CONTRACT : GAME_CONTRACT;
     const v = validateAction(row.public_key, resolvedBody);
     if (!v.ok) return sendJson(res, 400, { error: v.error });
     const action = v.action;
-    const requestHash = await sha256Hex(canonical(action.fn, paramsIn ?? body.params));
+    const requestHash = await sha256Hex(targetContractId + ":" + canonical(action.fn, paramsIn ?? body.params));
 
     // Idempotency: claim the key first; replays return the stored outcome.
     let retrying = false;

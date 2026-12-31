@@ -172,7 +172,8 @@ fn cooldown_is_per_enterprise_and_resets_in_a_new_round() {
 #[test]
 fn insufficient_turns_or_cash_does_not_start_cooldown() {
     let h = Harness::new();
-    let poor = h.create_player("Poor", 100_000); // 0.01 USDC < 0.50 fee
+    let poor = h.create_player("Poor", ONE_USDC);
+    h.client.withdraw_cash(&poor, &(ONE_USDC - 100_000)); // 0.01 USDC < 0.50 fee
     assert_eq!(
         err_of(h.client.try_claim_bounty(&poor, &BountyReward::BonusTurns)),
         Error::InsufficientUnlockedCash
@@ -199,9 +200,13 @@ fn attack_boost_applies_only_inside_window_with_floor_rounding() {
     let h = Harness::new();
     let alice = h.create_player("Atk", 500 * ONE_USDC);
     let bob = h.create_player("Def", 500 * ONE_USDC);
+    let bob2 = h.create_player("Def2", 500 * ONE_USDC);
+    let bob3 = h.create_player("Def3", 500 * ONE_USDC);
     h.advance_secs(PROTECTION_DURATION_SECS + 10);
     h.hire(&alice, UnitType::Thug, 10); // 50 ATK
     h.hire(&bob, UnitType::Thug, 11); // 55 DEF
+    h.hire(&bob2, UnitType::Thug, 11);
+    h.hire(&bob3, UnitType::Thug, 11);
 
     h.bounty(&alice, BountyReward::AttackBoost);
     let claimed = h.client.get_my_enterprise(&alice).last_bounty_claim_ts;
@@ -211,15 +216,15 @@ fn attack_boost_applies_only_inside_window_with_floor_rounding() {
     assert_eq!(out.attack_power, 57);
     assert!(out.attacker_won);
 
-    // Boundary: one second before expiry still boosted.
+    // Boundary: one second before expiry still boosted (hit bob2 so 1h pair cooldown doesn't collide).
     let now = h.env.ledger().timestamp();
     h.advance_secs(claimed + BOUNTY_BOOST_DURATION_SECS - 1 - now);
-    let out = h.client.attack(&alice, &bob, &AttackMethod::DriveBy, &drive_by(8));
+    let out = h.client.attack(&alice, &bob2, &AttackMethod::DriveBy, &drive_by(8));
     assert_eq!(out.attack_power, 46); // floor(40 * 1.15)
 
-    // Exactly at expiry: boost is gone, 50 ATK vs remaining defense -> tie/loss holds for defender.
+    // Exactly at expiry (+300s): boost is gone (hit bob3).
     h.advance_secs(1);
-    let out = h.client.attack(&alice, &bob, &AttackMethod::DriveBy, &drive_by(8));
+    let out = h.client.attack(&alice, &bob3, &AttackMethod::DriveBy, &drive_by(8));
     assert_eq!(out.attack_power, 40);
     assert!(!out.attacker_won);
     h.assert_strict_solvency();
@@ -246,9 +251,7 @@ fn defense_boost_applies_only_inside_window_and_scout_sees_effective_defense() {
     assert!(!out.attacker_won, "55 ATK cannot beat boosted 57 DEF");
 
     let now = h.env.ledger().timestamp();
-    h.advance_secs(claimed + BOUNTY_BOOST_DURATION_SECS - now);
-    // Boost expired exactly at +24h: fresh defender comparison via scout intel is not needed;
-    // send fewer thugs than remain and check the defender's boost no longer changes outcomes.
+    h.advance_secs(claimed + BOUNTY_BOOST_DURATION_SECS - now + mobsters_enterpise::types::ATTACK_PAIR_COOLDOWN_SECS);
     let bob_def = h.client.get_my_enterprise(&bob);
     assert!(h.env.ledger().timestamp() >= bob_def.defense_boost_until);
     let out = h.client.attack(&alice, &bob, &AttackMethod::DriveBy, &drive_by(7));
@@ -270,9 +273,11 @@ fn boost_multiplier_rounds_down_and_never_stacks() {
     let h = Harness::new();
     let alice = h.create_player("Stack", 500 * ONE_USDC);
     let bob = h.create_player("Wall", 500 * ONE_USDC);
+    let bob2 = h.create_player("Wall2", 500 * ONE_USDC);
     h.advance_secs(PROTECTION_DURATION_SECS + 10);
     h.hire(&alice, UnitType::Thug, 10);
     h.hire(&bob, UnitType::Thug, 11);
+    h.hire(&bob2, UnitType::Thug, 11);
     h.bounty(&alice, BountyReward::AttackBoost);
     h.advance_secs(BOUNTY_COOLDOWN_SECS);
     h.bounty(&alice, BountyReward::DefenseBoost);
@@ -451,9 +456,11 @@ fn boost_lasts_5_minutes_and_public_view_exposes_boost_status() {
     let h = Harness::new();
     let alice = h.create_player("Glow", 500 * ONE_USDC);
     let bob = h.create_player("Wall", 500 * ONE_USDC);
+    let bob2 = h.create_player("Wall2", 500 * ONE_USDC);
     h.advance_secs(PROTECTION_DURATION_SECS + 10);
     h.hire(&alice, UnitType::Thug, 10);
     h.hire(&bob, UnitType::Thug, 11);
+    h.hire(&bob2, UnitType::Thug, 11);
     let pub0 = h.client.get_public_enterprise(&alice);
     assert_eq!(pub0.attack_boost_until, 0);
     h.bounty(&alice, BountyReward::AttackBoost);
@@ -466,7 +473,7 @@ fn boost_lasts_5_minutes_and_public_view_exposes_boost_status() {
     let out = h.client.attack(&alice, &bob, &AttackMethod::DriveBy, &drive_by(10));
     assert_eq!(out.attack_power, 57, "active at t+299");
     h.advance_secs(1);
-    let out = h.client.attack(&alice, &bob, &AttackMethod::DriveBy, &drive_by(8));
+    let out = h.client.attack(&alice, &bob2, &AttackMethod::DriveBy, &drive_by(8));
     assert_eq!(out.attack_power, 40, "inactive at t+300");
     // Public expiry timestamp is in the past now, so clients clear the glow.
     assert!(h.client.get_public_enterprise(&alice).attack_boost_until <= claimed + 300);

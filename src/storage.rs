@@ -1,110 +1,40 @@
 use soroban_sdk::{contracttype, Address, Env, Vec};
 
 use crate::errors::Error;
-use crate::types::{Enterprise, GameConfig, IntelSource, ScoutIntel};
+use crate::types::{
+    Enterprise, GameConfig, IntelSource, PendingRevenge, RoundJackpotSnapshot, ScoutIntel,
+    TierLeaderEntry,
+};
 
-/// Minimum ledger threshold before extending instance storage TTL (~7 days at 5s/ledger).
-const INSTANCE_TTL_THRESHOLD: u32 = 120_960;
-/// Target TTL extension for instance storage (~30 days at 5s/ledger).
-const INSTANCE_TTL_EXTEND_TO: u32 = 518_400;
+const INSTANCE_TTL_THRESHOLD: u32 = 17_280;
+const INSTANCE_TTL_BUMP: u32 = 172_800;
+const PERSISTENT_TTL_THRESHOLD: u32 = 17_280;
+const PERSISTENT_TTL_BUMP: u32 = 172_800;
 
-/// Minimum ledger threshold before extending persistent entry TTL (~7 days).
-const PERSISTENT_TTL_THRESHOLD: u32 = 120_960;
-/// Target TTL extension for persistent entries (~30 days).
-const PERSISTENT_TTL_EXTEND_TO: u32 = 518_400;
-
-/// Storage keys partitioned cleanly across instance, persistent, and temporary Soroban storage.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DataKey {
-    /// Global `GameConfig` stored in instance storage.
     Config,
-    /// Reentrancy lock flag stored in temporary storage during external token transfers.
     ReentrancyLock,
-    /// Per-round player or Bot Thief enterprise stored in persistent storage: `(round_id, owner)`.
     Enterprise(u32, Address),
-    /// Ordered list of enterprise addresses participating in `round_id` (persistent).
     EnterpriseList(u32),
-    /// Fog-of-war revealed intelligence stored per `(round_id, viewer, target)` (persistent).
+    /// Total enterprises registered in `round_id` for O(1) paginated storage.
+    EnterpriseCount(u32),
+    /// Fixed-size 64-address page `(round_id, page_idx)` preventing unbounded entry growth DoS.
+    EnterprisePage(u32, u32),
     Intel(u32, Address, Address),
+    /// Per-(round_id, attacker, defender) last attack timestamp for 1-hour cooldown.
+    AttackCooldown(u32, Address, Address),
+    /// Per-(round_id, victim) bounded Vec<PendingRevenge>.
+    PendingRevenges(u32, Address),
+    /// Per-(round_id, tier 1..=5) bounded Vec<TierLeaderEntry> sorted desc by strategy_score.
+    TierLeaderboard(u32, u32),
+    /// Immutable jackpot snapshot for a finalized round_id.
+    RoundSnapshot(u32),
+    /// Replay-protection flag for jackpot winner claims: (round_id, winner) -> bool.
+    JackpotClaimed(u32, Address),
 }
 
-/// Extends the contract instance TTL so config and code remain live across multi-round play.
-pub fn bump_instance_ttl(env: &Env) {
-    env.storage()
-        .instance()
-        .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
-}
-
-/// Extends a persistent key's TTL.
-fn bump_persistent_key(env: &Env, key: &DataKey) {
-    env.storage()
-        .persistent()
-        .extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
-}
-
-/// Returns true if the contract has already been initialized.
-pub fn is_initialized(env: &Env) -> bool {
-    env.storage().instance().has(&DataKey::Config)
-}
-
-/// Loads the global `GameConfig` or returns `Error::NotInitialized`.
-pub fn read_config(env: &Env) -> Result<GameConfig, Error> {
-    env.storage()
-        .instance()
-        .get(&DataKey::Config)
-        .ok_or(Error::NotInitialized)
-}
-
-/// Persists the global `GameConfig` and refreshes instance TTL.
-pub fn write_config(env: &Env, config: &GameConfig) {
-    env.storage().instance().set(&DataKey::Config, config);
-    bump_instance_ttl(env);
-}
-
-/// Checks whether an enterprise exists for `(round_id, owner)`.
-pub fn has_enterprise(env: &Env, round_id: u32, owner: &Address) -> bool {
-    env.storage()
-        .persistent()
-        .has(&DataKey::Enterprise(round_id, owner.clone()))
-}
-
-/// Loads an enterprise for `(round_id, owner)` or returns `Error::EnterpriseNotFound`.
-pub fn read_enterprise(env: &Env, round_id: u32, owner: &Address) -> Result<Enterprise, Error> {
-    let key = DataKey::Enterprise(round_id, owner.clone());
-    env.storage()
-        .persistent()
-        .get(&key)
-        .ok_or(Error::EnterpriseNotFound)
-}
-
-/// Saves an enterprise for `(round_id, owner)` and refreshes its persistent TTL.
-pub fn write_enterprise(env: &Env, enterprise: &Enterprise) {
-    let key = DataKey::Enterprise(enterprise.round_id, enterprise.owner.clone());
-    env.storage().persistent().set(&key, enterprise);
-    bump_persistent_key(env, &key);
-}
-
-/// Reads the list of enterprise addresses registered in `round_id`.
-pub fn read_enterprise_list(env: &Env, round_id: u32) -> Vec<Address> {
-    let key = DataKey::EnterpriseList(round_id);
-    env.storage()
-        .persistent()
-        .get(&key)
-        .unwrap_or_else(|| Vec::new(env))
-}
-
-/// Appends `owner` to the round's enterprise directory and refreshes TTL.
-pub fn append_enterprise_list(env: &Env, round_id: u32, owner: &Address) {
-    let key = DataKey::EnterpriseList(round_id);
-    let mut list = read_enterprise_list(env, round_id);
-    list.push_back(owner.clone());
-    env.storage().persistent().set(&key, &list);
-    bump_persistent_key(env, &key);
-}
-
-/// Fixed-size wrapper around `ScoutIntel` so Soroban's write footprint AND exact
-/// write-byte resource estimate are 100% identical across scout success and failure branches.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct StoredIntel {
@@ -112,7 +42,99 @@ struct StoredIntel {
     intel: ScoutIntel,
 }
 
-/// Reads revealed fog-of-war intel for `(round_id, viewer, target)`, if any.
+pub fn bump_instance(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_BUMP);
+}
+
+pub fn bump_persistent_key(env: &Env, key: &DataKey) {
+    env.storage()
+        .persistent()
+        .extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_BUMP);
+}
+
+pub fn has_config(env: &Env) -> bool {
+    env.storage().instance().has(&DataKey::Config)
+}
+
+pub fn read_config(env: &Env) -> Result<GameConfig, Error> {
+    let config = env
+        .storage()
+        .instance()
+        .get(&DataKey::Config)
+        .ok_or(Error::NotInitialized)?;
+    bump_instance(env);
+    Ok(config)
+}
+
+pub fn write_config(env: &Env, config: &GameConfig) {
+    env.storage().instance().set(&DataKey::Config, config);
+    bump_instance(env);
+}
+
+pub fn has_enterprise(env: &Env, round_id: u32, owner: &Address) -> bool {
+    env.storage()
+        .persistent()
+        .has(&DataKey::Enterprise(round_id, owner.clone()))
+}
+
+pub fn read_enterprise(env: &Env, round_id: u32, owner: &Address) -> Result<Enterprise, Error> {
+    let key = DataKey::Enterprise(round_id, owner.clone());
+    let ent = env
+        .storage()
+        .persistent()
+        .get(&key)
+        .ok_or(Error::EnterpriseNotFound)?;
+    bump_persistent_key(env, &key);
+    Ok(ent)
+}
+
+pub fn write_enterprise(env: &Env, enterprise: &Enterprise) {
+    let key = DataKey::Enterprise(enterprise.round_id, enterprise.owner.clone());
+    env.storage().persistent().set(&key, enterprise);
+    bump_persistent_key(env, &key);
+}
+
+pub const ENTERPRISE_PAGE_SIZE: u32 = 64;
+
+pub fn read_enterprise_count(env: &Env, round_id: u32) -> u32 {
+    let key = DataKey::EnterpriseCount(round_id);
+    if let Some(count) = env.storage().persistent().get(&key) {
+        bump_persistent_key(env, &key);
+        count
+    } else {
+        0
+    }
+}
+
+pub fn read_enterprise_page(env: &Env, round_id: u32, page_idx: u32) -> Vec<Address> {
+    let key = DataKey::EnterprisePage(round_id, page_idx);
+    if let Some(page) = env.storage().persistent().get(&key) {
+        bump_persistent_key(env, &key);
+        page
+    } else {
+        Vec::new(env)
+    }
+}
+
+/// O(1) append to fixed-size 64-address pages so Sybil account creation can never
+/// exceed Soroban's single-entry storage size or CPU budget.
+pub fn append_enterprise_list(env: &Env, round_id: u32, owner: &Address) {
+    let count = read_enterprise_count(env, round_id);
+    let page_idx = count / ENTERPRISE_PAGE_SIZE;
+    let page_key = DataKey::EnterprisePage(round_id, page_idx);
+    let mut page = read_enterprise_page(env, round_id, page_idx);
+    page.push_back(owner.clone());
+    env.storage().persistent().set(&page_key, &page);
+    bump_persistent_key(env, &page_key);
+
+    let count_key = DataKey::EnterpriseCount(round_id);
+    let next_count = count.saturating_add(1);
+    env.storage().persistent().set(&count_key, &next_count);
+    bump_persistent_key(env, &count_key);
+}
+
 pub fn read_intel(
     env: &Env,
     round_id: u32,
@@ -120,13 +142,16 @@ pub fn read_intel(
     target: &Address,
 ) -> Option<ScoutIntel> {
     let key = DataKey::Intel(round_id, viewer.clone(), target.clone());
-    env.storage()
-        .persistent()
-        .get::<_, StoredIntel>(&key)
-        .and_then(|s| if s.revealed { Some(s.intel) } else { None })
+    let stored: StoredIntel = env.storage().persistent().get(&key)?;
+    bump_persistent_key(env, &key);
+    let now = env.ledger().timestamp();
+    if stored.revealed && now < stored.intel.expires_at_ts {
+        Some(stored.intel)
+    } else {
+        None
+    }
 }
 
-/// Stores revealed fog-of-war intel for `(round_id, viewer, target)` and refreshes TTL.
 pub fn write_intel(env: &Env, round_id: u32, viewer: &Address, intel: &ScoutIntel) {
     let key = DataKey::Intel(round_id, viewer.clone(), intel.target.clone());
     let wrapped = StoredIntel {
@@ -137,14 +162,7 @@ pub fn write_intel(env: &Env, round_id: u32, viewer: &Address, intel: &ScoutInte
     bump_persistent_key(env, &key);
 }
 
-/// Writes a fixed-size unrevealed placeholder (or preserves existing intel) so Soroban's
-/// write footprint and byte-write budget are identical across scout success & failure.
-pub fn touch_intel_footprint(
-    env: &Env,
-    round_id: u32,
-    viewer: &Address,
-    target: &Address,
-) {
+pub fn touch_intel_footprint(env: &Env, round_id: u32, viewer: &Address, target: &Address) {
     let key = DataKey::Intel(round_id, viewer.clone(), target.clone());
     let wrapped = match read_intel(env, round_id, viewer, target) {
         Some(existing) => StoredIntel {
@@ -158,6 +176,7 @@ pub fn touch_intel_footprint(
                 defense_power: 0,
                 cash: 0,
                 revealed_at_ts: 0,
+                expires_at_ts: 0,
                 source: IntelSource::Scout,
             },
         },
@@ -166,7 +185,104 @@ pub fn touch_intel_footprint(
     bump_persistent_key(env, &key);
 }
 
-/// Acquires the temporary-storage reentrancy guard before any external token interaction.
+pub fn read_attack_cooldown(
+    env: &Env,
+    round_id: u32,
+    attacker: &Address,
+    defender: &Address,
+) -> Option<u64> {
+    let key = DataKey::AttackCooldown(round_id, attacker.clone(), defender.clone());
+    if let Some(ts) = env.storage().persistent().get(&key) {
+        bump_persistent_key(env, &key);
+        Some(ts)
+    } else {
+        None
+    }
+}
+
+pub fn write_attack_cooldown(
+    env: &Env,
+    round_id: u32,
+    attacker: &Address,
+    defender: &Address,
+    ts: u64,
+) {
+    let key = DataKey::AttackCooldown(round_id, attacker.clone(), defender.clone());
+    env.storage().persistent().set(&key, &ts);
+    bump_persistent_key(env, &key);
+}
+
+pub fn read_pending_revenges(env: &Env, round_id: u32, victim: &Address) -> Vec<PendingRevenge> {
+    let key = DataKey::PendingRevenges(round_id, victim.clone());
+    if let Some(list) = env.storage().persistent().get(&key) {
+        bump_persistent_key(env, &key);
+        list
+    } else {
+        Vec::new(env)
+    }
+}
+
+pub fn write_pending_revenges(
+    env: &Env,
+    round_id: u32,
+    victim: &Address,
+    revenges: &Vec<PendingRevenge>,
+) {
+    let key = DataKey::PendingRevenges(round_id, victim.clone());
+    env.storage().persistent().set(&key, revenges);
+    bump_persistent_key(env, &key);
+}
+
+pub fn read_tier_leaderboard(env: &Env, round_id: u32, tier: u32) -> Vec<TierLeaderEntry> {
+    let key = DataKey::TierLeaderboard(round_id, tier);
+    if let Some(list) = env.storage().persistent().get(&key) {
+        bump_persistent_key(env, &key);
+        list
+    } else {
+        Vec::new(env)
+    }
+}
+
+pub fn write_tier_leaderboard(
+    env: &Env,
+    round_id: u32,
+    tier: u32,
+    leaders: &Vec<TierLeaderEntry>,
+) {
+    let key = DataKey::TierLeaderboard(round_id, tier);
+    env.storage().persistent().set(&key, leaders);
+    bump_persistent_key(env, &key);
+}
+
+pub fn read_round_snapshot(env: &Env, round_id: u32) -> Option<RoundJackpotSnapshot> {
+    let key = DataKey::RoundSnapshot(round_id);
+    let snap = env.storage().persistent().get(&key)?;
+    bump_persistent_key(env, &key);
+    Some(snap)
+}
+
+pub fn write_round_snapshot(env: &Env, snapshot: &RoundJackpotSnapshot) {
+    let key = DataKey::RoundSnapshot(snapshot.round_id);
+    env.storage().persistent().set(&key, snapshot);
+    bump_persistent_key(env, &key);
+}
+
+pub fn is_jackpot_claimed(env: &Env, round_id: u32, winner: &Address) -> bool {
+    let key = DataKey::JackpotClaimed(round_id, winner.clone());
+    if let Some(v) = env.storage().persistent().get::<_, bool>(&key) {
+        bump_persistent_key(env, &key);
+        v
+    } else {
+        false
+    }
+}
+
+pub fn mark_jackpot_claimed(env: &Env, round_id: u32, winner: &Address) {
+    let key = DataKey::JackpotClaimed(round_id, winner.clone());
+    env.storage().persistent().set(&key, &true);
+    bump_persistent_key(env, &key);
+}
+
 pub fn acquire_reentrancy_guard(env: &Env) -> Result<(), Error> {
     if env
         .storage()
@@ -182,7 +298,6 @@ pub fn acquire_reentrancy_guard(env: &Env) -> Result<(), Error> {
     Ok(())
 }
 
-/// Releases the temporary-storage reentrancy guard after the external interaction finishes.
 pub fn release_reentrancy_guard(env: &Env) {
     env.storage().temporary().remove(&DataKey::ReentrancyLock);
 }

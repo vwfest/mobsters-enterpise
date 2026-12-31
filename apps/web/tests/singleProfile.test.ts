@@ -1,3 +1,4 @@
+import { STORAGE_KEY } from "../src/engine/storage";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createGoogleHandler } from "../api/google";
 import { createUsernameHandler } from "../api/username";
@@ -358,7 +359,7 @@ describe("browser memory across the Google redirect", () => {
     saveWalletSession(w);
     const world = loadWorld();
     saveWorld(world);
-    const original = b.local.getItem("mobsters_enterpise_world_v1");
+    const original = b.local.getItem(STORAGE_KEY);
     let sent: any;
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes("action=config")) return Response.json({ enabled: true, supabase_url: SB, anon_key: "anon" });
@@ -371,7 +372,7 @@ describe("browser memory across the Google redirect", () => {
     expect((await completeGoogleSignIn())?.ok).toBe(true);
     expect(sent.wallet_hint).toBeUndefined();
     
-    expect(b.local.getItem("mobsters_enterpise_world_v1")).toBe(original);
+    expect(b.local.getItem(STORAGE_KEY)).toBe(original);
     expect(Object.keys(loadWorld().enterprises)).toEqual(Object.keys(world.enterprises));
   });
 

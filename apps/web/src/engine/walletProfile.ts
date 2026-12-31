@@ -1,9 +1,10 @@
 /** Browser memory of a wallet profile. This is only a UI hint; the server requires signed sessions. */
 import { isValidStellarPublicKey, loadWalletSession, type WalletSession } from "./wallet";
+import { contractKey } from "./saveVersion";
 
-export const WALLET_PROFILE_KEY = "mobsters_enterpise_wallet_profile_v1";
-export const PENDING_LINK_KEY = "mobsters_enterpise_pending_google_link_v1";
-export const MERGE_SEEN_KEY = "mobsters_enterpise_merge_seen_v1";
+export const WALLET_PROFILE_KEY = contractKey("mobsters_enterpise_wallet_profile_v1");
+export const PENDING_LINK_KEY = contractKey("mobsters_enterpise_pending_google_link_v1");
+export const MERGE_SEEN_KEY = contractKey("mobsters_enterpise_merge_seen_v1");
 
 export interface WalletProfile {
   wallet: WalletSession;

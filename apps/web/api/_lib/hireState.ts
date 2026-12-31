@@ -43,7 +43,7 @@ class Reader {
 }
 
 function read(r: Reader, depth = 0): Value {
-  if (depth > 4) throw new Error("deep");
+  if (depth > 6) throw new Error("deep");
   switch (r.u32()) {
     case 0: {
       const v = r.u32();
@@ -418,4 +418,56 @@ export function decodeScoutResult(xdr: unknown): { success: boolean; defensePowe
   const cash = m.get("revealed_cash");
   if (typeof defense !== "number" || typeof cash !== "bigint" || defense < 0 || cash < 0n) return null;
   return { success: true, defensePower: defense, cash: cash.toString() };
+}
+
+
+export interface DecodedTierLeaderboard {
+  tier: number;
+  weightBps: number;
+  estimatedPrizeUsdc: bigint;
+  leaders: { name: string; strategyScore: bigint; peakTier: number }[];
+}
+
+/** Decodes Vec<TierLeaderboardView> from get_tier_leaderboard simulation XDR. Strips owner addresses. */
+export function decodeTierLeaderboard(xdr: unknown): DecodedTierLeaderboard[] | null {
+  if (typeof xdr !== "string" || xdr.length > 65536) return null;
+  try {
+    const bytes = b64ToBytes(xdr);
+    if (!bytes) return null;
+    const r = new Reader(bytes);
+    const v = read(r);
+    if (!Array.isArray(v) || r.pos !== bytes.length) return null;
+    const out: DecodedTierLeaderboard[] = [];
+    for (const item of v) {
+      if (!(item instanceof Map)) continue;
+      const tier = item.get("tier");
+      const weightBps = item.get("weight_bps");
+      const est = item.get("estimated_prize_usdc");
+      const rawLeaders = item.get("leaders");
+      if (typeof tier !== "number") continue;
+      const leaders: DecodedTierLeaderboard["leaders"] = [];
+      if (Array.isArray(rawLeaders)) {
+        for (const entry of rawLeaders) {
+          if (!(entry instanceof Map)) continue;
+          const name = entry.get("name");
+          const score = entry.get("strategy_score");
+          const peakTier = entry.get("peak_tier");
+          leaders.push({
+            name: typeof name === "string" ? name : "Syndicate",
+            strategyScore: typeof score === "bigint" ? score : 0n,
+            peakTier: typeof peakTier === "number" ? peakTier : tier,
+          });
+        }
+      }
+      out.push({
+        tier,
+        weightBps: typeof weightBps === "number" ? weightBps : 0,
+        estimatedPrizeUsdc: typeof est === "bigint" ? est : 0n,
+        leaders,
+      });
+    }
+    return out;
+  } catch {
+    return null;
+  }
 }

@@ -30,6 +30,13 @@ export const CONTRACT_ERROR_TABLE: Record<number, { name: string; message: strin
   26: { name: "InvalidBotThiefAddress", message: "Invalid address for this game role." },
   27: { name: "RankGapTooLarge", message: "Syndicate Rank gap is too large for that attack." },
   28: { name: "BountyCooldownActive", message: "This bounty is on cooldown. Try again later." },
+  29: { name: "AttackCooldownActive", message: "You already raided this target within the last hour." },
+  30: { name: "DepositBelowMinimum", message: "Initial deposit must be at least 1.00 Testnet USDC." },
+  31: { name: "JackpotNotFinalized", message: "This round's jackpot has not been finalized yet." },
+  32: { name: "NotJackpotWinner", message: "You are not a jackpot winner for this round." },
+  33: { name: "JackpotAlreadyClaimed", message: "You already claimed your jackpot payout for this round." },
+  34: { name: "DevFeeAlreadyClaimed", message: "The developer fee for this round has already been claimed." },
+  35: { name: "InvalidRoundDuration", message: "Round duration is below the minimum allowed." },
 };
 
 export const CONTRACT_ERRORS: Record<number, string> = Object.fromEntries(

@@ -215,7 +215,7 @@ fn fuzz_scout_chance_formula_monotonic_and_bounded() {
     for step in 0..1_000i128 {
         let fee = DEFAULT_MIN_SCOUT_FEE + step * 100_000; // 0.50 USDC up to 10.49 USDC
         let bps = h.client.calculate_scout_chance_bps(&fee);
-        assert!(bps >= 3_500 && bps <= 8_500, "out of bounds: {}", bps);
+        assert!((3_500..=8_500).contains(&bps), "out of bounds: {}", bps);
         assert!(bps >= prev, "chance decreased from {} to {}", prev, bps);
         prev = bps;
     }

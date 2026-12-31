@@ -3,7 +3,7 @@ name = "mobsters-enterpise"
 version = "1.0.0"
 edition = "2021"
 license = "MIT"
-description = "mobsters-enterpise: A real-USDC Soroban strategy game built for Stellar Hacks: Full Orbit"
+description = "mobsters-enterpise: A Testnet USDC Soroban strategy game built for Stellar Hacks: Full Orbit"
 publish = false
 
 [lib]

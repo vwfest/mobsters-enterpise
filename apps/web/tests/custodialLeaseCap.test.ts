@@ -1,3 +1,4 @@
+import { GAME_CONTRACT } from "../api/_lib/txGuard";
 import { describe, expect, it } from "vitest";
 import { createCustodialHandler, LEASE_MS } from "../api/custodial";
 import { createRateLimiter, type ApiResponse } from "../api/_lib/supabase";
@@ -155,7 +156,7 @@ describe("stuck idempotency keys (lease)", () => {
     w.actions.push({
       google_user_id: SUB,
       idempotency_key: key,
-      request_hash: await (await import("../api/_lib/auth")).sha256Hex(JSON.stringify({ action: "lock_cash", params: { amount: "5" } })),
+      request_hash: await (await import("../api/_lib/auth")).sha256Hex(GAME_CONTRACT + ":" + JSON.stringify({ action: "lock_cash", params: { amount: "5" } })),
       action: "lock_cash",
       status: "pending",
       tx_hash: withHash ? "ab".repeat(32) : null,

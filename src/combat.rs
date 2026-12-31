@@ -1,14 +1,14 @@
 use crate::errors::Error;
 use crate::types::{
-    BOUNTY_BOOST_BPS, BPS_DENOMINATOR,
     AttackMethod, AttackOutcome, Enterprise, RankTier, UnitForce, BODYGUARD_ATTACK,
-    BODYGUARD_DEFENSE, DRIVEBY_ATTACKER_LOSS_PCT, DRIVEBY_DEFENDER_LOSS_PCT, DRIVEBY_LOOT_PCT,
-    HACK_ATTACKER_LOSS_PCT, HACK_DEFENDER_LOSS_PCT, HACK_LOOT_PCT, HITMAN_ATTACK, HITMAN_DEFENSE,
-    INVADE_ATTACKER_LOSS_PCT, INVADE_DEFENDER_LOSS_PCT, INVADE_LOOT_PCT, RANK_TIER_2_MIN_POWER,
-    RANK_TIER_3_MIN_POWER, RANK_TIER_4_MIN_POWER, RANK_TIER_5_MIN_POWER, THUG_ATTACK, THUG_DEFENSE,
+    BODYGUARD_DEFENSE, BOUNTY_BOOST_BPS, BPS_DENOMINATOR, DRIVEBY_ATTACKER_LOSS_PCT,
+    DRIVEBY_DEFENDER_LOSS_PCT, DRIVEBY_LOOT_PCT, HACK_ATTACKER_LOSS_PCT, HACK_DEFENDER_LOSS_PCT,
+    HACK_LOOT_PCT, HITMAN_ATTACK, HITMAN_DEFENSE, INVADE_ATTACKER_LOSS_PCT,
+    INVADE_DEFENDER_LOSS_PCT, INVADE_LOOT_PCT, RANK_TIER_2_MIN_POWER, RANK_TIER_3_MIN_POWER,
+    RANK_TIER_4_MIN_POWER, RANK_TIER_5_MIN_POWER, SCORE_MAX_POWER_RATIO_BPS,
+    SCORE_WEAK_TARGET_MIN_RATIO_BPS, THUG_ATTACK, THUG_DEFENSE,
 };
 
-/// Parameters defining a single attack method's risk/reward profile.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct MethodSpec {
     pub loot_pct: i128,
@@ -16,7 +16,6 @@ pub struct MethodSpec {
     pub defender_loss_pct: u64,
 }
 
-/// Returns the exact loot and casualty percentages for each attack method.
 pub const fn method_spec(method: AttackMethod) -> MethodSpec {
     match method {
         AttackMethod::Hack => MethodSpec {
@@ -37,8 +36,6 @@ pub const fn method_spec(method: AttackMethod) -> MethodSpec {
     }
 }
 
-/// Validates that the committed `sent` force is non-empty, obeys the method's unit restriction,
-/// and does not exceed the attacker's owned units.
 pub fn validate_attack_force(
     method: AttackMethod,
     sent: &UnitForce,
@@ -53,7 +50,6 @@ pub fn validate_attack_force(
         return Err(Error::NoUnitsSent);
     }
 
-    // Enforce method-specific unit restrictions.
     match method {
         AttackMethod::Hack => {
             if sent.hitmen > 0 || sent.thugs > 0 || sent.bodyguards == 0 {
@@ -65,9 +61,7 @@ pub fn validate_attack_force(
                 return Err(Error::InvalidUnitMix);
             }
         }
-        AttackMethod::InvadeHq => {
-            // Any non-empty mix of units is allowed.
-        }
+        AttackMethod::InvadeHq => {}
     }
 
     if sent.hitmen > attacker.hitmen
@@ -80,7 +74,6 @@ pub fn validate_attack_force(
     Ok(())
 }
 
-/// Computes deterministic offensive power: `hitmen * 10 + thugs * 5 + bodyguards * 2`.
 pub fn compute_attack_power(force: &UnitForce) -> Result<u64, Error> {
     let h = u64::from(force.hitmen)
         .checked_mul(HITMAN_ATTACK)
@@ -97,7 +90,6 @@ pub fn compute_attack_power(force: &UnitForce) -> Result<u64, Error> {
         .ok_or(Error::ArithmeticOverflow)
 }
 
-/// Computes deterministic defensive power: `hitmen * 2 + thugs * 5 + bodyguards * 10`.
 pub fn compute_defense_power(defender: &Enterprise) -> Result<u64, Error> {
     let h = u64::from(defender.hitmen)
         .checked_mul(HITMAN_DEFENSE)
@@ -114,10 +106,6 @@ pub fn compute_defense_power(defender: &Enterprise) -> Result<u64, Error> {
         .ok_or(Error::ArithmeticOverflow)
 }
 
-/// Computes total Offense + Defense power rating for an enterprise using checked `u64` math:
-/// - Hitman: `10 + 2 = 12`
-/// - Thug: `5 + 5 = 10`
-/// - Bodyguard: `2 + 10 = 12`
 pub fn compute_power_rating(enterprise: &Enterprise) -> Result<u64, Error> {
     let full_force = UnitForce {
         hitmen: enterprise.hitmen,
@@ -129,8 +117,6 @@ pub fn compute_power_rating(enterprise: &Enterprise) -> Result<u64, Error> {
     attack.checked_add(defense).ok_or(Error::ArithmeticOverflow)
 }
 
-/// Applies the +15% bounty boost multiplier (11,500 / 10,000) with checked math, rounding DOWN.
-/// The multiplier is fixed, so a boost can never stack above +15%.
 pub fn apply_boost(power: u64) -> Result<u64, Error> {
     power
         .checked_mul(BOUNTY_BOOST_BPS)
@@ -138,8 +124,6 @@ pub fn apply_boost(power: u64) -> Result<u64, Error> {
         .ok_or(Error::ArithmeticOverflow)
 }
 
-/// Attack power of the sent force including the attacker's bounty attack boost while
-/// now < attack_boost_until. Used only for combat resolution, never for Syndicate Rank.
 pub fn effective_attack_power(
     sent: &UnitForce,
     attacker: &Enterprise,
@@ -153,9 +137,6 @@ pub fn effective_attack_power(
     }
 }
 
-/// Defense power including the defender's bounty defense boost while now < defense_boost_until.
-/// Used for combat resolution and for defense power revealed by scouting or a winning attack.
-/// Syndicate Rank always uses the unboosted compute_defense_power.
 pub fn effective_defense_power(defender: &Enterprise, now: u64) -> Result<u64, Error> {
     let base = compute_defense_power(defender)?;
     if now < defender.defense_boost_until {
@@ -165,39 +146,31 @@ pub fn effective_defense_power(defender: &Enterprise, now: u64) -> Result<u64, E
     }
 }
 
-/// Computes anti-smurfing effective power: `max(current_power, peak_power / 2)`.
 pub fn compute_effective_power(enterprise: &Enterprise) -> Result<u64, Error> {
     let current = compute_power_rating(enterprise)?;
     let floor = enterprise.peak_power / 2;
     Ok(current.max(floor))
 }
 
-/// Maps an effective power rating to one of the 5 public Syndicate Rank Tiers.
-pub const fn rank_tier_from_power(effective_power: u64) -> RankTier {
-    if effective_power >= RANK_TIER_5_MIN_POWER {
+pub const fn rank_tier_from_power(power: u64) -> RankTier {
+    if power >= RANK_TIER_5_MIN_POWER {
         RankTier::Don
-    } else if effective_power >= RANK_TIER_4_MIN_POWER {
+    } else if power >= RANK_TIER_4_MIN_POWER {
         RankTier::Underboss
-    } else if effective_power >= RANK_TIER_3_MIN_POWER {
+    } else if power >= RANK_TIER_3_MIN_POWER {
         RankTier::Capo
-    } else if effective_power >= RANK_TIER_2_MIN_POWER {
+    } else if power >= RANK_TIER_2_MIN_POWER {
         RankTier::Enforcer
     } else {
         RankTier::StreetRunner
     }
 }
 
-/// Computes an enterprise's public Syndicate Rank Tier (1..=5).
 pub fn compute_rank_tier(enterprise: &Enterprise) -> Result<RankTier, Error> {
     let effective = compute_effective_power(enterprise)?;
     Ok(rank_tier_from_power(effective))
 }
 
-/// Checks whether `attacker` is permitted to raid `defender` under Syndicate Rank fair-play rules:
-/// - Downward protection: attacker cannot raid a player more than 1 Rank Tier below them
-///   (`attacker_tier <= defender_tier + 1`).
-/// - Punching UP is always allowed (`attacker_tier < defender_tier`).
-/// - The disguised Bot Thief is exempt so every active tier can compete for the jackpot.
 pub fn can_attack_by_rank(
     attacker: &Enterprise,
     defender: &Enterprise,
@@ -211,12 +184,71 @@ pub fn can_attack_by_rank(
     Ok(attacker_tier <= defender_tier.saturating_add(1))
 }
 
-/// Computes exact integer casualty count for a single unit stack using ceiling division:
-/// `ceil(count * loss_pct / 100)`, clamped to `count`.
+/// Computes a player's deterministic Strategy Score for the round:
+/// `max(0, (raid_loot_won - raid_loot_lost) + (combat_bonus_won - combat_bonus_lost))`.
 ///
-/// Exact multiples yield exact percentages (e.g., 25% of 20 = 5; 10% of 10 = 1), while
-/// small remaining stacks (1..3 units) still take at least 1 casualty so garrisons—including
-/// the Bot Thief—can genuinely be reduced to 0 units in combat.
+/// Using a single combined zero-floor keeps every human raid strictly zero-sum before
+/// flooring, preventing 2-account and 3+-account rings from creating positive combined
+/// scores by trading wins and defenses. Spending never enters this formula (0 points).
+pub fn compute_strategy_score(
+    raid_loot_won: i128,
+    raid_loot_lost: i128,
+    combat_bonus_won: i128,
+    combat_bonus_lost: i128,
+) -> Result<i128, Error> {
+    let net_loot = raid_loot_won
+        .checked_sub(raid_loot_lost)
+        .ok_or(Error::ArithmeticOverflow)?;
+    let net_bonus = combat_bonus_won
+        .checked_sub(combat_bonus_lost)
+        .ok_or(Error::ArithmeticOverflow)?;
+    Ok(net_loot
+        .checked_add(net_bonus)
+        .ok_or(Error::ArithmeticOverflow)?
+        .max(0))
+}
+
+/// Computes the power-weighted combat bonus (win bonus or defense bonus):
+/// - `ratio_bps = opp_power * 10_000 / self_power` (capped at 2.0x = 20,000 bps).
+/// - For non-revenge raids, opponents below 50% of `self_power` earn **0** bonus points.
+/// - For revenge raids, the weak-target reduction does not apply (minimum 1.0x = 10,000 bps).
+pub fn compute_power_weighted_bonus(
+    base_points: i128,
+    opp_power: u64,
+    self_power: u64,
+    is_revenge: bool,
+) -> Result<i128, Error> {
+    if opp_power == 0 {
+        return Ok(if is_revenge { base_points } else { 0 });
+    }
+    let ratio_bps: u128 = if self_power == 0 {
+        u128::from(SCORE_MAX_POWER_RATIO_BPS)
+    } else {
+        u128::from(opp_power)
+            .checked_mul(u128::from(BPS_DENOMINATOR))
+            .ok_or(Error::ArithmeticOverflow)?
+            / u128::from(self_power)
+    };
+
+    let effective_bps: u128 = if is_revenge {
+        ratio_bps.clamp(
+            u128::from(BPS_DENOMINATOR),
+            u128::from(SCORE_MAX_POWER_RATIO_BPS),
+        )
+    } else if ratio_bps < u128::from(SCORE_WEAK_TARGET_MIN_RATIO_BPS) {
+        return Ok(0);
+    } else {
+        ratio_bps.min(u128::from(SCORE_MAX_POWER_RATIO_BPS))
+    };
+
+    let eff_i128 = i128::try_from(effective_bps).map_err(|_| Error::ArithmeticOverflow)?;
+    base_points
+        .checked_mul(eff_i128)
+        .ok_or(Error::ArithmeticOverflow)?
+        .checked_div(i128::from(BPS_DENOMINATOR))
+        .ok_or(Error::ArithmeticOverflow)
+}
+
 fn calc_unit_loss(count: u32, loss_pct: u64) -> Result<u32, Error> {
     if count == 0 || loss_pct == 0 {
         return Ok(0);
@@ -229,7 +261,6 @@ fn calc_unit_loss(count: u32, loss_pct: u64) -> Result<u32, Error> {
     u32::try_from(lost).map_err(|_| Error::ArithmeticOverflow)
 }
 
-/// Computes casualties across all three unit types for a given force and loss percentage.
 fn calc_force_losses(force: &UnitForce, loss_pct: u64) -> Result<UnitForce, Error> {
     Ok(UnitForce {
         hitmen: calc_unit_loss(force.hitmen, loss_pct)?,
@@ -238,18 +269,6 @@ fn calc_force_losses(force: &UnitForce, loss_pct: u64) -> Result<UnitForce, Erro
     })
 }
 
-/// Resolves combat deterministically and mutates `attacker` and `defender` in memory.
-///
-/// If `defender_is_bot_thief` is true and defender's remaining units reach **exactly 0**
-/// after combat, the entire remaining Bot Thief USDC balance is paid out as a bonus jackpot
-/// on top of the normal attack loot, resetting Bot Thief's cash balance to 0.
-///
-/// Invariants preserved:
-/// - `attacker.cash + defender.cash` is strictly conserved (zero dust created or lost).
-/// - `defender.locked_cash <= defender.cash` is maintained even after loot/jackpot deduction.
-/// - Unit counts never underflow.
-/// - Fog-of-war: `revealed_defense_power` and `revealed_defender_cash` are populated ONLY
-///   when `attacker_won == true`.
 pub fn resolve_combat(
     method: AttackMethod,
     sent: &UnitForce,
@@ -260,14 +279,11 @@ pub fn resolve_combat(
     now: u64,
 ) -> Result<AttackOutcome, Error> {
     let spec = method_spec(method);
-    // Bounty perks: +15% attack / defense while active (rounded down, never stacked).
     let attack_power = effective_attack_power(sent, attacker, now)?;
     let defense_power = effective_defense_power(defender, now)?;
 
-    // Attacker wins strictly when attack_power > defense_power; ties hold for the defender.
     let attacker_won = attack_power > defense_power;
 
-    // Normal percentage loot of defender's current USDC balance (floor division prevents dust).
     let cash_stolen = if attacker_won && defender.cash > 0 {
         defender
             .cash
@@ -284,11 +300,9 @@ pub fn resolve_combat(
         bodyguards: defender.bodyguards,
     };
 
-    // Casualties apply to both sides regardless of battle winner so attacking is always risky.
     let attacker_losses = calc_force_losses(sent, spec.attacker_loss_pct)?;
     let defender_losses = calc_force_losses(&defending_force, spec.defender_loss_pct)?;
 
-    // Apply normal cash transfer atomically (strict conservation).
     if cash_stolen > 0 {
         defender.cash = defender
             .cash
@@ -303,7 +317,6 @@ pub fn resolve_combat(
             .ok_or(Error::ArithmeticOverflow)?;
     }
 
-    // Apply unit casualties.
     attacker.hitmen = attacker
         .hitmen
         .checked_sub(attacker_losses.hitmen)
@@ -330,8 +343,6 @@ pub fn resolve_combat(
         .checked_sub(defender_losses.bodyguards)
         .ok_or(Error::ArithmeticOverflow)?;
 
-    // Bot Thief wipeout jackpot: if defender is Bot Thief and defending units reach exactly 0,
-    // award the ENTIRE remaining Bot Thief USDC balance as a bonus payout and reset cash to 0.
     let mut jackpot_payout: i128 = 0;
     if defender_is_bot_thief && defender.total_units() == 0 && defender.cash > 0 {
         jackpot_payout = defender.cash;
@@ -343,7 +354,6 @@ pub fn resolve_combat(
             .ok_or(Error::ArithmeticOverflow)?;
     }
 
-    // Record battle stats.
     if attacker_won {
         attacker.wins = attacker.wins.saturating_add(1);
         defender.losses = defender.losses.saturating_add(1);
@@ -352,7 +362,6 @@ pub fn resolve_combat(
         defender.wins = defender.wins.saturating_add(1);
     }
 
-    // Fog-of-war: only reveal post-combat defender defense power & exact USDC if attacker won.
     let (revealed_defense_power, revealed_defender_cash) = if attacker_won {
         (Some(effective_defense_power(defender, now)?), Some(defender.cash))
     } else {
@@ -369,5 +378,9 @@ pub fn resolve_combat(
         attacker_losses,
         defender_losses,
         protection_forfeited,
+        attacker_score_delta: 0,
+        defender_score_delta: 0,
+        revenge_used: false,
+        revenge_granted_until: 0,
     })
 }

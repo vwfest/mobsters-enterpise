@@ -4,7 +4,7 @@ import { GAME_CONTRACT } from "./txGuard.js";
 export const RIVAL_ID_RE = /^r_[A-Za-z0-9_-]{22}$/;
 
 export function rivalKey(env: AuthEnv): Promise<Uint8Array | null> {
-  return deriveKey(env, "rival-target-v1");
+  return deriveKey(env, "rival-target-v1:" + GAME_CONTRACT);
 }
 
 export async function rivalId(key: Uint8Array, roundId: number, owner: string): Promise<string> {

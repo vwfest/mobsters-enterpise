@@ -10,6 +10,7 @@ use soroban_sdk::{token, Address, Env, String};
 pub struct Harness<'a> {
     pub env: Env,
     pub admin: Address,
+    pub dev_fee: Address,
     pub bot_thief: Address,
     pub usdc_id: Address,
     pub contract_id: Address,
@@ -28,6 +29,7 @@ impl<'a> Harness<'a> {
         });
 
         let admin = Address::generate(&env);
+        let dev_fee = Address::generate(&env);
         let bot_thief = Address::generate(&env);
         let token_admin = Address::generate(&env);
         let usdc_sac = env.register_stellar_asset_contract_v2(token_admin);
@@ -41,11 +43,14 @@ impl<'a> Harness<'a> {
             &usdc_id,
             &bot_thief,
             &String::from_str(&env, "Velvet Syndicate"),
+            &dev_fee,
+            &None,
         );
 
         Self {
             env,
             admin,
+            dev_fee,
             bot_thief,
             usdc_id,
             contract_id,

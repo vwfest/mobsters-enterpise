@@ -274,3 +274,9 @@ The earlier additive migration `supabase/migrations/20261231_google_single_profi
 ### Starter pack trustline fix
 
 A Google starter pack claim failed when the game-held Testnet account had been funded by friendbot but had no Test USDC trustline, because the SAC transfer cannot credit an account without that trustline. Before reserving a pack, the server now checks the account and, if needed, adds the Test USDC trustline with a transaction signed by that game-held account. If the trustline cannot be added, no pack is reserved and the player can retry. A failed earlier claim can be retried.
+
+## On-Chain Visibility & Public Ledger Transparency (v2)
+Stellar Soroban is a public blockchain. While contract view functions (`list_enterprises`, `get_public_enterprise`) and the web app enforce Fog of War so rival cash, unit counts, and the Bot Thief's identity are not exposed in normal gameplay UI, **all persistent contract storage on a public ledger can be inspected directly by anyone running a Soroban RPC/archive node**. In v2:
+- Scout success probability is target-dependent (penalized by target rank tier), hard-capped strictly below 100% (max 85%), and rolled via Soroban's host PRNG (`env.prng()`) so `fee_usdc` cannot be ground to force success.
+- Scout intel expires after 6 hours (`SCOUT_INTEL_TTL_SECS = 21_600`).
+- Bot Thief raids transfer loot as designed, award 0 Strategy Score, and never grant Revenge.
