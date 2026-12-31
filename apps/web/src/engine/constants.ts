@@ -1,6 +1,6 @@
-// Exact Consolidated Constants for mobsters-enterpise (100% parity with src/types.rs)
+// Exact Consolidated Constants for mobsters-enterprise (100% parity with src/types.rs)
 
-export const PROJECT_NAME = "mobsters-enterpise" as const;
+export const PROJECT_NAME = "mobsters-enterprise" as const;
 
 export const USDC_DECIMALS = 7;
 export const ONE_USDC = 10_000_000n;

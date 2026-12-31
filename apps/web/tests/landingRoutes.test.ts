@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("landing page and routes", () => {
   it("renders the landing page with Play, Judges sandbox, and footer links", () => {
     const html = render("/");
-    expect(html).toContain("MOBSTERS-ENTERPISE");
+    expect(html).toContain("MOBSTERS-ENTERPRISE");
     expect(html).toContain('href="/play"');
     expect(html).toContain('href="/judges"');
     expect(html).toContain("Judges sandbox");

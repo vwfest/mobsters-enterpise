@@ -5,7 +5,7 @@ export interface TestnetTx {
 }
 
 export const TESTNET_MANIFEST = {
-  project: "mobsters-enterpise",
+  project: "mobsters-enterprise",
   network: "Stellar Testnet",
   rpcUrl: "https://soroban-testnet.stellar.org",
   horizonUrl: "https://horizon-testnet.stellar.org",

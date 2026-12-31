@@ -112,10 +112,10 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   return (
     <div className="panel-grid">
       {/* Classic Noir Remastered Hero Banner */}
-      <section className="hq-hero-banner span-12" aria-label="mobsters-enterpise Syndicate Banner">
+      <section className="hq-hero-banner span-12" aria-label="mobsters-enterprise Syndicate Banner">
         <img
           src="/art/hero-banner.jpg"
-          alt="mobsters-enterpise — classic noir syndicate artwork"
+          alt="mobsters-enterprise — classic noir syndicate artwork"
           className="hq-hero-img"
         />
         <div className="hq-hero-scrim" aria-hidden="true" />

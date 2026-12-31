@@ -54,7 +54,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
         onClick={onGoHome}
         title="Return to HQ"
       >
-        <img src="/art/emblem.jpg" alt="mobsters-enterpise crest" className="hud-crest-img" width={36} height={36} />
+        <img src="/art/emblem.jpg" alt="mobsters-enterprise crest" className="hud-crest-img" width={36} height={36} />
         <span className="hud-title-wrap">
           <span className="hud-title">{PROJECT_NAME}</span>
           <span className="hud-subtitle">Round #{view.roundId} · Test USDC Strategy</span>

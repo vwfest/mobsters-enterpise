@@ -15,7 +15,7 @@ export const PlaySignIn: React.FC<{
 }> = ({ freighterBusy, freighterError, walletConnected, authBusy, authError, googleEnabled, googleMessage, onConnectFreighter, onVerifyWallet, onGoogleSignIn }) => (
   <main className="play-signin" data-testid="play-signin">
     <section className="play-signin-card" aria-labelledby="play-signin-title">
-      <a href="/" className="landing-brand">MOBSTERS-ENTERPISE</a>
+      <a href="/" className="landing-brand">MOBSTERS-ENTERPRISE</a>
       <h1 id="play-signin-title">Sign in to play</h1>
       <p className="card-sub">Choose one. A Freighter wallet and a Google account are separate player profiles.</p>
       <div className="play-signin-actions">

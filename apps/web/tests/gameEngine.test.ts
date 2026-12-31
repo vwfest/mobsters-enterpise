@@ -46,7 +46,7 @@ class MemoryStorage implements Pick<Storage, "getItem" | "setItem"> {
   }
 }
 
-describe("mobsters-enterpise web engine — core, Bot Thief, Scout, Multi-Profile & Security", () => {
+describe("mobsters-enterprise web engine — core, Bot Thief, Scout, Multi-Profile & Security", () => {
   it("enforces exact turn regen (25 every 10m) and 1,500-turn 10-hour cap", () => {
     let w = createInitialWorld(1_000_000);
     const id = w.activeProfileId;
@@ -331,7 +331,7 @@ import {
   setNextMoveDismissed,
 } from "../src/engine/storage";
 
-describe("mobsters-enterpise router & legal persistence", () => {
+describe("mobsters-enterprise router & legal persistence", () => {
   it("parses valid hashes, maps legacy #targets to rivals, and sanitizes malicious/unknown hashes", () => {
     expect(parseHash("#hq")).toBe("hq");
     expect(parseHash("#crew")).toBe("crew");

@@ -1,6 +1,6 @@
-# mobsters-enterpise — Technical Architecture & Security Design
+# mobsters-enterprise — Technical Architecture & Security Design
 
-This document details the Soroban smart-contract architecture, storage model, security invariants, and Stellar-specific engineering decisions behind **mobsters-enterpise**.
+This document details the Soroban smart-contract architecture, storage model, security invariants, and Stellar-specific engineering decisions behind **mobsters-enterprise**.
 
 ---
 
@@ -18,7 +18,7 @@ src/
 
 ---
 
-## 2. How mobsters-enterpise Uses Stellar & Soroban Features
+## 2. How mobsters-enterprise Uses Stellar & Soroban Features
 
 - **Native SEP-41 / Stellar Asset Contract (SAC) USDC**: Integrates directly with `soroban_sdk::token::Client`. On Stellar Mainnet this plugs straight into Circle's native USDC SAC (`7` decimals); on Testnet our deployment script wraps a real classic `USDC` asset into its native SAC.
 - **Deterministic Ledger-Timestamp State Machine**: Turn regeneration (25 turns / 600s, capped at 1,500 turns), 24-hour protection windows, and exact 72-hour rounds all run lazily off `env.ledger().timestamp()` with zero off-chain keepers or cron bots required.
@@ -41,7 +41,7 @@ src/
 ### Engineering Highlight: Symmetric Footprint & Write-Bytes for `scout_enterprise`
 Because Soroban preflight simulation estimates exact storage footprints and `write_bytes` one ledger before execution, a naive branching write in `scout_enterprise` (writing `Intel` only on success and `target` only on failure) can fail on live networks if the ledger sequence advances between simulation and inclusion and flips the roll outcome.
 
-`mobsters-enterpise` eliminates this class of live-network failure completely:
+`mobsters-enterprise` eliminates this class of live-network failure completely:
 1. Both success and failure branches write the exact same set of storage keys (`Config`, `Enterprise(caller)`, `Enterprise(target)`, and `Intel(caller, target)`).
 2. `DataKey::Intel` stores a fixed-size `StoredIntel { revealed: bool, intel: ScoutIntel }` struct so the serialized XDR byte length is **identical down to the single byte** whether `revealed` is `true` or `false`.
 
@@ -79,7 +79,7 @@ This was caught and verified directly against live Stellar Testnet!
 
 ## 5. Honest Fog-of-War Scope & v2 Roadmap
 
-`mobsters-enterpise` enforces fog-of-war strictly at the **smart-contract API and event layer**:
+`mobsters-enterprise` enforces fog-of-war strictly at the **smart-contract API and event layer**:
 - `list_enterprises()` and `get_public_enterprise()` never return `cash`, unit counts, or `defense_power`, and never flag which syndicate is the Bot Thief.
 - `get_my_enterprise(owner)` and `get_intel(viewer, target)` require `require_auth()`.
 - Public events (`AttackResolvedEvent`, `ScoutAttemptedEvent`, `EnterpriseCreatedEvent`) never emit hidden balances or unrevealed defense power.

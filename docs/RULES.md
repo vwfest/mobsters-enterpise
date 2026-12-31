@@ -1,6 +1,6 @@
-# mobsters-enterpise — Game Rules & Balance Guide
+# mobsters-enterprise — Game Rules & Balance Guide
 
-Welcome to **mobsters-enterpise**, a real-USDC on-chain strategy game built on **Stellar Soroban**. Every dollar inside an enterprise is backed 1:1 by real USDC held in the smart contract, and every rule is enforced deterministically on-chain.
+Welcome to **mobsters-enterprise**, a real-USDC on-chain strategy game built on **Stellar Soroban**. Every dollar inside an enterprise is backed 1:1 by real USDC held in the smart contract, and every rule is enforced deterministically on-chain.
 
 ---
 
@@ -97,7 +97,7 @@ The **Bot Thief** is an autonomous on-chain syndicate that adds a dynamic PvPvE 
 
 ## 8. Scouting & Fog-of-War Intel
 
-Information is a weapon in `mobsters-enterpise`:
+Information is a weapon in `mobsters-enterprise`:
 
 - **Hidden by default**: Public listings (`list_enterprises`, `get_public_enterprise`) expose only public syndicate metadata (address, name, protection status, win/loss record). Another player's **defense power** and **exact USDC balance** are hidden until you uncover them.
 - **How intel is revealed**:

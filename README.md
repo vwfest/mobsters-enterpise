@@ -1,4 +1,4 @@
-# mobsters-enterpise
+# mobsters-enterprise
 
 > **A Stellar Testnet Soroban strategy game with fog-of-war scouting and a disguised autonomous Bot Thief jackpot — built for the Stellar Hacks: Full Orbit hackathon.**
 
@@ -8,7 +8,7 @@
 
 ---
 
-**Live site:** [Landing page](https://mobsters-enterpise.vercel.app/) · [Play](https://mobsters-enterpise.vercel.app/play) · [Judges sandbox (no sign-in)](https://mobsters-enterpise.vercel.app/judges) · [Privacy](https://mobsters-enterpise.vercel.app/privacy) · [Terms](https://mobsters-enterpise.vercel.app/terms)
+**Live site:** [Landing page](https://mobsters-enterprise.vercel.app/) · [Play](https://mobsters-enterprise.vercel.app/play) · [Judges sandbox (no sign-in)](https://mobsters-enterprise.vercel.app/judges) · [Privacy](https://mobsters-enterprise.vercel.app/privacy) · [Terms](https://mobsters-enterprise.vercel.app/terms)
 
 The live game runs on **Stellar Testnet**. Its Test USDC has no real value.
 
@@ -16,7 +16,7 @@ The live game runs on **Stellar Testnet**. Its Test USDC has no real value.
 
 ## Overview
 
-**mobsters-enterpise** brings classic territory-and-syndicate strategy games on-chain with **1:1 Test USDC backing** and deterministic ledger-driven gameplay. The contract settles without a keeper; the hosted website uses Vercel APIs and Supabase for sign-in, usernames, presence, and game-held Testnet accounts.
+**mobsters-enterprise** brings classic territory-and-syndicate strategy games on-chain with **1:1 Test USDC backing** and deterministic ledger-driven gameplay. The contract settles without a keeper; the hosted website uses Vercel APIs and Supabase for sign-in, usernames, presence, and game-held Testnet accounts.
 
 - **Test USDC backing**: Deposit SEP-41 / SAC Test USDC to launch your syndicate, raid rival enterprises for percentage cash loot, and withdraw unlocked Test USDC to your wallet. Locked funds remain locked until the round is settled.
 - **Tactical turn & unit economy**: Earn **25 turns every 10 minutes** (capped at **1,500 turns / 10 hours**) to hire **Hitmen**, **Thugs**, and **Bodyguards**, or run **bounties** (2 turns + 0.50 USDC, with separate 24-hour cooldowns) for a perk: +100 bonus turns, +15% attack for 5 min, or +15% defense for 5 min.
@@ -67,10 +67,10 @@ For storage design, Soroban footprint symmetry, and security invariants, see **[
 ## Repository Structure
 
 ```text
-mobsters-enterpise/
+mobsters-enterprise/
 ├── Cargo.toml                    # Soroban crate config (cdylib + rlib, release opt-level = "z")
 ├── rustfmt.toml                  # Formatting rules
-├── LICENSE                       # MIT License (© 2026 mobsters-enterpise)
+├── LICENSE                       # MIT License (© 2026 mobsters-enterprise)
 ├── testnet-deployment.json       # Live Stellar Testnet deployment manifest & verified tx hashes
 ├── ci/ci.yml                     # Automated CI: fmt, clippy, tests, WASM build
 ├── docs/
@@ -127,7 +127,7 @@ mobsters-enterpise/
 
 ## Security & Testing Spotlight
 
-`mobsters-enterpise` includes automated security, boundary, stress, and invariant tests:
+`mobsters-enterprise` includes automated security, boundary, stress, and invariant tests:
 
 - **12 Unit Tests** (`tests/unit_tests.rs`): Initialization & disguised Bot Thief listing, USDC deposit/lock/withdraw, 25 turns/10 min + exact 1,500-turn (10h) cap, hiring + 3% siphon, BonusTurns & AttackBoost bounties, all 3 attack methods, Syndicate Rank tier progression & punching up, protection forfeit-on-attack, Bot Thief 40% scaling + gradual rebuild + 0-unit wipeout jackpot, Scout fog-of-war (both success & failure paths + chance curve), and 72h round settlement + Round 2 lifecycle.
 - **11 Adversarial Security, Boundary & Stress Tests** (`tests/security_edge_tests.rs`): Double-init rejection, missing-auth panic verification (without `mock_all_auths`), zero/negative & over-withdrawal rejection, bounty-pool insolvency isolation (proving player deposits are never touched), exact 24h (`86,399s` vs `86,400s`) and 72h (`259,199s` vs `259,200s`) boundaries, ±1 tier downward protection (`Error::RankGapTooLarge`) & anti-smurf `peak_power / 2` floor checks, invalid unit mixes / self-attack / Bot Thief cannot attack, scout edge cases, 1-stroop dust & 100-year timestamp jump overflow safety, and a 15-player high-frequency round stress test.
@@ -158,7 +158,7 @@ running 2 tests   (tests/gauntlet_stress.rs)       -> 2 passed; 0 failed
 running 2 tests   (tests/fuzz_invariants.rs)      -> 2 passed; 0 failed
 running 11 tests  (tests/security_edge_tests.rs)  -> 11 passed; 0 failed
 running 12 tests  (tests/unit_tests.rs)           -> 12 passed; 0 failed
-=== [3/3] All mobsters-enterpise tests passed ===
+=== [3/3] All mobsters-enterprise tests passed ===
 ```
 
 ### 2. Build the Optimized Soroban WASM
@@ -176,7 +176,7 @@ node scripts/verify-testnet.mjs
 ```
 Expected output:
 ```text
-Verifying mobsters-enterpise on Stellar Testnet
+Verifying mobsters-enterprise on Stellar Testnet
 Contract ID: CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA
 USDC SAC ID: CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE
 ...
@@ -209,7 +209,7 @@ npm run dev   # Opens the web UI locally; /judges runs without Supabase
 ## Live Stellar Testnet Deployment & Verified Transaction Hashes
 
 - **Network**: Stellar Testnet (`https://soroban-testnet.stellar.org`)
-- **mobsters-enterpise Contract ID**: [`CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA)
+- **mobsters-enterprise Contract ID**: [`CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA)
 - **Testnet USDC SAC Contract ID**: [`CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE`](https://stellar.expert/explorer/testnet/contract/CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE)
 - **Recorded Solvency Check** (Dec 30, 2026): `is_solvent: true` (`contract_usdc_balance == required_balance == 685.0000000 USDC`). The balance changes as players deposit and withdraw; call `get_solvency` for the current value.
 
@@ -255,7 +255,7 @@ Server environment variables used by these features: `SUPABASE_URL`, `SUPABASE_S
 
 ## License
 
-MIT License — © 2026 mobsters-enterpise. See [LICENSE](LICENSE).
+MIT License — © 2026 mobsters-enterprise. See [LICENSE](LICENSE).
 
 ## Wallet or Google: separate player profiles
 

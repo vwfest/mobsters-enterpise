@@ -21,7 +21,7 @@ const RESERVED_EXACT = new Set([
 ]);
 /** Reserved when they appear anywhere in the skeleton (long, distinctive tokens). */
 const RESERVED_CONTAINS = [
-  "admin", "moderator", "mobstersenterpise", "mobsterenterprise", "botthief", "official", "support",
+  "admin", "moderator", "mobstersenterpise", "mobstersenterprise", "mobsterenterprise", "botthief", "official", "support",
 ];
 /** Profanity blocked anywhere in the skeleton. */
 const PROFANITY_CONTAINS = [
@@ -337,6 +337,7 @@ export async function readSession(req: ApiRequest, env: AuthEnv, nowMs: number):
 // ---------------------------------------------------------------- origin / CSRF
 
 const STATIC_ORIGINS = new Set([
+  "https://mobsters-enterprise.vercel.app",
   "https://mobsters-enterpise.vercel.app",
   "http://localhost:5173",
   "http://localhost:4173",

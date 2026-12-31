@@ -1,4 +1,4 @@
-name: mobsters-enterpise CI
+name: mobsters-enterprise CI
 
 on:
   push:

@@ -25,7 +25,7 @@ export const LandingPage: React.FC = () => (
         <img className="landing-hero-img" src="/art/hero-banner.jpg" alt="" fetchPriority="high" />
         <div className="landing-hero-content">
           <p className="landing-kicker">Syndicate strategy on Stellar</p>
-          <h1 id="landing-title">MOBSTERS-ENTERPISE</h1>
+          <h1 id="landing-title">MOBSTERS-ENTERPRISE</h1>
           <p className="landing-pitch">
             Take the city in 72 hours. Hire your crew, launch USDC raids through the Fog of War,
             climb the Syndicate Ranks, and catch the Bot Thief before it gets away.

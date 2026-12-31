@@ -38,6 +38,7 @@ export const MAX_LOSSES_BYTES = 2048;
 const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/g;
 const HTML_ANGLE_RE = /[<>]/;
 const ALLOWED_ORIGINS = new Set([
+  "https://mobsters-enterprise.vercel.app",
   "https://mobsters-enterpise.vercel.app",
   "http://localhost:5173",
   "http://localhost:4173",

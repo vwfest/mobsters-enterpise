@@ -344,7 +344,7 @@ describe("browser memory across the Google redirect", () => {
   function browser() {
     const local = new MemoryStorage();
     const session = new MemoryStorage();
-    const location = { origin: "https://mobsters-enterpise.vercel.app", pathname: "/play", search: "", hash: "", assign: vi.fn() };
+    const location = { origin: "https://mobsters-enterprise.vercel.app", pathname: "/play", search: "", hash: "", assign: vi.fn() };
     vi.stubGlobal("window", { localStorage: local, sessionStorage: session, location, history: { state: null, replaceState() {} } });
     vi.stubGlobal("localStorage", local);
     vi.stubGlobal("sessionStorage", session);
