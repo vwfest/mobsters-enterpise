@@ -4,6 +4,8 @@ export interface TestnetTx {
   hash: string;
 }
 
+export const LEGACY_V1_CONTRACT_ID = "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA";
+
 export const TESTNET_MANIFEST = {
   project: "mobsters-enterprise",
   network: "Stellar Testnet",

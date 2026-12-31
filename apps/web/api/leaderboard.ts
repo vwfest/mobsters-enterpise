@@ -1,7 +1,7 @@
 /**
  * /api/leaderboard — Live 5-tier Strategy Score & Jackpot leaderboard.
  *
- * - Read-only, cached for 45 seconds so public traffic cannot hammer Soroban RPC.
+ * - Read-only, cached for 45 seconds per contract ID so public traffic cannot hammer Soroban RPC.
  * - Per-IP rate-limited (30 req / 60s).
  * - Public response returns ONLY sanitized syndicate names, tier, Strategy Score,
  *   and each tier's estimated Testnet USDC prize — NEVER wallet addresses or internal IDs.
@@ -18,11 +18,16 @@ import {
   type LeaderboardPayload,
   type PublicLeaderEntry,
 } from "../src/engine/v2Rules.js";
+import { buildInvokeTransaction, GAME_CONTRACT, TESTNET_PASSPHRASE } from "./_lib/txGuard.js";
+import { decodeHireMap, decodeTierLeaderboard } from "./_lib/hireState.js";
 
 export const LEADERBOARD_CACHE_TTL_MS = 45_000;
 const PUBLIC_RATE_LIMIT = 30;
 const PUBLIC_RATE_WINDOW_MS = 60_000;
 const MAX_PUBLIC_LEADERS_PER_TIER = 5;
+const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
+// Public Testnet distributor account used solely as a read-only simulation source (never signs).
+const SIM_SOURCE_ACCOUNT = "GCPY5NNTTEMLFXJVAYIN76AGBSURLKB2EXFFR6AHTUNH6TWZXKNWOV4R";
 
 const STELLAR_ADDR_RE = /[GC][A-Z2-7]{20,55}/g;
 const EVM_ADDR_RE = /0x[0-9a-fA-F]{16,}/g;
@@ -87,25 +92,91 @@ function buildPayload(source: RawLeaderboardSource, nowMs: number): LeaderboardP
   };
 }
 
-async function defaultFetchSource(): Promise<RawLeaderboardSource> {
-  // v1 production contract does not expose get_tier_leaderboard yet; once the owner
-  // switches the configured contract ID to v2, this reads the live on-chain leaderboard.
+async function simulateReadOnly(
+  fetchImpl: typeof fetch,
+  rpcUrl: string,
+  fn: "get_config" | "get_tier_leaderboard",
+  nowSec: number
+): Promise<Record<string, unknown> | null> {
+  const transaction = buildInvokeTransaction({
+    sourcePublicKey: SIM_SOURCE_ACCOUNT,
+    sequence: 0n,
+    action: { fn, args: [] },
+    networkPassphrase: TESTNET_PASSPHRASE,
+    nowSec,
+    maxTimeSec: nowSec + 60,
+  });
+  const res = await fetchImpl(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "simulateTransaction", params: { transaction } }),
+  });
+  if (!res.ok) return null;
+  const json = (await res.json()) as { result?: Record<string, unknown> };
+  return json.result ?? null;
+}
+
+export async function fetchLiveLeaderboardSource(
+  fetchImpl: typeof fetch = fetch,
+  rpcUrl: string = DEFAULT_RPC_URL,
+  nowMs: number = Date.now()
+): Promise<RawLeaderboardSource> {
+  const nowSec = Math.floor(nowMs / 1000);
+  const [cfgSim, lbSim] = await Promise.all([
+    simulateReadOnly(fetchImpl, rpcUrl, "get_config", nowSec),
+    simulateReadOnly(fetchImpl, rpcUrl, "get_tier_leaderboard", nowSec),
+  ]);
+
+  if (!cfgSim || typeof cfgSim.error === "string" || !Array.isArray(cfgSim.results)) {
+    throw new Error("get_config simulation failed");
+  }
+  const cfgFirst = cfgSim.results[0] as Record<string, unknown> | undefined;
+  const cfgMap = decodeHireMap(cfgFirst?.xdr);
+  if (!cfgMap) throw new Error("get_config decode failed");
+
+  const roundIdRaw = cfgMap.get("round_id");
+  const roundId = typeof roundIdRaw === "number" && roundIdRaw > 0 ? roundIdRaw : 1;
+  const poolRaw = cfgMap.get("bounty_pool");
+  const jackpotPoolStroops = typeof poolRaw === "bigint" && poolRaw >= 0n ? poolRaw : 0n;
+
+  // v1 contracts do not expose get_tier_leaderboard; degrade gracefully to v2Active: false.
+  if (!lbSim || typeof lbSim.error === "string" || !Array.isArray(lbSim.results)) {
+    return { roundId, jackpotPoolStroops, v2Active: false, leadersByTier: {} };
+  }
+  const lbFirst = lbSim.results[0] as Record<string, unknown> | undefined;
+  const decodedTiers = decodeTierLeaderboard(lbFirst?.xdr);
+  if (!decodedTiers) {
+    return { roundId, jackpotPoolStroops, v2Active: false, leadersByTier: {} };
+  }
+
+  const leadersByTier: Record<number, RawLeaderInput[]> = {};
+  for (const tierView of decodedTiers) {
+    leadersByTier[tierView.tier] = tierView.leaders.map((l) => ({
+      name: l.name,
+      strategyScore: l.strategyScore,
+      peakTier: l.peakTier,
+    }));
+  }
+
   return {
-    roundId: 1,
-    jackpotPoolStroops: 0n,
-    v2Active: false,
-    leadersByTier: {},
+    roundId,
+    jackpotPoolStroops,
+    v2Active: true,
+    leadersByTier,
   };
+}
+
+async function defaultFetchSource(): Promise<RawLeaderboardSource> {
+  return fetchLiveLeaderboardSource(fetch, DEFAULT_RPC_URL, Date.now());
 }
 
 const defaultLimiter = createRateLimiter();
 
 export function createLeaderboardHandler(deps: LeaderboardDeps = {}) {
-  const now = deps.now ?? Date.now;
-  const limiter = deps.rateLimiter ?? defaultLimiter;
   const fetchSource = deps.fetchSource ?? defaultFetchSource;
-
-  let cached: { payload: LeaderboardPayload; expiresAt: number } | null = null;
+  const now = deps.now ?? (() => Date.now());
+  const limiter = deps.rateLimiter ?? defaultLimiter;
+  const cacheByContract = new Map<string, { payload: LeaderboardPayload; expiresAt: number }>();
 
   return async function handler(req: ApiRequest, res: ApiResponse) {
     if (req.method !== "GET") {
@@ -126,6 +197,7 @@ export function createLeaderboardHandler(deps: LeaderboardDeps = {}) {
 
     res.setHeader("X-Content-Type-Options", "nosniff");
 
+    const cached = cacheByContract.get(GAME_CONTRACT);
     if (cached && nowMs < cached.expiresAt) {
       res.setHeader("Cache-Control", "public, max-age=30, s-maxage=45, stale-while-revalidate=15");
       return sendJson(res, 200, cached.payload);
@@ -134,7 +206,7 @@ export function createLeaderboardHandler(deps: LeaderboardDeps = {}) {
     try {
       const source = await fetchSource();
       const payload = buildPayload(source, nowMs);
-      cached = { payload, expiresAt: nowMs + LEADERBOARD_CACHE_TTL_MS };
+      cacheByContract.set(GAME_CONTRACT, { payload, expiresAt: nowMs + LEADERBOARD_CACHE_TTL_MS });
       res.setHeader("Cache-Control", "public, max-age=30, s-maxage=45, stale-while-revalidate=15");
       return sendJson(res, 200, payload);
     } catch {

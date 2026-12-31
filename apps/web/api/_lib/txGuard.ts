@@ -14,6 +14,7 @@
 
 export const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 export const GAME_CONTRACT = "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA";
+export const LEGACY_V1_CONTRACT = "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA";
 export const TEST_USDC_SAC = "CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE";
 export const ALLOWED_CONTRACTS: readonly string[] = [GAME_CONTRACT, TEST_USDC_SAC];
 export const ALLOWED_FUNCTIONS = [
@@ -292,7 +293,9 @@ export function validateAction(owner: string, body: unknown): Validation {
 export interface BuildInput {
   sourcePublicKey: string;
   sequence: bigint; // current account sequence; tx uses sequence + 1
-  action: (ValidatedAction | { fn: "get_config" | "list_enterprises"; args: [] } | { fn: "get_intel"; args: ScArg[] }) & { enumKind?: "unit" | "bounty" | "method" };
+  action: (ValidatedAction | { fn: "get_config" | "list_enterprises" | "get_tier_leaderboard"; args: [] } | { fn: "get_intel"; args: ScArg[] }) & { enumKind?: "unit" | "bounty" | "method" };
+  /** Optional override: ONLY permitted for LEGACY_V1_CONTRACT withdraw_cash / get_my_enterprise. */
+  contractId?: string;
   networkPassphrase: string;
   nowSec: number;
   /** SorobanTransactionData XDR (base64) from simulation; omitted for the simulation request. */
@@ -339,10 +342,20 @@ export function buildInvokeTransaction(input: BuildInput): string {
   if (!isTestnetPassphrase(input.networkPassphrase)) throw new Error("network not allowed");
   const src = decodeAccountId(input.sourcePublicKey);
   if (!src) throw new Error("bad source");
-  const contract = decodeContractId(GAME_CONTRACT);
-  if (!contract || !ALLOWED_CONTRACTS.includes(GAME_CONTRACT)) throw new Error("contract not allowed");
-  // get_config can be built for read-only simulation, but cannot be requested by clients or signed.
-  if (!(ALLOWED_FUNCTIONS as readonly string[]).includes(input.action.fn) && input.action.fn !== "get_config" && input.action.fn !== "list_enterprises" && input.action.fn !== "get_intel") throw new Error("function not allowed");
+  const targetContractId = input.contractId ?? GAME_CONTRACT;
+  const isLegacyAllowed =
+    targetContractId === LEGACY_V1_CONTRACT &&
+    (input.action.fn === "withdraw_cash" || input.action.fn === "get_my_enterprise");
+  if (targetContractId !== GAME_CONTRACT && !isLegacyAllowed) throw new Error("contract not allowed");
+  const contract = decodeContractId(targetContractId);
+  if (!contract || (targetContractId === GAME_CONTRACT && !ALLOWED_CONTRACTS.includes(GAME_CONTRACT))) throw new Error("contract not allowed");
+  // Read-only views can be built for simulation, but cannot be requested by clients or signed.
+  const isReadOnlyView =
+    input.action.fn === "get_config" ||
+    input.action.fn === "list_enterprises" ||
+    input.action.fn === "get_intel" ||
+    input.action.fn === "get_tier_leaderboard";
+  if (!(ALLOWED_FUNCTIONS as readonly string[]).includes(input.action.fn) && !isReadOnlyView) throw new Error("function not allowed");
   const w = new Writer();
   w.u32(2); // ENVELOPE_TYPE_TX
   w.u32(0); // KEY_TYPE_ED25519
@@ -427,7 +440,7 @@ export interface EnvelopeSummary {
  * single invoke of an allowlisted function on the game contract by the expected source.
  * Returns null if anything is unexpected.
  */
-export function inspectEnvelopeForSigning(envelopeB64: unknown, expectedSource: string, networkPassphrase: unknown): EnvelopeSummary | null {
+export function inspectEnvelopeForSigning(envelopeB64: unknown, expectedSource: string, networkPassphrase: unknown, expectedContractId: string = GAME_CONTRACT): EnvelopeSummary | null {
   if (!isTestnetPassphrase(networkPassphrase)) return null;
   if (typeof envelopeB64 !== "string" || envelopeB64.length > 65536) return null;
   const b = b64ToBytes(envelopeB64);
@@ -451,11 +464,17 @@ export function inspectEnvelopeForSigning(envelopeB64: unknown, expectedSource: 
     if (r.u32() !== 0) return null; // invoke contract
     if (r.u32() !== 1) return null; // contract address
     const cid = r.raw(32);
-    const game = decodeContractId(GAME_CONTRACT)!;
-    if (hex(cid) !== hex(game)) return null;
+    const isLegacyTarget = expectedContractId === LEGACY_V1_CONTRACT && expectedContractId !== GAME_CONTRACT;
+    if (expectedContractId !== GAME_CONTRACT && !isLegacyTarget) return null;
+    const target = decodeContractId(expectedContractId);
+    if (!target || hex(cid) !== hex(target)) return null;
     const fn = new TextDecoder("utf-8", { fatal: true }).decode(r.varOpaque());
-    if (!(ALLOWED_FUNCTIONS as readonly string[]).includes(fn)) return null;
-    return { source: expectedSource, contract: GAME_CONTRACT, fn };
+    if (isLegacyTarget) {
+      if (fn !== "withdraw_cash") return null;
+    } else if (!(ALLOWED_FUNCTIONS as readonly string[]).includes(fn)) {
+      return null;
+    }
+    return { source: expectedSource, contract: expectedContractId, fn };
   } catch {
     return null;
   }

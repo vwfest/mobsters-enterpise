@@ -1,14 +1,15 @@
 import { checkSolvency, computePowerRating, createInitialWorld, type GameWorld } from "./gameEngine";
 import { DEFAULT_BOUNTY_USDC_COST } from "./constants";
+import { contractKey } from "./saveVersion";
 import {
   applySeedRecords,
   createSeedAttackHistory,
   normalizeAttackHistory,
 } from "./attackHistory";
 
-export const STORAGE_KEY = "mobsters_enterpise_world_v1";
+export const STORAGE_KEY = contractKey("mobsters_enterpise_world_v1");
 export const TERMS_ACK_KEY = "mobsters_enterpise_terms_v1";
-export const NEXT_MOVE_DISMISSED_KEY = "mobsters_enterpise_next_move_dismissed_v1";
+export const NEXT_MOVE_DISMISSED_KEY = contractKey("mobsters_enterpise_next_move_dismissed_v1");
 
 export interface TermsAckRecord {
   version: 1;

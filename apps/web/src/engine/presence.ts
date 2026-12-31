@@ -1,10 +1,11 @@
 import type { RankTier } from "./constants";
 import { computeRankTier, type GameWorld } from "./gameEngine";
+import { contractKey } from "./saveVersion";
 
 export type PresenceStatus = "online" | "idle" | "offline";
 
-export const PRESENCE_KEY = "mobsters_enterpise_presence_v1";
-export const PRESENCE_CHANNEL = "mobsters_enterpise_presence_channel_v1";
+export const PRESENCE_KEY = contractKey("mobsters_enterpise_presence_v1");
+export const PRESENCE_CHANNEL = contractKey("mobsters_enterpise_presence_channel_v1");
 export const PRESENCE_HEARTBEAT_MS = 15_000;
 export const ONLINE_WINDOW_MS = 2 * 60_000;
 export const IDLE_WINDOW_MS = 10 * 60_000;

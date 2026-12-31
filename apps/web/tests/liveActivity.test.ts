@@ -1,3 +1,4 @@
+import { PRESENCE_KEY } from "../src/engine/presence";
 import { describe, expect, it } from "vitest";
 import { ONE_USDC, PROTECTION_DURATION_SECS } from "../src/engine/constants";
 import {
@@ -302,7 +303,7 @@ describe("Who's Online presence", () => {
     expect(parsePresence(JSON.stringify({ beats: [1, 2] }))).toEqual({});
     expect(parsePresence(JSON.stringify({ beats: { a: "x", b: null, __proto__x: 5, ok: NOW } }))).toEqual({ ok: NOW });
     const store = new MemoryStorage();
-    store.setItem("mobsters_enterpise_presence_v1", "<<<");
+    store.setItem(PRESENCE_KEY, "<<<");
     expect(loadPresence(store)).toEqual({});
   });
 

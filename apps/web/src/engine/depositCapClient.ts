@@ -1,9 +1,10 @@
 /** Client access to the website-only round deposit cap. */
 import { isJudgesPath } from "./judgesDemo";
 import { mergeCapSnapshot, type CapSnapshot } from "./depositCap";
+import { contractKey } from "./saveVersion";
 
-export const CAP_STORAGE_KEY = "mobsters_enterpise_deposit_cap_v1";
-export const CAP_CHANNEL = "mobsters_enterpise_deposit_cap";
+export const CAP_STORAGE_KEY = contractKey("mobsters_enterpise_deposit_cap_v1");
+export const CAP_CHANNEL = contractKey("mobsters_enterpise_deposit_cap");
 
 export async function fetchDepositCap(custodial = false): Promise<CapSnapshot | null> {
   if (isJudgesPath() || typeof fetch !== "function") return null;
