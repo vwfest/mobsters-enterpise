@@ -4,66 +4,66 @@ export interface TestnetTx {
   hash: string;
 }
 
-export const LEGACY_V1_CONTRACT_ID = "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA";
+export const LEGACY_V1_CONTRACT_ID: string = "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA";
 
 export const TESTNET_MANIFEST = {
   project: "mobsters-enterprise",
   network: "Stellar Testnet",
   rpcUrl: "https://soroban-testnet.stellar.org",
   horizonUrl: "https://horizon-testnet.stellar.org",
-  deployedAtUtc: "2026-12-30T18:56:08Z",
-  contractId: "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA",
+  deployedAtUtc: "2026-12-31T19:14:47Z",
+  contractId: "CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH",
   usdcSacId: "CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE",
   transactions: [
     {
       step: "initialize",
       description: "Initialize Round 1 (72h) + spawn Velvet Syndicate Bot Thief",
-      hash: "208880d7de89f66fa6d71a02cd261a6490247d93f6750f522feda407a2a31527",
+      hash: "f00e3f99796d71617d98faee65211a510b59b5aac47c66f7752affac6b8c96b1",
     },
     {
       step: "fund_bounty_pool",
       description: "Fund segregated USDC bounty pool with 50 USDC",
-      hash: "c7b649a0b35c498b25bd39b93b7701c06c8a38c0e93b21acf4d6bbe887da405b",
+      hash: "62f73f83902df23164fc4407609e99209bc02945f1e4298a84ae00a0338770a6",
     },
     {
       step: "create_enterprise_a",
       description: "Player A creates Crimson Cartel with 100 USDC deposit",
-      hash: "cddf67075e40bc0733816c0b14e57b1497cf3cc7d150b593684e54bda015fbfc",
+      hash: "f2d8d40ac93422b367b80e60643207c23650ffc841841f17b893dd3ef9115d83",
     },
     {
       step: "create_enterprise_b",
       description: "Player B creates Harbor Syndicate with 100 USDC deposit",
-      hash: "8bb6d0a637b9da325d8890c4d8f8eb0283bf8b2d9a6cdefd0bfb8b5c2a266bb7",
+      hash: "e529c3d84751cfd2c948b8a629317e89b4306414650162ac33dd2c029568ea41",
     },
     {
       step: "hire_units_a",
       description: "Player A hires 5 Hitmen (3% USDC siphon to Bot Thief, 97% to bounty pool)",
-      hash: "ed6c5c1b25f83ac65264cd695bfcb520ec9375e8442f70e7b45b03bddc923e4e",
+      hash: "9d9411d0e8adc042ef4df380bfd0e9308df73057e25a800f9339744c186dd55d",
     },
     {
       step: "hire_units_b",
       description: "Player B hires 6 Bodyguards (3% USDC siphon to Bot Thief, 97% to bounty pool)",
-      hash: "715ba7fe9c9f4ddaf4fd85567c4d446dc6fb5858fcb3e3d34c30f349fbdf7f1b",
+      hash: "5d7542a4c270b07624fb0ebe08c29c93651a84206553bf4fcafb7bc8d70cd8bd",
     },
     {
       step: "claim_bounty_turns",
       description: "Player A claims BonusTurns bounty (+100 turns next cycle)",
-      hash: "c458819f68696c2e5be73b14f26523650aea3c24298f326a0da8aaf1a07a72a1",
+      hash: "849ee4de3f81c210fe2b54041fcf78f80b633bf03e921471987df86752a78c72",
     },
     {
       step: "claim_bounty_usdc",
       description: "Player B claims AttackBoost bounty (+15% attack power for 5 min)",
-      hash: "a27058106acdac02519b794d0a6258aee1cdac4bb9060a13927434f3a7dfac1f",
+      hash: "3e3576701de4c0a08ccf911a5fd71fbc19061371afae4fcc277d364ef3e27846",
     },
     {
       step: "scout_enterprise",
       description: "Player A pays 2 USDC to scout Player B (fog-of-war intel)",
-      hash: "85ed75119998cea36a0165f76754414e1eb0b44965d79595bc63b9d8a7edfab1",
+      hash: "bbed6e13bf251270ce731175e57792513603dad6ba413b193336ba8674b3f08a",
     },
     {
       step: "withdraw_cash",
       description: "Player A withdraws 10 unlocked Testnet USDC back to wallet",
-      hash: "580729f8b9a7df525963d43db41d7039b1e20630a7e3c1af90662f5c59e54524",
+      hash: "a950af6d4870ac9c7cc458a2f247a5cf06bbb083ea8ccdbefb44bcacbd047296",
     },
   ] as TestnetTx[],
 };

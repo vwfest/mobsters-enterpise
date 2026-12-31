@@ -460,7 +460,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
               {view.finalShieldsDown
                 ? "Shields down: final 24h"
                 : view.myProtectionActive
-                ? `24h Shield Active (${formatDuration(shieldLeft)} left)`
+                ? `12h Shield Active (${formatDuration(shieldLeft)} left)`
                 : "Shield Dropped — Open to Raids"}
             </strong>
             <div className="card-sub">

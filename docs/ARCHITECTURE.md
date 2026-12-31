@@ -94,3 +94,15 @@ Gameplay writes through /api/custodial, /api/attacks, and /api/deposit-cap use a
 These limits are stored in memory per Vercel serverless instance. Instances do not share this state, and a cold start resets it. This is acceptable for the Testnet beta.
 
 In the UI, only the control that started an action is disabled while that action is pending. Different custodial actions can be clicked while another is pending; the browser sends them in order because transactions from the same Stellar account require consecutive sequence numbers.
+
+
+---
+
+## v2 Storage, Pagination & Leaderboard Architecture
+
+- **Active v2 Contract:** `CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH` (WASM hash `4a001d0fe5ec6ec41e782499998859dc5ce9325a1c046d8b0214777511a5bed4`).
+- **Retired v1 Contract:** `CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA` (read-only / `withdraw_cash` legacy vault support only).
+- **O(1) Sybil & Paginated Storage:** `GameConfig` tracks `qualified_human_count` and `qualified_total_defense` in O(1) without scanning all enterprises. Public listing supports bounded pagination via `list_enterprises_page`.
+- **Claim-Based Round Settlement:** `finalize_round_jackpot` snapshots per-tier winners and reserves `unclaimed_jackpot_reserve` so players and `dev_fee_address` claim payouts in O(1) (`claim_jackpot` / `claim_dev_fee`) with zero unbounded payout loops.
+- **Public Leaderboard API:** `GET /api/leaderboard` simulates read-only `get_config` and `get_tier_leaderboard` against Soroban Testnet RPC, caches per contract ID for 45s, rate-limits per IP, and strips all wallet addresses and HTML before returning public tier prizes and Strategy Scores.
+- **Contract-ID Namespacing:** Browser localStorage keys (`mobsters_enterpise_*_<contract_ns>`), HMAC rival keys, leaderboard cache, and custodial request hashes are all namespaced by contract ID so v1 state never leaks into v2.

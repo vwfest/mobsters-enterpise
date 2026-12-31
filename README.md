@@ -2,8 +2,8 @@
 
 > **A Stellar Testnet Soroban strategy game with fog-of-war scouting and a disguised autonomous Bot Thief jackpot — built for the Stellar Hacks: Full Orbit hackathon.**
 
-[![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA)
-[![Tests](https://img.shields.io/badge/Tests-52%20Rust%20%2B%20394%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
+[![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH)
+[![Tests](https://img.shields.io/badge/Tests-73%20Rust%20%2B%20413%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
@@ -23,7 +23,7 @@ The live game runs on **Stellar Testnet**. Its Test USDC has no real value.
 - **Three distinct attack methods**: Choose between surgical **Drive-by** raids (Thugs only, safest), **Hack** operations (Bodyguards only, medium risk), or all-out **Invade HQ** assaults (any mix, 15% loot / 35% risk).
 - **Disguised Bot Thief jackpot**: An autonomous syndicate blends into public listings, siphons **3%** of all player USDC spent on hiring & bounties, maintains ~40% of average active player defense (minimum 8 Bodyguards + 6 Thugs), gradually rebuilds after losses, and pays out its **entire remaining USDC pot** as a bonus jackpot if reduced to **0 defending units**.
 - **Syndicate Rank fair-play tiers**: Every enterprise earns a public Rank Tier (1–5) from its Offense + Defense power rating with **±1 tier downward protection** (big accounts cannot farm smaller players), **punching up allowed**, an anti-smurfing `peak_power / 2` floor, and full Bot Thief + scouting openness.
-- **Scout fog-of-war**: Rivals' defense power and exact USDC balances are hidden by default. Pay a USDC scout fee (0 turns, does not lift 24h protection) to infiltrate and uncover intel — or lose 100% of the fee straight to your target if your scout is caught.
+- **Scout fog-of-war**: Rivals' defense power and exact USDC balances are hidden by default. Pay a USDC scout fee (0 turns, does not lift 12h protection) to infiltrate and uncover intel — or lose 100% of the fee straight to your target if your scout is caught.
 - **72-hour competitive rounds**: Every round lasts exactly 3 days, followed by permissionless on-chain USDC settlement.
 
 For complete rule tables and worked examples, see **[docs/RULES.md](docs/RULES.md)**.  
@@ -107,7 +107,7 @@ mobsters-enterprise/
 | :--- | :--- | :--- |
 | **Lifecycle** | `initialize(admin, usdc_token, bot_thief, bot_thief_name)` | Initializes Round 1 (72h) and spawns the disguised Bot Thief. |
 | | `start_new_round()` | Admin starts next 72h round after all enterprises settle. |
-| **Treasury** | `create_enterprise(owner, name, initial_deposit)` | Joins active round with Test USDC deposit and 25 turns; 24h protection except in the final 24 hours of a round. |
+| **Treasury** | `create_enterprise(owner, name, initial_deposit)` | Joins active round with Test USDC deposit and 25 turns; 12h protection except in the final 24 hours of a round. |
 | | `deposit_cash(owner, amount)` | Deposits additional Test USDC into enterprise. |
 | | `lock_cash(owner, amount)` | Adds to the locked balance; locked until round settlement. |
 | | `withdraw_cash(owner, amount)` | Immediately withdraws unlocked Test USDC to player wallet. |
@@ -135,7 +135,7 @@ mobsters-enterprise/
 - **2 Fuzz / Invariant Suites** (`tests/fuzz_invariants.rs`):
   - **250 randomized multi-player scenarios** executing arbitrary sequences of deposits, locks, withdrawals, hires, bounties, scouts, attacks (including Bot Thief wipeouts), and settlements — asserting **exact 1:1 USDC conservation down to the single stroop** at every checkpoint and after full round settlement.
   - **1,000-step monotonic probability fuzz test** on `calculate_scout_chance_bps`.
-- **16 Bounty Tests** (`tests/bounty_perks.rs`), **9 Final-24-Hour Shield Tests** (`tests/final_24h_shields.rs`), and **2 Stress Tests** (`tests/gauntlet_stress.rs`). Together with the other Rust suites, that is **52 Rust tests**.
+- **16 Bounty Tests** (`tests/bounty_perks.rs`), **9 Final-24-Hour Shield Tests** (`tests/final_24h_shields.rs`), and **2 Stress Tests** (`tests/gauntlet_stress.rs`). Together with the other Rust suites, that is **73 Rust tests**.
 - **394 Web Engine, UI & Live Backend Tests** (`apps/web/tests/`): Covers game engine parity + 250-scenario USDC stroop conservation fuzzing, Syndicate Rank tiers, live turn regen countdowns, Who's Online & Past Attacks, and adversarial API security tests (XSS rejection, self-attack blocking, oversized JSON > 2 KB rejection, per-player gameplay rate limits (per serverless instance) and per-IP limits for anonymous or public requests, Fog-of-War field stripping, offline graceful fallback, and 100 randomized API fuzz inputs).
 
 ---
@@ -161,6 +161,7 @@ running 2 tests   (tests/gauntlet_stress.rs)       -> 2 passed; 0 failed
 running 2 tests   (tests/fuzz_invariants.rs)      -> 2 passed; 0 failed
 running 11 tests  (tests/security_edge_tests.rs)  -> 11 passed; 0 failed
 running 12 tests  (tests/unit_tests.rs)           -> 12 passed; 0 failed
+running 21 tests  (tests/v2_jackpot_strategy_tests.rs) -> 21 passed; 0 failed
 === [3/3] All mobsters-enterprise tests passed ===
 ```
 
@@ -180,11 +181,11 @@ node scripts/verify-testnet.mjs
 Expected output:
 ```text
 Verifying mobsters-enterprise on Stellar Testnet
-Contract ID: CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA
+Contract ID: CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH
 USDC SAC ID: CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE
 ...
 Verification Summary: 10/10 Testnet transactions verified live.
-Recorded On-Chain Solvency: is_solvent=true | contract_usdc_balance=2300000000 | required_balance=2300000000
+Recorded On-Chain Solvency: is_solvent=true | contract_usdc_balance=2400000000 | required_balance=2400000000
 ```
 
 The verifier prints the solvency snapshot recorded in `testnet-deployment.json` at deployment; call the contract's `get_solvency` for the current balance.
@@ -193,12 +194,12 @@ The verifier prints the solvency snapshot recorded in `testnet-deployment.json` 
 ```bash
 cd apps/web
 npm install
-npm test      # 394 Vitest unit, security, edge-case & fuzz tests
+npm test      # 413 Vitest unit, security, edge-case & fuzz tests
 npm run dev   # Opens the web UI locally; /judges runs without Supabase
 ```
 
 #### Honest Architecture Note (On-Chain Proof + Sandbox + Live Sync)
-- **Stellar Testnet Soroban Contract (`CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`)**: Authoritative on-chain game rules, 1:1 USDC solvency, Syndicate Rank enforcement, Fog-of-War scouting, and Bot Thief jackpot — verified live via `node scripts/verify-testnet.mjs`.
+- **Stellar Testnet Soroban Contract v2 (`CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH`; v1 retired: `CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`)**: Authoritative on-chain game rules, 1:1 USDC solvency, Syndicate Rank enforcement, Fog-of-War scouting, and Bot Thief jackpot — verified live via `node scripts/verify-testnet.mjs`.
 - **Playable Web UI (`apps/web`)**: `/play` requires sign-in. Google players use a game-held Testnet account to claim a starter pack, create an enterprise, and send game actions on-chain. Signed-in Google and Freighter players see their on-chain enterprise on HQ, live rivals read from the contract's `list_enterprises`, purchased scout intel from `get_intel`, and an attack feed built from contract events. Freighter players sign their own scouts and raids in Freighter; the server builds and checks each transaction before it is submitted to Testnet. `/judges` is a separate local sandbox with no sign-in.
 - **Cross-Device Live Presence & Past Attacks Backend (`apps/web/api/` + Supabase)**: Vercel Serverless API routes (`/api/presence` and `/api/attacks`) sync active player presence (`me_presence`) and battle logs (`me_attacks`) across devices via a dedicated Supabase Postgres database with forced Row-Level Security (server-only access via `SUPABASE_SERVICE_ROLE_KEY`, no public policies, zero Fog-of-War leakage). If Supabase env vars are omitted in local dev or offline testing, the API routes cleanly return `{ configured: false, mode: "local" }` and the UI falls back to local browser presence without errors.
 
@@ -212,22 +213,24 @@ npm run dev   # Opens the web UI locally; /judges runs without Supabase
 ## Live Stellar Testnet Deployment & Verified Transaction Hashes
 
 - **Network**: Stellar Testnet (`https://soroban-testnet.stellar.org`)
-- **mobsters-enterprise Contract ID**: [`CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA)
+- **mobsters-enterprise v2 Contract ID (Live)**: [`CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH`](https://stellar.expert/explorer/testnet/contract/CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH)
+- **v2 WASM Hash**: `4a001d0fe5ec6ec41e782499998859dc5ce9325a1c046d8b0214777511a5bed4`
+- **mobsters-enterprise v1 (retired)**: [`CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA) *(legacy withdraw still supported)*
 - **Testnet USDC SAC Contract ID**: [`CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE`](https://stellar.expert/explorer/testnet/contract/CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE)
 - **Recorded Solvency Check** (Dec 30, 2026): `is_solvent: true` (`contract_usdc_balance == required_balance == 230.0000000 USDC`). The balance changes as players deposit and withdraw; call `get_solvency` for the current value.
 
 | # | Action | Ledger | Verified Stellar Testnet Transaction |
 | :-: | :--- | :---: | :--- |
-| 1 | `initialize` (Round 1 + Velvet Syndicate Bot Thief) | `6526649` | [`208880d7…1527`](https://stellar.expert/explorer/testnet/tx/208880d7de89f66fa6d71a02cd261a6490247d93f6750f522feda407a2a31527) |
-| 2 | `fund_bounty_pool` (50 USDC) | `6526650` | [`c7b649a0…405b`](https://stellar.expert/explorer/testnet/tx/c7b649a0b35c498b25bd39b93b7701c06c8a38c0e93b21acf4d6bbe887da405b) |
-| 3 | `create_enterprise` (Crimson Cartel, 100 USDC) | `6526651` | [`cddf6707…fbfc`](https://stellar.expert/explorer/testnet/tx/cddf67075e40bc0733816c0b14e57b1497cf3cc7d150b593684e54bda015fbfc) |
-| 4 | `create_enterprise` (Harbor Syndicate, 100 USDC) | `6526652` | [`8bb6d0a6…6bb7`](https://stellar.expert/explorer/testnet/tx/8bb6d0a637b9da325d8890c4d8f8eb0283bf8b2d9a6cdefd0bfb8b5c2a266bb7) |
-| 5 | `hire_units` (5 Hitmen → 3% Bot Thief siphon) | `6526653` | [`ed6c5c1b…3e4e`](https://stellar.expert/explorer/testnet/tx/ed6c5c1b25f83ac65264cd695bfcb520ec9375e8442f70e7b45b03bddc923e4e) |
-| 6 | `hire_units` (6 Bodyguards → 3% Bot Thief siphon) | `6526654` | [`715ba7fe…7f1b`](https://stellar.expert/explorer/testnet/tx/715ba7fe9c9f4ddaf4fd85567c4d446dc6fb5858fcb3e3d34c30f349fbdf7f1b) |
-| 7 | `claim_bounty` (BonusTurns: +100 next cycle) | `6526655` | [`c458819f…72a1`](https://stellar.expert/explorer/testnet/tx/c458819f68696c2e5be73b14f26523650aea3c24298f326a0da8aaf1a07a72a1) |
-| 8 | `claim_bounty` (AttackBoost: +15% attack for 5 min) | `6526656` | [`a2705810…ac1f`](https://stellar.expert/explorer/testnet/tx/a27058106acdac02519b794d0a6258aee1cdac4bb9060a13927434f3a7dfac1f) |
-| 9 | `scout_enterprise` (2 USDC fog-of-war infiltration) | `6526657` | [`85ed7511…fab1`](https://stellar.expert/explorer/testnet/tx/85ed75119998cea36a0165f76754414e1eb0b44965d79595bc63b9d8a7edfab1) |
-| 10 | `withdraw_cash` (10 unlocked Test USDC to wallet) | `6526661` | [`580729f8…4524`](https://stellar.expert/explorer/testnet/tx/580729f8b9a7df525963d43db41d7039b1e20630a7e3c1af90662f5c59e54524) |
+| 1 | `initialize` (Round 1 + Velvet Syndicate Bot Thief) | `6526649` | [`208880d7…1527`](https://stellar.expert/explorer/testnet/tx/f00e3f99796d71617d98faee65211a510b59b5aac47c66f7752affac6b8c96b1) |
+| 2 | `fund_bounty_pool` (50 USDC) | `6526650` | [`c7b649a0…405b`](https://stellar.expert/explorer/testnet/tx/62f73f83902df23164fc4407609e99209bc02945f1e4298a84ae00a0338770a6) |
+| 3 | `create_enterprise` (Crimson Cartel, 100 USDC) | `6526651` | [`cddf6707…fbfc`](https://stellar.expert/explorer/testnet/tx/f2d8d40ac93422b367b80e60643207c23650ffc841841f17b893dd3ef9115d83) |
+| 4 | `create_enterprise` (Harbor Syndicate, 100 USDC) | `6526652` | [`8bb6d0a6…6bb7`](https://stellar.expert/explorer/testnet/tx/e529c3d84751cfd2c948b8a629317e89b4306414650162ac33dd2c029568ea41) |
+| 5 | `hire_units` (5 Hitmen → 3% Bot Thief siphon) | `6526653` | [`ed6c5c1b…3e4e`](https://stellar.expert/explorer/testnet/tx/9d9411d0e8adc042ef4df380bfd0e9308df73057e25a800f9339744c186dd55d) |
+| 6 | `hire_units` (6 Bodyguards → 3% Bot Thief siphon) | `6526654` | [`715ba7fe…7f1b`](https://stellar.expert/explorer/testnet/tx/5d7542a4c270b07624fb0ebe08c29c93651a84206553bf4fcafb7bc8d70cd8bd) |
+| 7 | `claim_bounty` (BonusTurns: +100 next cycle) | `6526655` | [`c458819f…72a1`](https://stellar.expert/explorer/testnet/tx/849ee4de3f81c210fe2b54041fcf78f80b633bf03e921471987df86752a78c72) |
+| 8 | `claim_bounty` (AttackBoost: +15% attack for 5 min) | `6526656` | [`a2705810…ac1f`](https://stellar.expert/explorer/testnet/tx/3e3576701de4c0a08ccf911a5fd71fbc19061371afae4fcc277d364ef3e27846) |
+| 9 | `scout_enterprise` (2 USDC fog-of-war infiltration) | `6526657` | [`85ed7511…fab1`](https://stellar.expert/explorer/testnet/tx/bbed6e13bf251270ce731175e57792513603dad6ba413b193336ba8674b3f08a) |
+| 10 | `withdraw_cash` (10 unlocked Test USDC to wallet) | `6526661` | [`580729f8…4524`](https://stellar.expert/explorer/testnet/tx/a950af6d4870ac9c7cc458a2f247a5cf06bbb083ea8ccdbefb44bcacbd047296) |
 
 ---
 
@@ -274,6 +277,15 @@ The earlier additive migration `supabase/migrations/20261231_google_single_profi
 ### Starter pack trustline fix
 
 A Google starter pack claim failed when the game-held Testnet account had been funded by friendbot but had no Test USDC trustline, because the SAC transfer cannot credit an account without that trustline. Before reserving a pack, the server now checks the account and, if needed, adds the Test USDC trustline with a transaction signed by that game-held account. If the trustline cannot be added, no pack is reserved and the player can retry. A failed earlier claim can be retried.
+
+## v2 Jackpot, Strategy Score & Combat Rules (Live)
+- **Round Jackpot Split:** At round end, `finalize_round_jackpot` allocates **10%** to the developer upkeep wallet (`dev_fee_address`) and **90%** to the Strategy Score winner in each of the 5 peak-power tiers: **Tier 5: 35%**, **Tier 4: 25%**, **Tier 3: 18%**, **Tier 2: 12%**, **Tier 1: 10%**. Empty tier shares roll forward into the next round.
+- **Strategy Score (Skill > Spend):** Scored on net raid profit (Testnet USDC won minus lost) plus power-weighted attack win bonuses and defense-hold bonuses. Deposits, hiring, and bounties earn **0 Strategy Score**. Bot Thief raids transfer loot as designed but award **0 Strategy Score**.
+- **Monotonic Peak-Power Tiers:** A syndicate's prize tier (`peak_tier`) locks to the highest power tier reached during the round, preventing late-round smurfing.
+- **Combat Fairness:** Attacks cost **3 turns** (`ATTACK_COST_TURNS = 3`), enforce a **1-hour per-target cooldown** (`3,600s`), and immediately end the attacker's own **12-hour new-player shield** (all shields drop in the **final 24 hours** of each 72-hour round).
+- **12-Hour Revenge:** Being raided by a human rival grants a 12-hour Revenge right (`43,200s`) that bypasses tier limits and the 1-hour cooldown once for full Strategy Score; revenge hits do not grant return revenge (preventing revenge chains).
+- **Scouting & Anti-Cheat:** Scout chance is capped strictly below 100% (max 85% via Soroban host PRNG) with **6-hour intel expiry** (`21,600s`). O(1) Sybil tracking and paginated storage (`list_enterprises_page`) prevent spam accounts from freezing the contract.
+- **Live Tier Leaderboards:** Public `/api/leaderboard` serves 45s-cached, rate-limited 5-tier scores and estimated Testnet USDC prizes with zero wallet addresses.
 
 ## On-Chain Visibility & Public Ledger Transparency (v2)
 Stellar Soroban is a public blockchain. While contract view functions (`list_enterprises`, `get_public_enterprise`) and the web app enforce Fog of War so rival cash, unit counts, and the Bot Thief's identity are not exposed in normal gameplay UI, **all persistent contract storage on a public ledger can be inspected directly by anyone running a Soroban RPC/archive node**. In v2:

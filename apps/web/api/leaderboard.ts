@@ -10,14 +10,55 @@
  */
 import type { ApiRequest, ApiResponse } from "./_lib/supabase.js";
 import { createRateLimiter, getHeader, sendJson } from "./_lib/supabase.js";
-import {
-  DEV_FEE_BPS,
-  PLAYER_JACKPOT_BPS,
-  computeTierPrizes,
-  sanitizeSyndicateName,
-  type LeaderboardPayload,
-  type PublicLeaderEntry,
-} from "../src/engine/v2Rules.js";
+const DEV_FEE_BPS = 1000;
+const PLAYER_JACKPOT_BPS = 9000;
+const BPS_DENOMINATOR = 10_000n;
+const TIER_WEIGHTS_BPS: readonly { tier: number; weightBps: number }[] = [
+  { tier: 5, weightBps: 3500 },
+  { tier: 4, weightBps: 2500 },
+  { tier: 3, weightBps: 1800 },
+  { tier: 2, weightBps: 1200 },
+  { tier: 1, weightBps: 1000 },
+];
+
+export interface PublicLeaderEntry {
+  name: string;
+  strategyScore: string;
+  peakTier: number;
+}
+
+export interface TierLeaderboardRow {
+  tier: number;
+  weightBps: number;
+  estimatedPrizeStroops: string;
+  leaders: PublicLeaderEntry[];
+}
+
+export interface LeaderboardPayload {
+  roundId: number;
+  jackpotPoolStroops: string;
+  devFeeBps: number;
+  playerShareBps: number;
+  tiers: TierLeaderboardRow[];
+  updatedAt: number;
+  v2Active: boolean;
+}
+
+function computeTierPrizes(jackpotPoolStroops: bigint): { tier: number; weightBps: number; estimatedPrizeStroops: string }[] {
+  const safePool = jackpotPoolStroops > 0n ? jackpotPoolStroops : 0n;
+  const playerPool = (safePool * BigInt(PLAYER_JACKPOT_BPS)) / BPS_DENOMINATOR;
+  return TIER_WEIGHTS_BPS.map(({ tier, weightBps }) => ({
+    tier,
+    weightBps,
+    estimatedPrizeStroops: ((playerPool * BigInt(weightBps)) / BPS_DENOMINATOR).toString(),
+  }));
+}
+
+function sanitizeSyndicateName(raw: unknown): string {
+  if (typeof raw !== "string") return "Syndicate";
+  const cleaned = raw.replace(/<[^>]*>/g, "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 32);
+  return cleaned.length > 0 ? cleaned : "Syndicate";
+}
 import { buildInvokeTransaction, GAME_CONTRACT, TESTNET_PASSPHRASE } from "./_lib/txGuard.js";
 import { decodeHireMap, decodeTierLeaderboard } from "./_lib/hireState.js";
 

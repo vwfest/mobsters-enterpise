@@ -40,7 +40,7 @@ describe("versioned save migration", () => {
     expect(s.getItem("mobsters_enterpise_judges_checklist_v1")).toBe("judges-list");
     expect(s.getItem("mobsters_enterpise_raid_alerts_v1_judges:a")).toBe("judges-alerts");
     expect(s.getItem(SAVE_VERSION_KEY)).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toContain("CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA");
+    expect(SAVE_VERSION).toContain("CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH");
   });
 
   it("keeps a save written for the current contract", () => {

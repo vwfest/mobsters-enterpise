@@ -81,7 +81,7 @@ export const LegalPages: React.FC<LegalPagesProps> = ({ page, onNavigate }) => {
                   transferred immediately to the target syndicate&apos;s vault with no intel returned.
                 </li>
                 <li>
-                  <strong>Shield Drop:</strong> Attacking any rival immediately ends your 24-hour new-player shield,
+                  <strong>Shield Drop:</strong> Attacking any rival immediately ends your 12-hour new-player shield,
                   leaving your vault open to retaliation.
                 </li>
                 <li>

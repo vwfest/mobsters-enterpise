@@ -116,7 +116,7 @@ describe("per-enterprise protection and rank correctness", () => {
     const { w, low, oneBelow } = fixture();
     let next = syncRealTime(w, T0 * 1000);
     expect(own(next).hud).toContain("Shield 1d 0h 0m");
-    expect(own(next).hq).toContain("24h Shield Active");
+    expect(own(next).hq).toContain("12h Shield Active");
 
     next = syncRealTime(next, (T0 + 3599) * 1000);
     expect(state(next, low)[2]).toBe(true);

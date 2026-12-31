@@ -108,7 +108,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
         <div
           className={`hud-pill hud-shield-pill ${view.myProtectionActive ? "emerald" : "crimson"}`}
-          title="24-hour New Syndicate Protection"
+          title="12-hour New Syndicate Protection"
         >
           <ShieldArt size={14} />
           <span>

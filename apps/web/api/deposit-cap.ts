@@ -24,7 +24,7 @@ import { fetchContractEvents } from "./_lib/contractEvents.js";
 import type { AuthDeps } from "./auth.js";
 import { createActionLimiter } from "./_lib/custodialLimits.js";
 
-export const CONTRACT_ID = "CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA";
+export const CONTRACT_ID = "CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH";
 export const RPC_URL = "https://soroban-testnet.stellar.org";
 export const CAP_STROOPS = 10_000_000_000n; // $1,000
 const LIMIT_PER_MIN = 60;
@@ -198,5 +198,3 @@ export function createDepositCapHandler(deps: AuthDeps = {}) {
     }
   };
 }
-
-export default createDepositCapHandler();

@@ -41,15 +41,15 @@ Players spend **turns** plus a small per-unit USDC fee (default `0.10 USDC / uni
 
 - Every newly created enterprise starts with **24 hours (86,400 seconds)** of attack protection.
 - **No attacks allowed** against a protected enterprise (`Error::TargetProtected`).
-- **Anti-griefing forfeit rule**: If a protected owner attacks *anyone* during their 24-hour window, their own protection **ends immediately** (`protection_until = 0`). You cannot hide behind beginner protection while raiding other players.
-- **Scouting exception**: Scouting does **not** count as an attack and does **not** lift your 24-hour protection.
+- **Anti-griefing forfeit rule**: If a protected owner attacks *anyone* during their 12-hour window, their own protection **ends immediately** (`protection_until = 0`). You cannot hide behind beginner protection while raiding other players.
+- **Scouting exception**: Scouting does **not** count as an attack and does **not** lift your 12-hour protection.
 - **Final 24 hours: shields down**: During the last 24 hours of each 72-hour round (`now >= round_end - 24h`), the new-enterprise shield no longer stops attacks, so any enterprise can be raided. Enterprises created during that window get no shield (`protection_until = now`). Syndicate Rank (±1 tier) protection still applies, and scouting is unaffected.
 
 ---
 
 ## 5. Combat & Attack Methods
 
-Once a defender's 24-hour protection has expired, any rival enterprise may attack using one of three methods:
+Once a defender's 12-hour protection has expired, any rival enterprise may attack using one of three methods:
 
 | Attack Method | Allowed Units | Winner Cash Loot | Attacker Unit Loss | Defender Unit Loss | Risk / Reward Profile |
 | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -70,7 +70,7 @@ Once a defender's 24-hour protection has expired, any rival enterprise may attac
 ## 6. Bounties
 
 - **Cost**: **2 turns** (plus the configurable bounty USDC fee, default `0.50 USDC`, split 3% to Bot Thief / 97% to Bounty Pool).
-- **Daily limits**: `BonusTurns` and `AttackBoost` share one **Daily pick** cooldown of 24 hours; `DefenseBoost` has its **own separate** 24-hour cooldown. A second claim inside the window fails with `Error::BountyCooldownActive` and changes nothing. The cooldown is stored on the enterprise record for the current round, so it starts fresh in a new round.
+- **Daily limits**: `BonusTurns` and `AttackBoost` share one **Daily pick** cooldown of 24 hours; `DefenseBoost` has its **own separate** 12-hour cooldown. A second claim inside the window fails with `Error::BountyCooldownActive` and changes nothing. The cooldown is stored on the enterprise record for the current round, so it starts fresh in a new round.
 - **Player Choice of Perk** (bounties never pay USDC):
   - **`BonusTurns`**: Credits **+100 bonus turns** on your very next 10-minute turn cycle.
   - **`AttackBoost`**: **+15% attack power** for 5 minutes from the claim.
@@ -105,7 +105,7 @@ Information is a weapon in `mobsters-enterprise`:
   1. **Successful Scout** (`scout_enterprise(caller, target, fee_usdc)`), OR
   2. **Winning an Attack** (`attack` when `attacker_won == true` automatically records the defender's post-combat defense power & exact USDC balance). Losing an attack reveals **nothing**.
 - **Scout Mechanics**:
-  - Costs **0 turns**, does **not** count as an attack, and does **not** lift your 24-hour protection.
+  - Costs **0 turns**, does **not** count as an attack, and does **not** lift your 12-hour protection.
   - **Success**: Scout survives, you learn the target's exact `defense_power` and `cash` (saved in `get_intel(you, target)`), and the scout fee routes to the USDC bounty pool.
   - **Failure**: Scout is caught and killed, **100% of the scout fee is transferred directly to the target's USDC balance**, and no intel is revealed.
 
@@ -141,7 +141,7 @@ To prevent large high-defense accounts from farming new or smaller players while
 | **4** | Underboss | `1,500 – 3,499` | Tier 3+ | Allowed (any tier) |
 | **5** | Don | `3,500+` | Tier 4+ | Allowed (any tier) |
 
-- **Downward protection (±1 tier)**: Attacking a human rival more than 1 Rank Tier below you is rejected on-chain with `Error::RankGapTooLarge` (without forfeiting your 24h protection).
+- **Downward protection (±1 tier)**: Attacking a human rival more than 1 Rank Tier below you is rejected on-chain with `Error::RankGapTooLarge` (without forfeiting your 12h protection).
 - **Punching UP allowed**: Lower-tier syndicates can always raid higher-tier rivals if they choose to take the risk.
 - **Bot Thief & Scouting**: The disguised Bot Thief displays a normal public `rank_tier` matching its live garrison and remains attackable by all tiers so the entire city can compete for the jackpot. Scouting is unrestricted across all tiers.
 
@@ -163,3 +163,17 @@ To prevent large high-defense accounts from farming new or smaller players while
 3. **Genuine risk/reward across all three attacks**: Drive-by is safest (6% loot, 10% loss), Hack lets defensive Bodyguard builds raid for 8%, and Invade HQ offers 15% loot at a steep 35% casualty rate.
 4. **Fog-of-war + paid scouting**: Blindly invading a fortified rival risks 35% casualties; scouting lets you verify targets first, while failed scouts reward defenders with 100% of the scout fee.
 5. **Organic PvPvE jackpot**: The disguised Bot Thief accumulates 3% of player spend into a Testnet USDC pot, rewarding players who identify it via scouting and coordinate a 0-unit wipeout.
+
+
+---
+
+## v2 Jackpot, Strategy Score & Combat Rules
+
+- **Jackpot Distribution (10% Dev / 90% Tier Winners):** At round end, 10% of `bounty_pool` is reserved for `dev_fee_address` upkeep and 90% is split across the 5 peak-power tiers: **Tier 5 (35%)**, **Tier 4 (25%)**, **Tier 3 (18%)**, **Tier 2 (12%)**, **Tier 1 (10%)**. Ties split evenly; dust and empty-tier shares roll over into the next round.
+- **Strategy Score:** Net raid USDC (won minus lost) + power-weighted win bonus + defense-hold bonus. Spending/hiring/depositing earns 0 points. Raiding the Bot Thief awards 0 Strategy Score and never grants Revenge.
+- **Peak-Power Tiers:** `peak_tier` is monotonic within a round so strong syndicates cannot dump units to win an easier tier.
+- **Shields:** New enterprises receive a **12-hour shield**, disabled during the **final 24 hours** of each 72-hour round. Attacking any target while shielded immediately ends your own shield.
+- **Attack Cost & Cooldown:** Each attack costs **3 turns** and triggers a **1-hour per-target cooldown** (3,600s).
+- **12-Hour Revenge:** Human raids grant the defender a single 12-hour Revenge hit at any tier, bypassing the 1-hour cooldown once for full Strategy Score. Revenge hits do not trigger further revenge.
+- **Scouting:** Target-tier-adjusted success probability capped at **85%** (never 100%) using Soroban host PRNG; intel expires after **6 hours** (21,600s).
+- **Sybil Resistance:** Below-threshold accounts cannot farm Strategy Score or distort Bot Thief defense scaling.
