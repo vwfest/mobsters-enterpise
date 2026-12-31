@@ -26,7 +26,9 @@ function state(over: Partial<ChainHireState> = {}): ChainHireState {
     turns: 318, pendingBonusTurns: 0, lastTurnTs: START, ledgerTime: START + 100,
     roundId: 1, roundEnd: START + 72 * 3600,
     cash: "10000000000", lockedCash: "0", hireUsdcCost: PRICE.toString(),
-    settled: false, hitmen: 1, thugs: 3, bodyguards: 1, ...over,
+    settled: false, hitmen: 1, thugs: 3, bodyguards: 1,
+    wins: 0, losses: 0, protectionUntil: 0, peakPower: 0, attackBoostUntil: 0, defenseBoostUntil: 0,
+    roundStart: START, bountyPool: "0", botThiefStash: "0", name: "Crimson Cartel", ...over,
   };
 }
 
@@ -164,7 +166,7 @@ describe("maximum hiring", () => {
     const view = getFogOfWarView(w);
     const before = view.myEnterprise.turns;
     const overlay = chainHireView(view, state(), 1000);
-    expect(overlay.myEnterprise.turns).toBe(318);
+    expect(overlay.myEnterprise.turns).toBe(343);
     expect(view.myEnterprise.turns).toBe(before);
     expect(chainHireView(view, null).myEnterprise.turns).toBe(0);
   });
@@ -288,11 +290,19 @@ describe("read-only chain hiring API", () => {
       thugs: { kind: "u32", value: 8 },
       bodyguards: { kind: "u32", value: 1 },
       settled: { kind: "bool", value: false },
+      wins: { kind: "u32", value: 0 },
+      losses: { kind: "u32", value: 0 },
+      protection_until: { kind: "u64", value: START + 3600 },
+      peak_power: { kind: "u32", value: 104 },
+      attack_boost_until: { kind: "u64", value: 0 },
+      defense_boost_until: { kind: "u64", value: 0 },
     });
     const config = encode({
       round_id: { kind: "u32", value: 1 },
       round_end: { kind: "u64", value: s.roundEnd },
       hire_usdc_cost: { kind: "i128", value: s.hireUsdcCost },
+      round_start: { kind: "u64", value: START },
+      bounty_pool: { kind: "i128", value: "576630000" },
     });
     const calls: string[] = [];
     const fetchImpl = async (url: string, init?: RequestInit) => {

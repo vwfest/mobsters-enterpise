@@ -119,10 +119,12 @@ export function createChainHireStore(
   };
 }
 
-export function useChainHire(identity: string | null) {
+export function useChainHire(identity: string | null, wallet = false) {
   const [snapshot, setSnapshot] = useState<HireSnapshot | null>(null);
   const storeRef = useRef<ReturnType<typeof createChainHireStore> | null>(null);
-  if (!storeRef.current) storeRef.current = createChainHireStore(fetchChainHireState, setSnapshot);
+  const walletRef = useRef(wallet);
+  walletRef.current = wallet;
+  if (!storeRef.current) storeRef.current = createChainHireStore(() => fetchChainHireState(walletRef.current), setSnapshot);
   const store = storeRef.current;
 
   useEffect(() => {

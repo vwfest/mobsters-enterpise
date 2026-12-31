@@ -190,6 +190,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const [authError, setAuthError] = useState<string | null>(null);
   const liveReady = account.authenticated && Boolean(account.username);
   const liveReadyRef = useRef(liveReady);
+  const liveDisplayRef = useRef(false);
   const [google, setGoogle] = useState<GoogleState>(GOOGLE_SIGNED_OUT);
   const [googleMsg, setGoogleMsg] = useState<string | null>(null);
   const [custodialLive, setCustodialLive] = useState(false);
@@ -247,6 +248,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
   useEffect(() => {
     const tick = () => {
+      if (liveDisplayRef.current) return;
       const realMs = Date.now();
       setWorld((w) => syncRealTime(w, realMs));
     };
@@ -391,8 +393,9 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   };
 
   const view = useMemo(() => getFogOfWarView(world), [world]);
-  const chainHireEnabled = !judges && ((google.signedIn && !account.authenticated) || custodialLiveRef.current);
-  const chainHire = useChainHire(chainHireEnabled ? "google:" + (google.username ?? "") : null);
+  const walletLive = !judges && liveReady && !google.signedIn;
+  const chainHireEnabled = !judges && ((google.signedIn && !account.authenticated) || custodialLiveRef.current || walletLive);
+  const chainHire = useChainHire(chainHireEnabled ? (walletLive ? "wallet:" + (account.username ?? "") : "google:" + (google.username ?? "")) : null, walletLive);
   const hireView = useMemo(
     () => chainHire.enabled
       ? chainHireView(view, chainHire.state, (performance.now() - chainHire.receivedAt) / 1000)
@@ -419,10 +422,11 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     return map;
   }, [presence]);
 
+  liveDisplayRef.current = chainHire.enabled;
   const raidAlerts = useMemo(() => collectRaidAlerts({
     mode: judges ? "judges" : "play",
-    world,
-    remote: judges ? [] : remoteAttacks,
+    world: chainHire.enabled ? { ...world, attackHistory: [] } : world,
+    remote: judges || chainHire.enabled ? [] : remoteAttacks,
     live: !judges && syncStatus === "live",
     liveId: judges ? undefined : account.playerId ?? undefined,
   }), [judges, world.activeProfileId, world.attackHistory, remoteAttacks, syncStatus, account.playerId]);
@@ -1031,8 +1035,9 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         />
       )}
       <FloatingHud
-        view={view}
+        view={chainHire.enabled ? hireView : view}
         turnsView={chainHire.enabled ? hireView : undefined}
+        cashView={chainHire.enabled ? hireView : undefined}
         profileCount={playableProfiles.length}
         onOpenProfiles={() => setProfileModalOpen(true)}
         onOpenDemoDrawer={() => setDemoDrawerOpen(true)}
@@ -1066,7 +1071,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         }
       />
 
-      <FinalShieldsBanner view={view} />
+      <FinalShieldsBanner view={chainHire.enabled ? hireView : view} />
 
       <FloatingToasts toasts={toasts} onDismiss={dismissToast} />
 
@@ -1116,7 +1121,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         {!googleNeedsSyndicate && (<>
         {activePage === "hq" && (
           <HqPanel
-            view={view}
+            view={chainHire.enabled ? hireView : view}
             nextMoveDismissed={nextMoveDismissed}
             onDismissNextMove={handleDismissNextMove}
             onNavigate={navigate}
@@ -1221,7 +1226,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         {activePage === "rivals" && (
           <TargetsPanel
             key={judges ? targetsVersion : undefined}
-            view={view}
+            view={chainHire.enabled ? hireView : view}
             presenceById={presenceById}
             onScout={(targetId: string, fee: bigint) =>
               runAction(async () => {
@@ -1259,6 +1264,11 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                   }))
                 )
                   return;
+                if (liveDisplayRef.current && !liveReadyRef.current) {
+                  pushToast("success", "Raid submitted", "Refreshing your on-chain syndicate.");
+                  void chainHire.refresh();
+                  return;
+                }
                 const res = attackEnterprise(current, current.activeProfileId, targetId, method, force);
                 worldRef.current = res.world;
                 setWorld(res.world);
@@ -1301,7 +1311,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
         {activePage === "bounties" && (
           <BountiesPanel
-            view={view}
+            view={chainHire.enabled ? hireView : view}
             onClaimBounty={(reward: BountyReward) =>
               runAction(async () => {
                 if (!(await custodialGate("claim_bounty", { reward: REWARD_TO_CHAIN[reward] }))) return;
@@ -1322,8 +1332,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
         {activePage === "live" && (
           <LiveActivityPanel
-            view={view}
-            history={mergedAttackHistory}
+            view={chainHire.enabled ? hireView : view}
+            history={chainHire.enabled ? [] : mergedAttackHistory}
             presence={presence}
             syncStatus={syncStatus}
           />

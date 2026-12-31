@@ -124,9 +124,24 @@ export async function readHireState(
     rpc(fetchImpl, "simulateTransaction", { transaction: buildInvokeTransaction({ ...base, action: { fn: "get_config", args: [] } }) }),
     rpc(fetchImpl, "getLatestLedger", {}),
   ]);
+  // Bot Thief cash is read below, after config reveals its address.
   const ent = resultMap(entSim);
   const cfg = resultMap(cfgSim);
   if (!ent || !cfg || !entSim) return null;
+  let botCash = "0";
+  const bot = cfg.get("bot_thief");
+  if (bot instanceof Uint8Array && bot.length === 32) {
+    const botSim = await rpc(fetchImpl, "simulateTransaction", {
+      transaction: buildInvokeTransaction({
+        ...base,
+        sourcePublicKey: publicKey,
+        action: { fn: "get_my_enterprise", args: [{ k: "account", raw: bot }] },
+      }),
+    });
+    const botEnt = resultMap(botSim);
+    const bc = botEnt?.get("cash");
+    if (typeof bc === "bigint" && bc >= 0n) botCash = bc.toString();
+  }
   const ledger = entSim.latestLedger;
   if (typeof ledger !== "number" || !Number.isSafeInteger(ledger) || ledger <= 0) return null;
 
@@ -183,6 +198,16 @@ export async function readHireState(
       hitmen: num(ent, "hitmen"),
       thugs: num(ent, "thugs"),
       bodyguards: num(ent, "bodyguards"),
+      wins: num(ent, "wins"),
+      losses: num(ent, "losses"),
+      protectionUntil: num(ent, "protection_until"),
+      peakPower: num(ent, "peak_power"),
+      attackBoostUntil: num(ent, "attack_boost_until"),
+      defenseBoostUntil: num(ent, "defense_boost_until"),
+      roundStart: num(cfg, "round_start"),
+      bountyPool: cash(cfg, "bounty_pool"),
+      botThiefStash: botCash,
+      name: typeof ent.get("name") === "string" ? (ent.get("name") as string) : "",
     };
   } catch {
     return null;

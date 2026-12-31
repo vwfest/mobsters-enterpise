@@ -9,6 +9,7 @@ import { shortenAddress, type WalletSession } from "../engine/wallet";
 interface FloatingHudProps {
   view: FogOfWarView;
   turnsView?: FogOfWarView;
+  cashView?: FogOfWarView;
   profileCount: number;
   onOpenProfiles: () => void;
   onOpenDemoDrawer: () => void;
@@ -28,6 +29,7 @@ interface FloatingHudProps {
 export const FloatingHud: React.FC<FloatingHudProps> = ({
   view,
   turnsView,
+  cashView,
   profileCount,
   onOpenProfiles,
   onOpenDemoDrawer,
@@ -85,7 +87,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
 
         <div className="hud-pill emerald" title="Your Real USDC Vault Balance">
           <VaultArt size={15} />
-          <span>{formatUsdc(view.myEnterprise.cash)}</span>
+          <span>{formatUsdc((cashView ?? view).myEnterprise.cash)}</span>
         </div>
         {(() => {
           const atk = Math.max(0, (view.myEnterprise.attackBoostUntil ?? 0) - view.now);

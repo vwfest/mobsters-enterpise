@@ -34,6 +34,7 @@ import {
   type AuthEnv,
 } from "./_lib/auth.js";
 import { sbInsert, sbPatchReturning, sbSelect, usernameForWallet } from "./_lib/store.js";
+import { readHireState } from "./_lib/hireState.js";
 
 export const NONCE_TTL_MS = 5 * 60_000;
 const NONCE_LIMIT_PER_MIN = 10;
@@ -88,6 +89,30 @@ export function createAuthHandler(deps: AuthDeps = {}) {
       }
       if (!config) return sendJson(res, 200, { configured: false, authenticated: false });
       const session = await readSession(req, env, now());
+      const live = req.query?.live ?? (req.url ? new URL(req.url, "http://localhost").searchParams.get("live") : null);
+      if (live === "1") {
+        if (!session) return sendJson(res, 200, { hire_state: null });
+        try {
+          const rpc = async (_f: typeof fetch, method: string, params: unknown) => {
+            const res = await fetchImpl("https://soroban-testnet.stellar.org", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+            });
+            if (!res.ok) return null;
+            const data = (await res.json()) as { result?: Record<string, unknown> };
+            return data.result ?? null;
+          };
+          const acc = await fetchImpl("https://horizon-testnet.stellar.org/accounts/" + session.w, { headers: { Accept: "application/json" } });
+          if (!acc.ok) return sendJson(res, 200, { hire_state: null });
+          const d = (await acc.json()) as { sequence?: unknown };
+          if (typeof d.sequence !== "string" || !/^[0-9]{1,20}$/.test(d.sequence)) return sendJson(res, 200, { hire_state: null });
+          const state = await readHireState(fetchImpl as typeof fetch, rpc, session.w, BigInt(d.sequence), now(), "https://horizon-testnet.stellar.org");
+          return sendJson(res, 200, { hire_state: state });
+        } catch {
+          return sendJson(res, 200, { hire_state: null });
+        }
+      }
       if (!session) return sendJson(res, 200, { configured: true, authenticated: false });
       const idKey = await deriveKey(env, "opaque-id-v1");
       try {
