@@ -1,5 +1,6 @@
 import React from "react";
 import { PROJECT_NAME } from "../engine/constants";
+import { GuidePanel } from "./GuidePanel";
 import "../styles/landing.css";
 
 const ISSUES = "https://github.com/vwfest/mobsters-enterprise/issues";
@@ -75,7 +76,34 @@ export const PublicLegalContent: React.FC<{ page: "privacy" | "terms" }> = ({ pa
     </div>
   );
 
-export const PublicLegalPage: React.FC<{ page: "privacy" | "terms" }> = ({ page }) => (
+const PublicRiskContent: React.FC = () => (
+  <div className="public-legal-content">
+    <article className="legal-section">
+      <h2>1. Live Testnet vs. Judges Sandbox vs. Mainnet USDC</h2>
+      <p>
+        <code>/play</code> requires sign-in and plays on the live <strong>Stellar Testnet</strong> contract using test
+        USDC (which has no real value). <code>/judges</code> is a separate local <strong>Sandbox</strong> that mirrors
+        the v2 contract rules in browser storage — no real funds move in Sandbox mode. If you ever interact with a
+        Mainnet deployment using real USDC, real monetary value is at stake.
+      </p>
+    </article>
+    <article className="legal-section">
+      <h2>2. Gameplay Loss Mechanics</h2>
+      <ul>
+        <li><strong>Raids:</strong> Winning attackers take 6% (Drive-by), 8% (Hack), or 15% (Invade HQ) of the defender&apos;s vault balance, and both sides suffer unit casualties.</li>
+        <li><strong>Failed Scouts:</strong> If a scout attempt fails, 100% of your scout fee goes to the target syndicate&apos;s vault with no intel returned.</li>
+        <li><strong>Shield Drop:</strong> Attacking any rival immediately ends your 12-hour new-player shield.</li>
+        <li><strong>3% City Siphon:</strong> 3% of USDC spent on hiring units or running bounties flows to the disguised Bot Thief vault.</li>
+      </ul>
+    </article>
+    <article className="legal-section">
+      <h2>3. Irreversible Smart Contract Actions</h2>
+      <p>On-chain deposits, hires, bounties, scouts, raids, and withdrawals executed on Stellar Soroban cannot be reversed, refunded, or canceled.</p>
+    </article>
+  </div>
+);
+
+export const PublicLegalPage: React.FC<{ page: "privacy" | "terms" | "risk" | "guide" }> = ({ page }) => (
   <div className="landing public-legal">
     <header className="landing-top">
       <a href="/" className="landing-brand">
@@ -85,16 +113,32 @@ export const PublicLegalPage: React.FC<{ page: "privacy" | "terms" }> = ({ page 
       <span className="landing-beta">Beta · Stellar Testnet · test USDC has no real value</span>
     </header>
     <main className="public-legal-main">
-      <h1>{page === "privacy" ? "Privacy Policy" : "Terms of Service"}</h1>
-      <p className="landing-demo-note">Updated December 30, 2026</p>
-      <PublicLegalContent page={page} />
+      <h1>
+        {page === "privacy"
+          ? "Privacy Policy"
+          : page === "terms"
+          ? "Terms of Service"
+          : page === "risk"
+          ? "Risk Disclosure"
+          : "How to Play"}
+      </h1>
+      <p className="landing-demo-note">Updated December 31, 2026</p>
+      {page === "guide" ? (
+        <GuidePanel onNavigate={(dest) => { window.location.assign("/judges#" + dest); }} />
+      ) : page === "risk" ? (
+        <PublicRiskContent />
+      ) : (
+        <PublicLegalContent page={page} />
+      )}
     </main>
     <footer className="landing-footer" aria-label="Footer">
       <nav aria-label="Footer">
         <a href="/">Home</a>
         <a href="/play">Play</a>
+        <a href="/guide">How to Play</a>
         <a href="/terms">Terms of Service</a>
         <a href="/privacy">Privacy Policy</a>
+        <a href="/risk">Risk Disclosure</a>
       </nav>
       <span>© 2026 {PROJECT_NAME}</span>
     </footer>

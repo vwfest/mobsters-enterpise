@@ -521,6 +521,30 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     };
   }, [livePlay, presence, world.enterpriseOrder, liveName]);
   const alertProfileName = livePlay ? (liveName ?? "Your syndicate") : view.myEnterprise.name;
+  const revengeExpiryByTarget = useMemo(() => {
+    if (!livePlay) return view.revengeExpiryByTarget;
+    const out: Record<string, number> = {};
+    const rivals = liveRivals ?? [];
+    const byName = new Map(rivals.map((r) => [r.name, r.id]));
+    const latestOutgoingByName = new Map<string, number>();
+    for (const e of liveFeed) {
+      if (e.outgoing) {
+        const prev = latestOutgoingByName.get(e.defenderName) ?? 0;
+        if (e.timestamp > prev) latestOutgoingByName.set(e.defenderName, e.timestamp);
+      }
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (const e of liveFeed) {
+      if (!e.incoming) continue;
+      const exp = e.timestamp + 43_200;
+      if (exp <= nowSec) continue;
+      const answered = (latestOutgoingByName.get(e.attackerName) ?? 0) > e.timestamp;
+      if (answered) continue;
+      const targetId = byName.get(e.attackerName);
+      if (targetId && (!out[targetId] || exp > out[targetId])) out[targetId] = exp;
+    }
+    return out;
+  }, [livePlay, view.revengeExpiryByTarget, liveFeed, liveRivals]);
 
   const playableProfiles = useMemo(
     () =>
@@ -1321,6 +1345,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             key={judges ? targetsVersion : undefined}
             view={chainHire.enabled ? displayHireView : view}
             presenceById={presenceById}
+            revengeExpiryByTarget={revengeExpiryByTarget}
             onScout={(targetId: string, fee: bigint) =>
               runAction(async () => {
                 const current = syncRealTime(worldRef.current, Date.now());
@@ -1562,6 +1587,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             history={chainHire.enabled ? liveHistory : mergedAttackHistory}
             presence={livePresence}
             syncStatus={syncStatus}
+            revengeExpiryByTarget={revengeExpiryByTarget}
+            onRevenge={() => navigate("rivals")}
           />
         )}
 

@@ -15,7 +15,8 @@
 .judges-checklist .done { color: var(--text-secondary); }
 .judges-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 .judges-proof { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border-subtle); font-size: .8rem; color: var(--text-secondary); }
-.judges-proof button { background: none; border: 0; padding: 0; color: var(--gold-bright); font-size: inherit; }
+.judges-proof a, .judges-proof button { min-height: 44px; display: inline-flex; align-items: center; padding: 8px 10px; }
+.judges-proof button { background: none; border: 0; color: var(--gold-bright); font-size: inherit; cursor: pointer; }
 .judges-proof button:hover, .judges-proof a:hover { text-decoration: underline; }
 .judges-rankings { margin-top: 10px; }
 .judges-rankings h2 { margin: 0 0 6px; font-size: .92rem; }

@@ -13,12 +13,12 @@ import { createRateLimiter, getHeader, sendJson } from "./_lib/supabase.js";
 const DEV_FEE_BPS = 1000;
 const PLAYER_JACKPOT_BPS = 9000;
 const BPS_DENOMINATOR = 10_000n;
-const TIER_WEIGHTS_BPS: readonly { tier: number; weightBps: number }[] = [
-  { tier: 5, weightBps: 3500 },
-  { tier: 4, weightBps: 2500 },
-  { tier: 3, weightBps: 1800 },
-  { tier: 2, weightBps: 1200 },
-  { tier: 1, weightBps: 1000 },
+const TIER_WEIGHTS_BPS: readonly { tier: number; label: string; weightBps: number; weightPct: number }[] = [
+  { tier: 5, label: "Tier 5 · Don", weightBps: 3500, weightPct: 35 },
+  { tier: 4, label: "Tier 4 · Underboss", weightBps: 2500, weightPct: 25 },
+  { tier: 3, label: "Tier 3 · Capo", weightBps: 1800, weightPct: 18 },
+  { tier: 2, label: "Tier 2 · Enforcer", weightBps: 1200, weightPct: 12 },
+  { tier: 1, label: "Tier 1 · Street Runner", weightBps: 1000, weightPct: 10 },
 ];
 
 export interface PublicLeaderEntry {
@@ -29,7 +29,9 @@ export interface PublicLeaderEntry {
 
 export interface TierLeaderboardRow {
   tier: number;
+  label: string;
   weightBps: number;
+  weightPct: number;
   estimatedPrizeStroops: string;
   leaders: PublicLeaderEntry[];
 }
@@ -44,12 +46,14 @@ export interface LeaderboardPayload {
   v2Active: boolean;
 }
 
-function computeTierPrizes(jackpotPoolStroops: bigint): { tier: number; weightBps: number; estimatedPrizeStroops: string }[] {
+function computeTierPrizes(jackpotPoolStroops: bigint): { tier: number; label: string; weightBps: number; weightPct: number; estimatedPrizeStroops: string }[] {
   const safePool = jackpotPoolStroops > 0n ? jackpotPoolStroops : 0n;
   const playerPool = (safePool * BigInt(PLAYER_JACKPOT_BPS)) / BPS_DENOMINATOR;
-  return TIER_WEIGHTS_BPS.map(({ tier, weightBps }) => ({
+  return TIER_WEIGHTS_BPS.map(({ tier, label, weightBps, weightPct }) => ({
     tier,
+    label,
     weightBps,
+    weightPct,
     estimatedPrizeStroops: ((playerPool * BigInt(weightBps)) / BPS_DENOMINATOR).toString(),
   }));
 }

@@ -47,6 +47,6 @@ export const Root: React.FC<{ location?: RootLocation }> = ({ location }) => {
   }, [location, current, route]);
 
   if (route === "landing") return <LandingPage />;
-  if (route === "privacy" || route === "terms") return <PublicLegalPage page={route} />;
+  if (route === "privacy" || route === "terms" || route === "risk" || route === "guide") return <PublicLegalPage page={route} />;
   return <App key={route} judges={route === "judges"} />;
 };

@@ -3,7 +3,7 @@
 > **A Stellar Testnet Soroban strategy game with fog-of-war scouting and a disguised autonomous Bot Thief jackpot — built for the Stellar Hacks: Full Orbit hackathon.**
 
 [![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH)
-[![Tests](https://img.shields.io/badge/Tests-73%20Rust%20%2B%20413%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
+[![Tests](https://img.shields.io/badge/Tests-73%20Rust%20%2B%20431%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
@@ -40,7 +40,7 @@ For storage design, Soroban footprint symmetry, and security invariants, see **[
 | **Thug** | 1 | **5** | **5** | Balanced; **required for Drive-by** |
 | **Bodyguard** | 2 | 2 | **10** | High defense; **required for Hack** |
 
-### Attack Methods (After Defender's 24h Protection Ends)
+### Attack Methods (After Defender's 12h Shield Ends)
 | Method | Allowed Units | Winner Cash Loot | Attacker Loss | Defender Loss | Risk / Reward |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **Drive-by** | Thugs only | **6%** | 10% | 5% | Safest option |
@@ -49,11 +49,11 @@ For storage design, Soroban footprint symmetry, and security invariants, see **[
 
 ### Key Mechanics
 - **Turn Regeneration**: **25 turns every 10 minutes (600s)**, starting with 25 turns and capping at **1,500 turns (10 hours)**.
-- **24-Hour Protection**: New enterprises cannot be attacked for 24 hours, except during the final 24 hours of a round. Attacking anyone during your own protection window forfeits your protection immediately.
-- **Final 24 Hours: Shields Down**: During the last 24 hours of each 72-hour round (`now >= round_end - 24h`), the 24-hour new-enterprise shield no longer stops attacks, so anyone can be raided, and enterprises created in that window get no shield (`protection_until = now`). Syndicate Rank (±1 tier) protection is unchanged, and scouting is unaffected.
+- **12-Hour Shield**: New enterprises cannot be attacked for 12 hours, except during the final 24 hours of a round or once the shield expires. Attacking anyone during your own protection window forfeits your shield immediately.
+- **Final 24 Hours: Shields Down**: During the last 24 hours of each 72-hour round (`now >= round_end - 24h`), the 12-hour new-enterprise shield no longer stops attacks, so anyone can be raided, and enterprises created in that window get no shield (`protection_until = now`). Syndicate Rank (±1 tier) protection is unchanged, and scouting is unaffected.
 - **Bounties**: Cost **2 turns** (+ `0.50 USDC` spend, split 3% Bot Thief / 97% bounty pool) → player chooses one perk: **+100 turns next cycle**, **+15% attack power for 5 min**, or **+15% defense power for 5 min**. **Limits: Bonus Turns and Attack Boost share 1 "Daily pick" claim per 24 hours; Defense Boost has its own separate 24-hour cooldown** (`Error::BountyCooldownActive`). Bounties never pay USDC out of the bounty pool. Boosts round down, never stack, and never affect Syndicate Rank (rank uses base power). The cooldown is stored per round, so it starts fresh in a new round.
 - **Bot Thief**: Receives **3%** of all player USDC spend on hiring units and bounties (97% goes to the bounty pool); disguised in listings; maintains ~40% of average active player defense (min 8 Bodyguards + 6 Thugs); never attacks; slowly rebuilds from incoming funds; reducing its defending units to **0** pays the attacker its **entire remaining USDC balance** on top of normal attack loot, then resets its balance to `0`.
-- **Scout**: Pay a USDC fee (min `0.50 USDC`, 0 turns, does not lift protection). Success chance scales linearly from **35%** (`0.50 USDC`) to **85%** (`5.00+ USDC`). Success reveals target defense power + exact USDC (fee → bounty pool); failure kills the scout and transfers **100% of the fee to the target**.
+- **Scout**: Pay a USDC fee (min `0.50 USDC`, 0 turns, does not lift protection). Success chance scales linearly from **35%** (`0.50 USDC`) to **85%** (`5.00+ USDC`), lowered by **5%** per target tier above Tier 1 (floor **15%**). Success reveals target defense power + exact USDC for **6 hours** (fee → bounty pool); failure kills the scout and transfers **100% of the fee to the target**.
 
 ---
 
@@ -72,7 +72,7 @@ mobsters-enterprise/
 ├── rustfmt.toml                  # Formatting rules
 ├── LICENSE                       # MIT License (© 2026 mobsters-enterprise)
 ├── testnet-deployment.json       # Live Stellar Testnet deployment manifest & verified tx hashes
-├── ci/ci.yml                     # CI workflow definition (clippy, tests, WASM build, web tests); not under .github/workflows, so GitHub Actions does not run it
+├── .github/workflows/ci.yml      # GitHub Actions CI workflow (clippy, Rust tests, WASM build, web tests & build)
 ├── docs/
 │   ├── RULES.md                  # Full game rules, tables, fairness & risk/reward guide
 │   └── ARCHITECTURE.md           # Storage, footprint symmetry, CEI/reentrancy, solvency invariants
@@ -136,7 +136,7 @@ mobsters-enterprise/
   - **250 randomized multi-player scenarios** executing arbitrary sequences of deposits, locks, withdrawals, hires, bounties, scouts, attacks (including Bot Thief wipeouts), and settlements — asserting **exact 1:1 USDC conservation down to the single stroop** at every checkpoint and after full round settlement.
   - **1,000-step monotonic probability fuzz test** on `calculate_scout_chance_bps`.
 - **16 Bounty Tests** (`tests/bounty_perks.rs`), **9 Final-24-Hour Shield Tests** (`tests/final_24h_shields.rs`), and **2 Stress Tests** (`tests/gauntlet_stress.rs`). Together with the other Rust suites, that is **73 Rust tests**.
-- **394 Web Engine, UI & Live Backend Tests** (`apps/web/tests/`): Covers game engine parity + 250-scenario USDC stroop conservation fuzzing, Syndicate Rank tiers, live turn regen countdowns, Who's Online & Past Attacks, and adversarial API security tests (XSS rejection, self-attack blocking, oversized JSON > 2 KB rejection, per-player gameplay rate limits (per serverless instance) and per-IP limits for anonymous or public requests, Fog-of-War field stripping, offline graceful fallback, and 100 randomized API fuzz inputs).
+- **431 Web Engine, UI & Live Backend Tests** (`apps/web/tests/`): Covers game engine parity + 250-scenario USDC stroop conservation fuzzing, Syndicate Rank tiers, live turn regen countdowns, Who's Online & Past Attacks, and adversarial API security tests (XSS rejection, self-attack blocking, oversized JSON > 2 KB rejection, per-player gameplay rate limits (per serverless instance) and per-IP limits for anonymous or public requests, Fog-of-War field stripping, offline graceful fallback, and 100 randomized API fuzz inputs).
 
 ---
 
@@ -151,7 +151,7 @@ mobsters-enterprise/
 ```bash
 ./scripts/test.sh
 ```
-This script runs the rustfmt check first, then `cargo test`. With the current stable rustfmt (1.12.0), the format check reports formatting differences in committed files and the script stops before the tests run. In that case, run `cargo test` directly to get the results below.
+This script runs a non-blocking rustfmt check first, then executes the full `cargo test` suite.
 
 Expected output:
 ```text
@@ -194,7 +194,7 @@ The verifier prints the solvency snapshot recorded in `testnet-deployment.json` 
 ```bash
 cd apps/web
 npm install
-npm test      # 413 Vitest unit, security, edge-case & fuzz tests
+npm test      # 431 Vitest unit, security, edge-case & fuzz tests
 npm run dev   # Opens the web UI locally; /judges runs without Supabase
 ```
 
@@ -217,20 +217,20 @@ npm run dev   # Opens the web UI locally; /judges runs without Supabase
 - **v2 WASM Hash**: `4a001d0fe5ec6ec41e782499998859dc5ce9325a1c046d8b0214777511a5bed4`
 - **mobsters-enterprise v1 (retired)**: [`CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA) *(legacy withdraw still supported)*
 - **Testnet USDC SAC Contract ID**: [`CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE`](https://stellar.expert/explorer/testnet/contract/CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE)
-- **Recorded Solvency Check** (Dec 30, 2026): `is_solvent: true` (`contract_usdc_balance == required_balance == 230.0000000 USDC`). The balance changes as players deposit and withdraw; call `get_solvency` for the current value.
+- **Recorded Solvency Check** (Dec 31, 2026): `is_solvent: true` (`contract_usdc_balance == required_balance == 365.0000000 USDC`; `240.0000000 USDC` at v2 deployment). The balance changes as players deposit and withdraw; call `get_solvency` for the current value.
 
 | # | Action | Ledger | Verified Stellar Testnet Transaction |
 | :-: | :--- | :---: | :--- |
-| 1 | `initialize` (Round 1 + Velvet Syndicate Bot Thief) | `6526649` | [`208880d7…1527`](https://stellar.expert/explorer/testnet/tx/f00e3f99796d71617d98faee65211a510b59b5aac47c66f7752affac6b8c96b1) |
-| 2 | `fund_bounty_pool` (50 USDC) | `6526650` | [`c7b649a0…405b`](https://stellar.expert/explorer/testnet/tx/62f73f83902df23164fc4407609e99209bc02945f1e4298a84ae00a0338770a6) |
-| 3 | `create_enterprise` (Crimson Cartel, 100 USDC) | `6526651` | [`cddf6707…fbfc`](https://stellar.expert/explorer/testnet/tx/f2d8d40ac93422b367b80e60643207c23650ffc841841f17b893dd3ef9115d83) |
-| 4 | `create_enterprise` (Harbor Syndicate, 100 USDC) | `6526652` | [`8bb6d0a6…6bb7`](https://stellar.expert/explorer/testnet/tx/e529c3d84751cfd2c948b8a629317e89b4306414650162ac33dd2c029568ea41) |
-| 5 | `hire_units` (5 Hitmen → 3% Bot Thief siphon) | `6526653` | [`ed6c5c1b…3e4e`](https://stellar.expert/explorer/testnet/tx/9d9411d0e8adc042ef4df380bfd0e9308df73057e25a800f9339744c186dd55d) |
-| 6 | `hire_units` (6 Bodyguards → 3% Bot Thief siphon) | `6526654` | [`715ba7fe…7f1b`](https://stellar.expert/explorer/testnet/tx/5d7542a4c270b07624fb0ebe08c29c93651a84206553bf4fcafb7bc8d70cd8bd) |
-| 7 | `claim_bounty` (BonusTurns: +100 next cycle) | `6526655` | [`c458819f…72a1`](https://stellar.expert/explorer/testnet/tx/849ee4de3f81c210fe2b54041fcf78f80b633bf03e921471987df86752a78c72) |
-| 8 | `claim_bounty` (AttackBoost: +15% attack for 5 min) | `6526656` | [`a2705810…ac1f`](https://stellar.expert/explorer/testnet/tx/3e3576701de4c0a08ccf911a5fd71fbc19061371afae4fcc277d364ef3e27846) |
-| 9 | `scout_enterprise` (2 USDC fog-of-war infiltration) | `6526657` | [`85ed7511…fab1`](https://stellar.expert/explorer/testnet/tx/bbed6e13bf251270ce731175e57792513603dad6ba413b193336ba8674b3f08a) |
-| 10 | `withdraw_cash` (10 unlocked Test USDC to wallet) | `6526661` | [`580729f8…4524`](https://stellar.expert/explorer/testnet/tx/a950af6d4870ac9c7cc458a2f247a5cf06bbb083ea8ccdbefb44bcacbd047296) |
+| 1 | `initialize` (v2 Round 1 + Velvet Syndicate Bot Thief) | `6544165` | [`f00e3f99…96b1`](https://stellar.expert/explorer/testnet/tx/f00e3f99796d71617d98faee65211a510b59b5aac47c66f7752affac6b8c96b1) |
+| 2 | `fund_bounty_pool` (50 USDC) | `6544179` | [`62f73f83…70a6`](https://stellar.expert/explorer/testnet/tx/62f73f83902df23164fc4407609e99209bc02945f1e4298a84ae00a0338770a6) |
+| 3 | `create_enterprise` (QA_Test_1_0101, 100 USDC) | `6544180` | [`f2d8d40a…5d83`](https://stellar.expert/explorer/testnet/tx/f2d8d40ac93422b367b80e60643207c23650ffc841841f17b893dd3ef9115d83) |
+| 4 | `create_enterprise` (QA_Test_2_0101, 100 USDC) | `6544181` | [`e529c3d8…ea41`](https://stellar.expert/explorer/testnet/tx/e529c3d84751cfd2c948b8a629317e89b4306414650162ac33dd2c029568ea41) |
+| 5 | `hire_units` (QA_Test_1_0101: 6 Hitmen → 3% Bot Thief siphon) | `6544187` | [`9d9411d0…d55d`](https://stellar.expert/explorer/testnet/tx/9d9411d0e8adc042ef4df380bfd0e9308df73057e25a800f9339744c186dd55d) |
+| 6 | `hire_units` (QA_Test_2_0101: 8 Hitmen → 3% Bot Thief siphon) | `6544188` | [`5d7542a4…d8bd`](https://stellar.expert/explorer/testnet/tx/5d7542a4c270b07624fb0ebe08c29c93651a84206553bf4fcafb7bc8d70cd8bd) |
+| 7 | `claim_bounty` (QA_Test_1_0101: BonusTurns +100 next cycle) | `6544189` | [`849ee4de…8c72`](https://stellar.expert/explorer/testnet/tx/849ee4de3f81c210fe2b54041fcf78f80b633bf03e921471987df86752a78c72) |
+| 8 | `claim_bounty` (QA_Test_2_0101: AttackBoost +15% for 5 min) | `6544210` | [`3e357670…7846`](https://stellar.expert/explorer/testnet/tx/3e3576701de4c0a08ccf911a5fd71fbc19061371afae4fcc277d364ef3e27846) |
+| 9 | `scout_enterprise` (QA_Test_1_0101 scouts QA_Test_2_0101, 2 USDC) | `6544196` | [`bbed6e13…f08a`](https://stellar.expert/explorer/testnet/tx/bbed6e13bf251270ce731175e57792513603dad6ba413b193336ba8674b3f08a) |
+| 10 | `withdraw_cash` (QA_Test_1_0101: 10 unlocked Test USDC) | `6544211` | [`a950af6d…7296`](https://stellar.expert/explorer/testnet/tx/a950af6d4870ac9c7cc458a2f247a5cf06bbb083ea8ccdbefb44bcacbd047296) |
 
 ---
 

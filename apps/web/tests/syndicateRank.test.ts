@@ -122,6 +122,7 @@ describe("Syndicate Rank fair-play system (100% parity with Soroban contract)", 
 
     // Whale suicide-invades Wall repeatedly to shed units below 200 current power
     for (let i = 0; i < 9; i++) {
+      if (i > 0) world = advanceTime(world, 3600);
       const w = world.enterprises[whaleId];
       if (computePowerRating(w) < 200) break;
       const res = attackEnterprise(world, whaleId, wallId, "invade_hq", {

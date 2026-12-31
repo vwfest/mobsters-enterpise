@@ -1,5 +1,7 @@
 import {
+  ATTACK_COST_TURNS,
   ATTACK_METHOD_SPECS,
+  ATTACK_PAIR_COOLDOWN_SECS,
   BOT_THIEF_DEFENSE_RATIO_PCT,
   BOT_THIEF_DISGUISED_NAME,
   BOT_THIEF_MAX_REBUILD_PER_TICK,
@@ -27,9 +29,17 @@ import {
   RANK_TIER_5_MIN_POWER,
   RANK_TIER_SPECS,
   ROUND_DURATION_SECS,
+  DEFENSE_BONUS_BASE_POINTS,
+  REVENGE_WINDOW_SECS,
+  SCORE_MAX_POWER_RATIO_BPS,
+  SCORE_WEAK_TARGET_MIN_RATIO_BPS,
   SCOUT_BPS_DENOMINATOR,
+  SCOUT_INTEL_TTL_SECS,
   SCOUT_MAX_CHANCE_BPS,
   SCOUT_MIN_CHANCE_BPS,
+  SCOUT_MIN_EFFECTIVE_CHANCE_BPS,
+  SCOUT_TARGET_TIER_PENALTY_BPS,
+  WIN_BONUS_BASE_POINTS,
   STARTING_TURNS,
   TURN_CYCLE_SECS,
   TURNS_PER_CYCLE,
@@ -79,6 +89,11 @@ export interface Enterprise {
   attackBoostUntil: number;
   /** Timestamp until which the +15% defense perk is active (0 if none). Private to the owner. */
   defenseBoostUntil: number;
+  /** v2 Strategy Score accumulators (stroop-equivalent units; spending earns 0). */
+  raidLootWon?: bigint;
+  raidLootLost?: bigint;
+  combatBonusWon?: bigint;
+  combatBonusLost?: bigint;
   /** True only for player-created/playable profiles; false for hidden Bot Thief. Never exposed in public views. */
   isPlayable: boolean;
 }
@@ -140,6 +155,10 @@ export interface GameWorld {
   logs: GameLogEntry[];
   /** Past Attacks battle log, newest-first, capped at 100. Optional for pre-history saves. */
   attackHistory?: AttackHistoryEntry[];
+  /** v2 1-hour per-target attack cooldowns: key = "attackerId:defenderId", value = expiry sec. */
+  pairCooldowns?: Record<string, number>;
+  /** v2 12-hour Revenge rights: key = "defenderId:attackerId", value = expiry sec. */
+  revengeRights?: Record<string, number>;
 }
 
 export interface SolvencyReport {
@@ -167,6 +186,8 @@ export interface FogOfWarView {
   myEffectivePower: number;
   myPeakPower: number;
   myRankTier: RankTier;
+  myStrategyScore: bigint;
+  revengeExpiryByTarget: Record<string, number>;
   myUnlockedCash: bigint;
   myNextTurnInSecs: number;
   wallClockOffset: number;
@@ -288,20 +309,68 @@ export function calcUnitLoss(count: number, lossPct: number): number {
   return Math.min(count, Math.floor((count * lossPct + 99) / 100));
 }
 
-/** Exact linear scout probability in basis points (3500..=8500) matching src/lib.rs. */
-export function computeScoutChanceBps(feeUsdc: bigint, minFee: bigint = DEFAULT_MIN_SCOUT_FEE): number {
+/** Exact v2 Strategy Score matching src/combat.rs: max(0, net_loot + net_bonus). */
+export function computeStrategyScore(
+  ent: Pick<Enterprise, "raidLootWon" | "raidLootLost" | "combatBonusWon" | "combatBonusLost">
+): bigint {
+  const netLoot = (ent.raidLootWon ?? 0n) - (ent.raidLootLost ?? 0n);
+  const netBonus = (ent.combatBonusWon ?? 0n) - (ent.combatBonusLost ?? 0n);
+  const total = netLoot + netBonus;
+  return total > 0n ? total : 0n;
+}
+
+/** Exact v2 power-weighted combat bonus matching src/combat.rs. */
+export function computePowerWeightedBonus(
+  basePoints: bigint,
+  oppPower: number,
+  selfPower: number,
+  isRevenge: boolean
+): bigint {
+  if (oppPower <= 0) return isRevenge ? basePoints : 0n;
+  const bpsDenom = 10_000n;
+  const ratioBps =
+    selfPower <= 0
+      ? SCORE_MAX_POWER_RATIO_BPS
+      : (BigInt(oppPower) * bpsDenom) / BigInt(selfPower);
+  let effectiveBps: bigint;
+  if (isRevenge) {
+    effectiveBps =
+      ratioBps < bpsDenom
+        ? bpsDenom
+        : ratioBps > SCORE_MAX_POWER_RATIO_BPS
+          ? SCORE_MAX_POWER_RATIO_BPS
+          : ratioBps;
+  } else if (ratioBps < SCORE_WEAK_TARGET_MIN_RATIO_BPS) {
+    return 0n;
+  } else {
+    effectiveBps = ratioBps > SCORE_MAX_POWER_RATIO_BPS ? SCORE_MAX_POWER_RATIO_BPS : ratioBps;
+  }
+  return (basePoints * effectiveBps) / bpsDenom;
+}
+
+/** Exact target-tier-adjusted scout probability in basis points (1500..=8500) matching src/lib.rs. */
+export function computeScoutChanceBps(
+  feeUsdc: bigint,
+  minFee: bigint = DEFAULT_MIN_SCOUT_FEE,
+  targetRankTier: number = 1
+): number {
   if (feeUsdc < minFee) {
     throw new Error("Scout fee is below the 0.50 USDC minimum.");
   }
   const maxFee = minFee * 10n;
+  let baseBps: number;
   if (feeUsdc >= maxFee) {
-    return SCOUT_MAX_CHANCE_BPS;
+    baseBps = SCOUT_MAX_CHANCE_BPS;
+  } else {
+    const spanFee = maxFee - minFee;
+    const extraFee = feeUsdc - minFee;
+    const spanBps = BigInt(SCOUT_MAX_CHANCE_BPS - SCOUT_MIN_CHANCE_BPS);
+    const bonusBps = Number((extraFee * spanBps) / spanFee);
+    baseBps = SCOUT_MIN_CHANCE_BPS + bonusBps;
   }
-  const spanFee = maxFee - minFee;
-  const extraFee = feeUsdc - minFee;
-  const spanBps = BigInt(SCOUT_MAX_CHANCE_BPS - SCOUT_MIN_CHANCE_BPS);
-  const bonusBps = Number((extraFee * spanBps) / spanFee);
-  return SCOUT_MIN_CHANCE_BPS + bonusBps;
+  const tier = Number.isFinite(targetRankTier) ? Math.max(1, Math.floor(targetRankTier)) : 1;
+  const penalty = (tier - 1) * SCOUT_TARGET_TIER_PENALTY_BPS;
+  return Math.max(SCOUT_MIN_EFFECTIVE_CHANCE_BPS, Math.min(SCOUT_MAX_CHANCE_BPS, baseBps - penalty));
 }
 
 /** Deterministic PRNG mix for scout rolls (or test-injectable roll). */
@@ -334,6 +403,8 @@ function cloneWorld(world: GameWorld): GameWorld {
     intelByViewer,
     logs: [...world.logs],
     attackHistory: Array.isArray(world.attackHistory) ? [...world.attackHistory] : [],
+    pairCooldowns: world.pairCooldowns ? { ...world.pairCooldowns } : {},
+    revengeRights: world.revengeRights ? { ...world.revengeRights } : {},
   };
 }
 
@@ -525,7 +596,10 @@ export function checkSolvency(world: GameWorld): SolvencyReport {
 }
 
 /** Creates a fresh, pre-seeded multi-profile world ready for instant play & testing. */
-export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): GameWorld {
+export function createInitialWorld(
+  startTs = Math.floor(Date.now() / 1000),
+  options?: { seedHistory?: boolean }
+): GameWorld {
   const botId = "ent_velvet_syndicate";
   const crimsonId = "ent_crimson_cartel";
   const harborId = "ent_harbor_syndicate";
@@ -639,13 +713,17 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
     "global",
     "gold",
     "Round #1 Opened",
-    "72-hour syndicate round live. 24h protection active; all rival vaults & defenses are under fog-of-war."
+    "72-hour syndicate round live. 12h protection active; all rival vaults & defenses are under fog-of-war."
   );
 
-  // Seed a realistic demo battle log and matching W/L records so Past Attacks is alive on first load.
-  const seedHistory = createSeedAttackHistory(seeded);
-  applySeedRecords(seeded, seedHistory);
-  seeded.attackHistory = seedHistory;
+  if (options?.seedHistory !== false) {
+    // Seed a realistic demo battle log and matching W/L records so Past Attacks is alive on first load.
+    const seedHistory = createSeedAttackHistory(seeded);
+    applySeedRecords(seeded, seedHistory);
+    seeded.attackHistory = seedHistory;
+  } else {
+    seeded.attackHistory = [];
+  }
 
   return seeded;
 }
@@ -655,7 +733,7 @@ export function createInitialWorld(startTs = Math.floor(Date.now() / 1000)): Gam
  * 24-hour new-enterprise shield is down, so anyone can be raided. Syndicate Rank
  * (+/-1 tier) protection is unchanged. Mirrors final_shields_down in the contract.
  */
-export const FINAL_SHIELDS_DOWN_SECS = PROTECTION_DURATION_SECS;
+export const FINAL_SHIELDS_DOWN_SECS = 86_400;
 
 export function isFinalShieldsDown(now: number, roundEnd: number): boolean {
   if (!Number.isFinite(now) || !Number.isFinite(roundEnd)) return false;
@@ -726,7 +804,7 @@ export function createProfile(world: GameWorld, rawName: string, initialDeposit:
     id,
     "success",
     `${name} Founded`,
-    "Deposited Testnet USDC into vault with 24h protection and 25 starting turns."
+    "Deposited Testnet USDC into vault with 12h protection and 25 starting turns."
   );
   return next;
 }
@@ -961,12 +1039,12 @@ export function scoutEnterprise(
   if (world.now >= world.roundEnd) throw new Error("Round has ended.");
   if (buyerId === targetId) throw new Error("You cannot scout your own syndicate.");
 
-  const chanceBps = computeScoutChanceBps(feeUsdc, world.minScoutFee);
   const next = cloneWorld(world);
   const buyer = next.enterprises[buyerId];
   const target = next.enterprises[targetId];
   if (!buyer || !buyer.isPlayable || buyer.settled) throw new Error("Buyer syndicate not active.");
   if (!target || target.settled) throw new Error("Target syndicate not active.");
+  const chanceBps = computeScoutChanceBps(feeUsdc, world.minScoutFee, computeRankTier(target));
   if (buyer.cash < feeUsdc) throw new Error("Insufficient USDC in vault for scout fee.");
 
   buyer.cash -= feeUsdc;
@@ -1047,17 +1125,36 @@ export function attackEnterprise(
   if (!defender || defender.settled) {
     throw new Error("Target syndicate not active.");
   }
-  if (isShieldActive(next.now, next.roundEnd, defender.protectionUntil)) {
-    throw new Error(`${defender.name} is under 24-hour protection.`);
+  accrueTurns(attacker, next.now, next.roundEnd);
+  if (attacker.turns < ATTACK_COST_TURNS) {
+    throw new Error(`Not enough turns to launch a raid (requires ${ATTACK_COST_TURNS} turns).`);
   }
 
-  const defenderIsBotThiefForRank = defenderId === next.botThiefId;
-  if (!canAttackByRank(attacker, defender, defenderIsBotThiefForRank)) {
-    const atkTier = computeRankTier(attacker);
-    const defTier = computeRankTier(defender);
-    throw new Error(
-      `Protected by Syndicate Rank: Tier ${atkTier} (${RANK_TIER_SPECS[atkTier].name}) cannot raid Tier ${defTier} (${RANK_TIER_SPECS[defTier].name}). You can raid within 1 tier below or punch up to any higher tier.`
-    );
+  const revengeKey = `${attackerId}:${defenderId}`;
+  const pairKey = `${attackerId}:${defenderId}`;
+  const revengeRights = next.revengeRights ?? (next.revengeRights = {});
+  const pairCooldowns = next.pairCooldowns ?? (next.pairCooldowns = {});
+  const isRevenge = (revengeRights[revengeKey] ?? 0) > next.now;
+
+  if (!isRevenge) {
+    if (isShieldActive(next.now, next.roundEnd, defender.protectionUntil)) {
+      throw new Error(`${defender.name} is under 12-hour protection.`);
+    }
+
+    const defenderIsBotThiefForRank = defenderId === next.botThiefId;
+    if (!canAttackByRank(attacker, defender, defenderIsBotThiefForRank)) {
+      const atkTier = computeRankTier(attacker);
+      const defTier = computeRankTier(defender);
+      throw new Error(
+        `Protected by Syndicate Rank: Tier ${atkTier} (${RANK_TIER_SPECS[atkTier].name}) cannot raid Tier ${defTier} (${RANK_TIER_SPECS[defTier].name}). You can raid within 1 tier below or punch up to any higher tier.`
+      );
+    }
+
+    const cooldownUntil = pairCooldowns[pairKey] ?? 0;
+    if (cooldownUntil > next.now) {
+      const waitMin = Math.max(1, Math.ceil((cooldownUntil - next.now) / 60));
+      throw new Error(`You must wait ${waitMin}m before raiding ${defender.name} again (1-hour cooldown).`);
+    }
   }
 
   const totalSent = sent.hitmen + sent.thugs + sent.bodyguards;
@@ -1077,7 +1174,18 @@ export function attackEnterprise(
     throw new Error("You cannot send more units than you own.");
   }
 
-  // Attacking during own 24h protection forfeits protection immediately.
+  // Deduct 3 turns (v2 contract parity), consume Revenge if used, and record 1h cooldown.
+  attacker.turns -= ATTACK_COST_TURNS;
+  if (isRevenge) {
+    delete revengeRights[revengeKey];
+  }
+  pairCooldowns[pairKey] = next.now + ATTACK_PAIR_COOLDOWN_SECS;
+
+  const preAttackerPower = computePowerRating(attacker);
+  const preDefenderPower = computePowerRating(defender);
+  const committedPower = computeAttackPower(sent);
+
+  // Attacking during own 12h protection forfeits protection immediately.
   let protectionForfeited = false;
   if (next.now < attacker.protectionUntil) {
     attacker.protectionUntil = next.now;
@@ -1136,6 +1244,32 @@ export function attackEnterprise(
     defender.wins += 1;
   }
 
+  // v2 Strategy Score & 12h Revenge (human-vs-human raids only; Bot Thief earns 0 & grants no Revenge).
+  let attackerPointsDelta = 0n;
+  let defenderPointsDelta = 0n;
+  let revengeGrantedUntil: number | undefined;
+  if (!defenderIsBotThief && attackerId !== next.botThiefId) {
+    if (attackerWon) {
+      const winBonus = computePowerWeightedBonus(WIN_BONUS_BASE_POINTS, preDefenderPower, preAttackerPower, isRevenge);
+      attacker.raidLootWon = (attacker.raidLootWon ?? 0n) + cashStolen;
+      defender.raidLootLost = (defender.raidLootLost ?? 0n) + cashStolen;
+      attacker.combatBonusWon = (attacker.combatBonusWon ?? 0n) + winBonus;
+      defender.combatBonusLost = (defender.combatBonusLost ?? 0n) + winBonus;
+      attackerPointsDelta = cashStolen + winBonus;
+      defenderPointsDelta = -(cashStolen + winBonus);
+    } else {
+      const defBonus = computePowerWeightedBonus(DEFENSE_BONUS_BASE_POINTS, committedPower, preDefenderPower, false);
+      defender.combatBonusWon = (defender.combatBonusWon ?? 0n) + defBonus;
+      attacker.combatBonusLost = (attacker.combatBonusLost ?? 0n) + defBonus;
+      attackerPointsDelta = -defBonus;
+      defenderPointsDelta = defBonus;
+    }
+    if (!isRevenge) {
+      revengeGrantedUntil = next.now + REVENGE_WINDOW_SECS;
+      revengeRights[`${defenderId}:${attackerId}`] = revengeGrantedUntil;
+    }
+  }
+
   // Past Attacks battle log (public info only: names, public tiers, loot, casualties).
   next.attackHistory = appendAttackHistory(
     next.attackHistory,
@@ -1149,6 +1283,10 @@ export function attackEnterprise(
       attackerLosses,
       defenderLosses,
       sequence: (next.attackHistory?.length ?? 0) + 1,
+      attackerPointsDelta,
+      defenderPointsDelta,
+      revengeGrantedUntil,
+      revengeUsed: isRevenge,
     })
   );
 
@@ -1182,7 +1320,7 @@ export function attackEnterprise(
       attackerId,
       "success",
       `${spec.label} Won vs ${defender.name}`,
-      `Stole $${(Number(cashStolen) / 1e7).toFixed(2)} USDC. Intel updated.${protectionForfeited ? " Your 24h shield dropped." : ""}`
+      `Stole $${(Number(cashStolen) / 1e7).toFixed(2)} USDC. Intel updated.${protectionForfeited ? " Your 12h shield dropped." : ""}`
     );
   } else {
     pushLog(
@@ -1190,7 +1328,7 @@ export function attackEnterprise(
       attackerId,
       "danger",
       `${spec.label} Repelled by ${defender.name}`,
-      `Defender held the line. Took casualties and gained no intel.${protectionForfeited ? " Your 24h shield dropped." : ""}`
+      `Defender held the line. Took casualties and gained no intel.${protectionForfeited ? " Your 12h shield dropped." : ""}`
     );
   }
 
@@ -1271,7 +1409,7 @@ export function settleProfile(world: GameWorld, ownerId: string): { world: GameW
 }
 
 export function startNewRound(world: GameWorld): GameWorld {
-  return createInitialWorld(world.now);
+  return createInitialWorld(world.now, { seedHistory: false });
 }
 
 /**
@@ -1317,7 +1455,8 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
         defenseBoostUntil: ent.defenseBoostUntil ?? 0,
       };
       const isSelf = ent.id === viewerId;
-      const intel = isSelf ? null : viewerIntel[ent.id] ? { ...viewerIntel[ent.id] } : null;
+      const rawIntel = isSelf ? null : viewerIntel[ent.id] ?? null;
+      const intel = rawIntel && world.now - rawIntel.revealedAt < SCOUT_INTEL_TTL_SECS ? { ...rawIntel } : null;
       const isBotThief = ent.id === world.botThiefId;
       const canRaidByRank = isSelf ? false : canAttackByRank(myEnterprise, ent, isBotThief);
       const rankStatus: "in_range" | "punching_up" | "protected" = !canRaidByRank
@@ -1339,6 +1478,16 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
     (entry) => entry.viewerId === "global" || entry.viewerId === viewerId
   );
 
+  const revengeExpiryByTarget: Record<string, number> = {};
+  if (world.revengeRights) {
+    const prefix = `${viewerId}:`;
+    for (const [key, exp] of Object.entries(world.revengeRights)) {
+      if (key.startsWith(prefix) && typeof exp === "number" && exp > world.now) {
+        revengeExpiryByTarget[key.slice(prefix.length)] = exp;
+      }
+    }
+  }
+
   return {
     roundId: world.roundId,
     roundStart: world.roundStart,
@@ -1353,6 +1502,8 @@ export function getFogOfWarView(world: GameWorld, viewerId: string = world.activ
     myEffectivePower,
     myPeakPower,
     myRankTier,
+    myStrategyScore: computeStrategyScore(myEnterprise),
+    revengeExpiryByTarget,
     myUnlockedCash: myEnterprise.cash - myEnterprise.lockedCash,
     myNextTurnInSecs,
     wallClockOffset:

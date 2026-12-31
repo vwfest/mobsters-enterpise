@@ -115,7 +115,7 @@ describe("per-enterprise protection and rank correctness", () => {
   it("expires each shield at its exact deadline and updates the owner's HUD and HQ", () => {
     const { w, low, oneBelow } = fixture();
     let next = syncRealTime(w, T0 * 1000);
-    expect(own(next).hud).toContain("Shield 1d 0h 0m");
+    expect(own(next).hud).toContain("Shield 12h 00m");
     expect(own(next).hq).toContain("12h Shield Active");
 
     next = syncRealTime(next, (T0 + 3599) * 1000);
@@ -135,7 +135,7 @@ describe("per-enterprise protection and rank correctness", () => {
   it("drops only the attacker's shield after a valid attack, including against the Bot Thief", () => {
     const { w, low, bot, oneBelow } = fixture();
     const force = { hitmen: 0, thugs: 5, bodyguards: 0 };
-    expect(() => attackEnterprise(w, C, bot, "drive_by", force)).toThrow(/24-hour protection/);
+    expect(() => attackEnterprise(w, C, bot, "drive_by", force)).toThrow(/12-hour protection/);
     expect(() => attackEnterprise(w, C, H, "drive_by", { hitmen: 0, thugs: 0, bodyguards: 0 })).toThrow();
     w.enterprises[low].protectionUntil = T0;
     expect(() => attackEnterprise(w, C, low, "drive_by", force)).toThrow(/Protected by Syndicate Rank/);

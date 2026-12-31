@@ -61,10 +61,10 @@ export const LandingPage: React.FC = () => (
 
     <footer className="landing-footer" aria-label="Game guide and legal">
       <nav aria-label="Footer">
-        <a href="/play#guide">How to Play</a>
+        <a href="/guide">How to Play</a>
         <a href="/terms">Terms of Service</a>
         <a href="/privacy">Privacy Policy</a>
-        <a href="/play#risk">Risk Disclosure</a>
+        <a href="/risk">Risk Disclosure</a>
       </nav>
       <span>© 2026 {PROJECT_NAME}</span>
     </footer>

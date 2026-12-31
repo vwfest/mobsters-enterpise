@@ -128,9 +128,9 @@ describe("mobsters-enterprise web engine — core, Bot Thief, Scout, Multi-Profi
     for (let i = 0; i < 20; i++) {
       const b = w.enterprises[w.botThiefId];
       if (b.hitmen + b.thugs + b.bodyguards === 0) break;
+      if (i > 0) w = advanceTime(w, 3600);
       const attacker = w.enterprises[crimson];
       if (attacker.hitmen < 20) {
-        w = advanceTime(w, 3600);
         w = hireUnits(w, crimson, "hitman", 30);
       }
       const res = attackEnterprise(w, crimson, w.botThiefId, "invade_hq", {

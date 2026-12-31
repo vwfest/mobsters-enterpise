@@ -19,7 +19,7 @@ describe("landing page and routes", () => {
     expect(html).not.toContain("Hackathon Judges");
     expect(html).toContain("test USDC has no real value");
     for (const page of ["guide", "risk"]) {
-      expect(html).toContain('href="/play#' + page + '"');
+      expect(html).toContain('href="/' + page + '"');
     }
     expect(html).toContain('href="/terms"');
     expect(html).toContain('href="/privacy"');

@@ -22,12 +22,14 @@ export const LegalPages: React.FC<LegalPagesProps> = ({ page, onNavigate }) => {
                 ? "Privacy Policy"
                 : "Risk Disclosure"}
             </h2>
-            <div className="card-sub">Effective Date: December 29, 2026 · {PROJECT_NAME}</div>
+            <div className="card-sub">Effective Date: December 31, 2026 · {PROJECT_NAME}</div>
           </div>
 
           <div className="preset-row" role="tablist" aria-label="Legal documents">
             <button
               type="button"
+              role="tab"
+              aria-selected={page === "terms"}
               className={`preset-btn ${page === "terms" ? "selected" : ""}`}
               onClick={() => onNavigate("terms")}
             >
@@ -35,6 +37,8 @@ export const LegalPages: React.FC<LegalPagesProps> = ({ page, onNavigate }) => {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={page === "privacy"}
               className={`preset-btn ${page === "privacy" ? "selected" : ""}`}
               onClick={() => onNavigate("privacy")}
             >
@@ -42,6 +46,8 @@ export const LegalPages: React.FC<LegalPagesProps> = ({ page, onNavigate }) => {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={page === "risk"}
               className={`preset-btn ${page === "risk" ? "selected" : ""}`}
               onClick={() => onNavigate("risk")}
             >
@@ -59,10 +65,11 @@ export const LegalPages: React.FC<LegalPagesProps> = ({ page, onNavigate }) => {
             <article className="legal-section">
               <h3>1. Sandbox Mode vs. Testnet vs. Mainnet USDC</h3>
               <p>
-                By default, the web interface runs an instant local <strong>Sandbox</strong> simulation that mirrors
-                the Soroban contract math using browser storage — no real funds move in Sandbox mode. The verified
-                deployment linked in the Demo &amp; Proof drawer runs on <strong>Stellar Testnet</strong> using test
-                USDC. If you ever interact with a Mainnet deployment using real USDC, real monetary value is at stake.
+                <code>/play</code> requires sign-in and plays on the live <strong>Stellar Testnet</strong> contract
+                using test USDC (which has no real value). <code>/judges</code> is a separate local{" "}
+                <strong>Sandbox</strong> that mirrors the v2 contract rules in browser storage — no real funds move in
+                Sandbox mode. If you ever interact with a Mainnet deployment using real USDC, real monetary value is at
+                stake.
               </p>
             </article>
 

@@ -70,7 +70,7 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
               <strong>3. 12-Hour New-Player Shield</strong>
             </div>
             <p className="card-sub">
-              Every new syndicate gets <strong>24 hours of full raid protection</strong> while building up. It drops early <strong>only</strong> if you choose to attack someone. In the <strong>final 24 hours</strong> of each 72-hour round, every new-player shield goes down, so anyone can be raided, and syndicates that join during those final 24 hours get no shield. Syndicate Rank protection still applies.
+              Every new syndicate gets <strong>12 hours of full raid protection</strong> while building up. It drops early <strong>only</strong> if you choose to attack someone. In the <strong>final 24 hours</strong> of each 72-hour round, every new-player shield goes down, so anyone can be raided, and syndicates that join during those final 24 hours get no shield. Syndicate Rank protection still applies.
             </p>
           </div>
         </div>
@@ -151,7 +151,7 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
             <strong>No turns spent &amp; keeps your shield:</strong> Scouting only costs a USDC fee ($0.50 to $5.00+). It never counts as an attack.
           </li>
           <li>
-            <strong>Higher fee = better odds:</strong> Success chance scales smoothly from <strong>35%</strong> at $0.50 up to <strong>85%</strong> at $5.00 or more.
+            <strong>Higher fee = better odds:</strong> Success chance scales smoothly from <strong>35%</strong> at $0.50 up to <strong>85%</strong> at $5.00 or more. Each target tier above Tier 1 lowers the chance by <strong>5%</strong> (never below <strong>15%</strong>). Scout intel expires after <strong>6 hours</strong>.
           </li>
           <li>
             <strong>On success:</strong> Your scout returns safely with the rival&apos;s exact <strong>Defense Power</strong> and <strong>Vault USDC</strong>.

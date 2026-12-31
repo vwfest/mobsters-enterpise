@@ -11,7 +11,17 @@ export const STARTING_TURNS = 25;
 export const MAX_TURNS = 1_500; // 10 hours (60 cycles * 25 turns)
 export const MAX_PENDING_BONUS_TURNS = 100;
 
-export const PROTECTION_DURATION_SECS = 86_400; // 24 hours
+export const PROTECTION_DURATION_SECS = 43_200; // 12 hours (v2 contract parity)
+export const ATTACK_COST_TURNS = 3;
+export const ATTACK_PAIR_COOLDOWN_SECS = 3_600; // 1 hour per target
+export const REVENGE_WINDOW_SECS = 43_200; // 12 hours
+export const SCOUT_INTEL_TTL_SECS = 21_600; // 6 hours
+export const SCOUT_TARGET_TIER_PENALTY_BPS = 500; // -5% per target tier above T1
+export const SCOUT_MIN_EFFECTIVE_CHANCE_BPS = 1_500; // 15.00% floor
+export const WIN_BONUS_BASE_POINTS = 100n * ONE_USDC;
+export const DEFENSE_BONUS_BASE_POINTS = 100n * ONE_USDC;
+export const SCORE_WEAK_TARGET_MIN_RATIO_BPS = 5_000n;
+export const SCORE_MAX_POWER_RATIO_BPS = 20_000n;
 export const ROUND_DURATION_SECS = 259_200; // 72 hours (3 days)
 
 export const BOUNTY_COST_TURNS = 2;

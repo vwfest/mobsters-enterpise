@@ -56,11 +56,19 @@ export const TierLeaderboardCard: React.FC<TierLeaderboardCardProps> = ({
   }, [initialData]);
 
   const poolStroops = data ? safeBigInt(data.jackpotPoolStroops) : 0n;
-  const tiers = data?.tiers ?? TIER_JACKPOT_WEIGHTS.map((w) => ({
+  const rawTiers = data?.tiers ?? TIER_JACKPOT_WEIGHTS.map((w) => ({
     ...w,
     estimatedPrizeStroops: "0",
     leaders: [],
   }));
+  const tiers = rawTiers.map((t) => {
+    const spec = TIER_JACKPOT_WEIGHTS.find((w) => w.tier === t.tier);
+    return {
+      ...t,
+      label: typeof t.label === "string" && t.label.trim().length > 0 ? t.label : (spec?.label ?? `Tier ${t.tier}`),
+      weightPct: typeof t.weightPct === "number" && Number.isFinite(t.weightPct) ? t.weightPct : (spec?.weightPct ?? Math.round((t.weightBps ?? 0) / 100)),
+    };
+  });
   const hasAnyLeader = tiers.some((t) => t.leaders.length > 0);
 
   return (
@@ -68,7 +76,7 @@ export const TierLeaderboardCard: React.FC<TierLeaderboardCardProps> = ({
       className="card gold-border"
       data-testid={mode === "public" ? "public-tier-leaderboard" : "player-tier-leaderboard"}
       aria-label="Live Tier Jackpot Leaderboard"
-      style={{ marginTop: 14 }}
+      style={{ marginTop: 14, minHeight: 280 }}
     >
       <div className="card-header" style={{ flexWrap: "wrap", gap: 8 }}>
         <div>
@@ -98,7 +106,7 @@ export const TierLeaderboardCard: React.FC<TierLeaderboardCardProps> = ({
       </div>
 
       {loading ? (
-        <div className="card-sub" data-testid="leaderboard-loading" style={{ padding: "10px 0" }}>
+        <div className="card-sub" data-testid="leaderboard-loading" style={{ padding: "10px 0", minHeight: 190 }}>
           Loading live tier standings…
         </div>
       ) : (

@@ -37,11 +37,11 @@ Players spend **turns** plus a small per-unit USDC fee (default `0.10 USDC / uni
 
 ---
 
-## 4. 24-Hour New-Enterprise Protection
+## 4. 12-Hour New-Enterprise Protection
 
-- Every newly created enterprise starts with **24 hours (86,400 seconds)** of attack protection.
+- Every newly created enterprise starts with **12 hours (43,200 seconds)** of attack protection.
 - **No attacks allowed** against a protected enterprise (`Error::TargetProtected`).
-- **Anti-griefing forfeit rule**: If a protected owner attacks *anyone* during their 12-hour window, their own protection **ends immediately** (`protection_until = 0`). You cannot hide behind beginner protection while raiding other players.
+- **Anti-griefing forfeit rule**: If a protected owner attacks *anyone* during their 12-hour window, their own protection **ends immediately** (`protection_until = now`). You cannot hide behind beginner protection while raiding other players.
 - **Scouting exception**: Scouting does **not** count as an attack and does **not** lift your 12-hour protection.
 - **Final 24 hours: shields down**: During the last 24 hours of each 72-hour round (`now >= round_end - 24h`), the new-enterprise shield no longer stops attacks, so any enterprise can be raided. Enterprises created during that window get no shield (`protection_until = now`). Syndicate Rank (±1 tier) protection still applies, and scouting is unaffected.
 
@@ -70,7 +70,7 @@ Once a defender's 12-hour protection has expired, any rival enterprise may attac
 ## 6. Bounties
 
 - **Cost**: **2 turns** (plus the configurable bounty USDC fee, default `0.50 USDC`, split 3% to Bot Thief / 97% to Bounty Pool).
-- **Daily limits**: `BonusTurns` and `AttackBoost` share one **Daily pick** cooldown of 24 hours; `DefenseBoost` has its **own separate** 12-hour cooldown. A second claim inside the window fails with `Error::BountyCooldownActive` and changes nothing. The cooldown is stored on the enterprise record for the current round, so it starts fresh in a new round.
+- **Daily limits**: `BonusTurns` and `AttackBoost` share one **Daily pick** cooldown of 24 hours; `DefenseBoost` has its **own separate** 24-hour cooldown. A second claim inside the window fails with `Error::BountyCooldownActive` and changes nothing. The cooldown is stored on the enterprise record for the current round, so it starts fresh in a new round.
 - **Player Choice of Perk** (bounties never pay USDC):
   - **`BonusTurns`**: Credits **+100 bonus turns** on your very next 10-minute turn cycle.
   - **`AttackBoost`**: **+15% attack power** for 5 minutes from the claim.
@@ -111,10 +111,11 @@ Information is a weapon in `mobsters-enterprise`:
 
 ### Scout Success Chance Formula
 
-Success probability scales linearly with the USDC fee you commit, from **35%** at the minimum fee (`0.50 USDC`) up to a hard cap of **85%** at `5.00+ USDC`:
+Base success probability scales linearly with the USDC fee you commit, from **35%** at the minimum fee (`0.50 USDC`) up to a hard cap of **85%** at `5.00+ USDC`. In v2, each target Syndicate Rank tier above Tier 1 reduces the chance by **5%** (500 bps), floored at **15%** (1,500 bps). Scout intel expires after **6 hours** (21,600 seconds):
 
 ```text
-chance_bps = 3500 + ((clamped_fee - min_fee) × 5000) / (9 × min_fee)
+base_bps   = 3500 + ((clamped_fee - min_fee) × 5000) / (9 × min_fee)
+chance_bps = clamp(base_bps - (target_rank_tier - 1) × 500, 1500, 8500)
 ```
 
 | Scout Fee (USDC) | Success Chance | Risk / Reward |
@@ -159,7 +160,7 @@ To prevent large high-defense accounts from farming new or smaller players while
 ## 10. Why the Design Is Fair & Balanced
 
 1. **No instant wipeouts**: Loot is always a percentage of current balance (6% / 8% / 15%), so a single raid can never zero out a human player's entire deposit.
-2. **No beginner-shield bullying**: New enterprises get 24 hours to build safely, but striking early forfeits protection immediately.
+2. **No beginner-shield bullying**: New enterprises get 12 hours to build safely, but striking early forfeits protection immediately.
 3. **Genuine risk/reward across all three attacks**: Drive-by is safest (6% loot, 10% loss), Hack lets defensive Bodyguard builds raid for 8%, and Invade HQ offers 15% loot at a steep 35% casualty rate.
 4. **Fog-of-war + paid scouting**: Blindly invading a fortified rival risks 35% casualties; scouting lets you verify targets first, while failed scouts reward defenders with 100% of the scout fee.
 5. **Organic PvPvE jackpot**: The disguised Bot Thief accumulates 3% of player spend into a Testnet USDC pot, rewarding players who identify it via scouting and coordinate a 0-unit wipeout.
