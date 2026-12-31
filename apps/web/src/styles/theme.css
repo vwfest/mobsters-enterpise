@@ -2279,12 +2279,16 @@ body::before {
 .final-shields-detail { opacity: 0.9; }
 .final-shields-countdown { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; }
 
-.play-signin { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
-.play-signin-card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 12px; padding: 24px 20px; border: 1px solid rgba(226, 182, 89, 0.35); border-radius: 14px; background: rgba(12, 16, 24, 0.92); text-align: center; }
+.play-signin { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px 16px; box-sizing: border-box; }
+.play-signin > div { width: 100%; box-sizing: border-box; }
+.play-signin-card { width: 100%; max-width: 380px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 24px 20px; border: 1px solid rgba(226, 182, 89, 0.35); border-radius: 14px; background: rgba(12, 16, 24, 0.92); text-align: center; }
 .play-signin-card h1 { margin: 4px 0 0; font-size: 1.5rem; }
 .play-signin-actions { display: flex; flex-direction: column; gap: 10px; }
 .play-signin-actions .btn { width: 100%; min-height: 44px; }
-.play-signin-judges { margin-top: 6px; font-size: 0.85rem; opacity: 0.8; }
+.play-signin-actions .btn-google { background: #ffffff; color: #1f1f1f; border-color: rgba(255, 255, 255, 0.85); font-weight: 700; }
+.play-signin-actions .btn-google:hover:not(:disabled) { background: #f1f3f4; color: #111111; }
+.play-signin-actions .btn-google:disabled { background: #d6d9df; color: #3c4043; opacity: 0.85; }
+.play-signin-judges { margin-top: 6px; font-size: 0.85rem; opacity: 0.85; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 8px 12px; }
 
 .action-busy-note { padding: 8px 12px; margin: 8px 0; border-radius: 10px; background: rgba(212, 175, 55, 0.12); color: #f0d78c; font-size: 13px; text-align: center; }
 .app-shell button[aria-busy="true"] { cursor: wait; }

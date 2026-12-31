@@ -34,7 +34,7 @@
 .landing-feature p { margin: 0; color: var(--text-secondary); font-size: .83rem; line-height: 1.4; }
 .landing-footer { margin-top: auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 2px 0; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: .78rem; }
 .landing-footer nav { display: flex; flex-wrap: wrap; gap: 8px 16px; }
-.landing .landing-footer a, .game-home-link { color: var(--text-secondary); }
+.landing .landing-footer a, .game-home-link { color: var(--text-secondary); min-height: 44px; display: inline-flex; align-items: center; padding: 8px 4px; }
 .landing .landing-footer a:hover, .game-home-link:hover { color: var(--gold-bright); }
 .game-home-link { font-size: inherit; }
 @media (min-width: 480px) {

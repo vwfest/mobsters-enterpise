@@ -1,4 +1,5 @@
 import { BoostName } from "./BoostName";
+import { RaidBreakdownCard } from "./RaidBreakdownCard";
 import React, { useMemo, useState } from "react";
 import { formatUsdc, RANK_TIER_SPECS, type RankTier } from "../engine/constants";
 import type { FogOfWarView, UnitForce } from "../engine/gameEngine";
@@ -30,7 +31,7 @@ export const PresenceDot: React.FC<{ status: PresenceStatus; label?: boolean }> 
 
 function formatCasualties(f: UnitForce): string {
   const parts: string[] = [];
-  if (f.hitmen > 0) parts.push(`${f.hitmen} Hitman${f.hitmen === 1 ? "" : "s"}`);
+  if (f.hitmen > 0) parts.push(`${f.hitmen} Hitm${f.hitmen === 1 ? "an" : "en"}`);
   if (f.thugs > 0) parts.push(`${f.thugs} Thug${f.thugs === 1 ? "" : "s"}`);
   if (f.bodyguards > 0) parts.push(`${f.bodyguards} Bodyguard${f.bodyguards === 1 ? "" : "s"}`);
   return parts.length ? parts.join(", ") : "None";
@@ -60,6 +61,8 @@ interface LiveActivityPanelProps {
   history: AttackHistoryEntry[];
   presence: PresenceView;
   syncStatus?: SyncStatus;
+  revengeExpiryByTarget?: Record<string, number>;
+  onRevenge?: (targetId: string) => void;
 }
 
 export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
@@ -67,6 +70,8 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
   history,
   presence,
   syncStatus = "local",
+  revengeExpiryByTarget,
+  onRevenge,
 }) => {
   const [filter, setFilter] = useState<AttackFilter>("all");
   const me = view.myEnterprise.id;
@@ -194,6 +199,31 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
                   <span>Attacker losses: {formatCasualties(e.attackerLosses)}</span>
                   <span>Defender losses: {formatCasualties(e.defenderLosses)}</span>
                 </div>
+                {mine !== "other" && (
+                  <RaidBreakdownCard
+                    opponentName={e.attackerId === me ? e.defenderName : e.attackerName}
+                    raid={{
+                      viewerRole: e.attackerId === me ? "attacker" : "defender",
+                      attackerWon: won,
+                      cashStolenStroops: e.usdcLootedStroops,
+                      attackerLosses: e.attackerLosses,
+                      defenderLosses: e.defenderLosses,
+                      attackerScoreDelta: e.attackerPointsDelta ?? 0n,
+                      defenderScoreDelta: e.defenderPointsDelta ?? 0n,
+                      revengeUsed: e.revengeUsed,
+                      revengeGrantedUntil:
+                        e.defenderId === me
+                          ? (revengeExpiryByTarget?.[e.attackerId] ?? e.revengeGrantedUntil ?? 0)
+                          : 0,
+                      nowSec: view.now,
+                    }}
+                    onRevenge={
+                      e.defenderId === me && onRevenge && (revengeExpiryByTarget?.[e.attackerId] ?? 0) > view.now
+                        ? () => onRevenge(e.attackerId)
+                        : undefined
+                    }
+                  />
+                )}
               </article>
             );
           })}

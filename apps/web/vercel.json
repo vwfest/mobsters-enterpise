@@ -48,7 +48,15 @@
       "destination": "/index.html"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/guide",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/risk",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/((?!api/|robots\\.txt$).*)",
       "destination": "/index.html"
     }
   ]

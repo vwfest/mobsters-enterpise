@@ -94,7 +94,8 @@ describe("Past Attacks battle log", () => {
     expect(top.defenderLosses).toEqual(res.outcome.defenderLosses);
     expect(top.timestamp).toBe(w.now);
 
-    // Hack: Crimson bodyguards vs Harbor
+    // Hack: Crimson bodyguards vs Harbor (after 1h cooldown)
+    w = advanceTime(w, 3600);
     res = attackEnterprise(w, CRIMSON, HARBOR, "hack", { hitmen: 0, thugs: 0, bodyguards: w.enterprises[CRIMSON].bodyguards });
     w = res.world;
     top = w.attackHistory![0];
@@ -124,6 +125,7 @@ describe("Past Attacks battle log", () => {
     const c = w.enterprises[CRIMSON];
     const b = attackEnterprise(w, CRIMSON, HARBOR, "invade_hq", { hitmen: c.hitmen, thugs: c.thugs, bodyguards: c.bodyguards });
     w = b.world; seen.add(w.attackHistory![0].outcome);
+    w = advanceTime(w, 3600);
     const hh = w.enterprises[HARBOR];
     const d = attackEnterprise(w, HARBOR, CRIMSON, "invade_hq", { hitmen: hh.hitmen, thugs: hh.thugs, bodyguards: hh.bodyguards });
     w = d.world; seen.add(w.attackHistory![0].outcome);
@@ -206,8 +208,9 @@ describe("Past Attacks battle log", () => {
 
   it("STRESS: 200+ raids keep the 100-entry cap, newest-first order, and exact USDC conservation", () => {
     let w = battleWorld();
+    w.roundEnd = w.now + 10_000_000;
     let raids = 0;
-    for (let i = 0; i < 1500 && raids <= 220; i++) {
+    for (let i = 0; i < 2000 && raids <= 220; i++) {
       w = advanceTime(w, 600);
       const attackerId = i % 2 === 0 ? CRIMSON : HARBOR;
       const defenderId = i % 3 === 0 ? BOT : attackerId === CRIMSON ? HARBOR : CRIMSON;

@@ -87,8 +87,8 @@ export const DemoProofDrawer: React.FC<DemoProofDrawerProps> = ({
               <button type="button" className="btn btn-ghost" onClick={() => onAdvanceTime(3600)}>
                 +1 hr
               </button>
-              <button type="button" className="btn btn-ghost" onClick={() => onAdvanceTime(86400)}>
-                +24h Drop Shields
+              <button type="button" className="btn btn-ghost" onClick={() => onAdvanceTime(43200)}>
+                +12h Drop Shields
               </button>
               <button type="button" className="btn btn-ghost" onClick={() => onAdvanceTime(259200)}>
                 End 72h Round

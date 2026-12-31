@@ -46,14 +46,14 @@ describe("home stats strip", () => {
     const ent = w.enterprises[w.activeProfileId];
     ent.turns = 321;
     ent.lockedCash = 7n * ONE_USDC;
-    ent.wins = 9;
+    ent.raidLootWon = 9n * ONE_USDC;
     const view = getFogOfWarView(w);
     const html = renderToStaticMarkup(<HomeStats view={view} />);
     expect(html).toContain("321/1,500");
     expect(html).toContain(formatUsdc(view.myUnlockedCash));
     expect(html).toContain("$7.00");
     expect(html).toContain('<dt>Defense</dt><dd class="emerald">' + view.myDefensePower.toLocaleString("en-US") + "</dd>");
-    expect(html).toContain('<dt>Kill Points</dt><dd class="crimson">9</dd>');
+    expect(html).toContain('<dt>Strategy Score</dt><dd class="crimson">9.00 pts</dd>');
     expect(html).toContain(RANK_TIER_SPECS[view.myRankTier].shortLabel);
   });
 });

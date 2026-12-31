@@ -33,6 +33,14 @@ export interface AttackHistoryEntry {
   usdcLootedStroops: bigint;
   attackerLosses: UnitForce;
   defenderLosses: UnitForce;
+  /** Optional v2 Strategy Score delta for the attacker (in stroop-equivalent points). */
+  attackerPointsDelta?: bigint;
+  /** Optional v2 Strategy Score delta for the defender (in stroop-equivalent points). */
+  defenderPointsDelta?: bigint;
+  /** Optional v2 12-hour Revenge expiry timestamp granted to defender. */
+  revengeGrantedUntil?: number;
+  /** Optional flag indicating this attack consumed a Revenge right. */
+  revengeUsed?: boolean;
 }
 
 export const HISTORY_METHOD_LABELS: Record<HistoryMethod, string> = {
@@ -143,6 +151,10 @@ export function buildAttackHistoryEntry(input: {
   attackerLosses: UnitForce;
   defenderLosses: UnitForce;
   sequence: number;
+  attackerPointsDelta?: bigint;
+  defenderPointsDelta?: bigint;
+  revengeGrantedUntil?: number;
+  revengeUsed?: boolean;
 }): AttackHistoryEntry {
   const { world, attacker, defender } = input;
   return {
@@ -159,6 +171,10 @@ export function buildAttackHistoryEntry(input: {
     usdcLootedStroops: input.usdcLootedStroops < 0n ? 0n : input.usdcLootedStroops,
     attackerLosses: { ...input.attackerLosses },
     defenderLosses: { ...input.defenderLosses },
+    ...(input.attackerPointsDelta !== undefined ? { attackerPointsDelta: input.attackerPointsDelta } : {}),
+    ...(input.defenderPointsDelta !== undefined ? { defenderPointsDelta: input.defenderPointsDelta } : {}),
+    ...(input.revengeGrantedUntil ? { revengeGrantedUntil: input.revengeGrantedUntil } : {}),
+    ...(input.revengeUsed ? { revengeUsed: true } : {}),
   };
 }
 

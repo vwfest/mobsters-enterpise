@@ -2,6 +2,7 @@ import { BoostName } from "./BoostName";
 import React, { useMemo, useState } from "react";
 import {
   ATTACK_METHOD_SPECS,
+  DEFAULT_MIN_SCOUT_FEE,
   formatDuration,
   formatUsdc,
   ONE_USDC,
@@ -29,9 +30,9 @@ interface TargetsPanelProps {
 }
 
 const SCOUT_PRESETS = [
-  { label: "$0.50 · 35%", fee: 5_000_000n },
-  { label: "$2.00 · 52% ★", fee: 2n * ONE_USDC },
-  { label: "$5.00 · 85%", fee: 5n * ONE_USDC },
+  { price: "$0.50", fee: 5_000_000n, star: false },
+  { price: "$2.00", fee: 2n * ONE_USDC, star: true },
+  { price: "$5.00", fee: 5n * ONE_USDC, star: false },
 ];
 
 export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAttack, presenceById, revengeExpiryByTarget }) => {
@@ -58,7 +59,10 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
   const previewAttackPower = computeAttackPower(recommendedForce);
   const totalCommitted =
     recommendedForce.hitmen + recommendedForce.thugs + recommendedForce.bodyguards;
-  const scoutChancePct = (computeScoutChanceBps(scoutFee) / 100).toFixed(0);
+  const targetTier = activeTarget ? activeTarget.publicInfo.rankTier : 1;
+  const scoutChancePct = (computeScoutChanceBps(scoutFee, DEFAULT_MIN_SCOUT_FEE, targetTier) / 100).toFixed(0);
+  const activeRevengeExpiry = activeTarget && revengeExpiryByTarget ? (revengeExpiryByTarget[activeTarget.publicInfo.id] ?? 0) : 0;
+  const activeRevengeReady = isRevengeActive(activeRevengeExpiry, view.now);
   const spec = ATTACK_METHOD_SPECS[method];
   const myRankSpec = RANK_TIER_SPECS[view.myRankTier];
   const activeTargetRank = activeTarget ? RANK_TIER_SPECS[activeTarget.publicInfo.rankTier] : null;
@@ -200,19 +204,24 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
               <div className="action-box-title">1. Send a Scout</div>
               <div className="card-sub" style={{ marginBottom: 10 }}>
                 <strong>0 turns, keeps your shield.</strong> If caught, {activeTarget.publicInfo.name} gets your entire scout fee.
+                {targetTier > 1 ? ` Tier ${targetTier} target lowers scout odds by ${(targetTier - 1) * 5}% (min 15%).` : ""}
               </div>
 
               <div className="preset-row" style={{ marginBottom: 10 }}>
-                {SCOUT_PRESETS.map((p) => (
-                  <button
-                    key={p.label}
-                    type="button"
-                    className={`preset-btn ${scoutFee === p.fee ? "selected" : ""}`}
-                    onClick={() => setScoutFee(p.fee)}
-                  >
-                    {p.label}
-                  </button>
-                ))}
+                {SCOUT_PRESETS.map((p) => {
+                  const pct = (computeScoutChanceBps(p.fee, DEFAULT_MIN_SCOUT_FEE, targetTier) / 100).toFixed(0);
+                  const label = `${p.price} · ${pct}%${p.star ? " ★" : ""}`;
+                  return (
+                    <button
+                      key={p.price}
+                      type="button"
+                      className={`preset-btn ${scoutFee === p.fee ? "selected" : ""}`}
+                      onClick={() => setScoutFee(p.fee)}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
 
               <button
@@ -283,13 +292,14 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 disabled={
                   roundEnded ||
                   ent.settled ||
-                  activeTarget.protectionActive ||
-                  !activeTarget.canRaidByRank ||
+                  (!activeRevengeReady && (activeTarget.protectionActive || !activeTarget.canRaidByRank)) ||
                   totalCommitted === 0
                 }
                 onClick={() => onAttack(activeTarget.publicInfo.id, method, recommendedForce)}
               >
-                {activeTarget.protectionActive
+                {activeRevengeReady
+                  ? `Launch Revenge (${formatDuration(revengeRemainingSecs(activeRevengeExpiry, view.now))} left)`
+                  : activeTarget.protectionActive
                   ? "Target Protected (12h Shield Active)"
                   : !activeTarget.canRaidByRank
                   ? "Protected by Rank (More Than 1 Tier Below You)"

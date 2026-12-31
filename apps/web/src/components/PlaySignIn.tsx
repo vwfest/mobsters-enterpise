@@ -29,7 +29,7 @@ export const PlaySignIn: React.FC<{
             {freighterBusy ? "Waiting for Freighter…" : "Connect Freighter wallet"}
           </button>
         )}
-        <button type="button" className="btn" onClick={onGoogleSignIn} disabled={!googleEnabled} data-testid="signin-google">
+        <button type="button" className="btn btn-google" onClick={onGoogleSignIn} disabled={!googleEnabled} data-testid="signin-google">
           Sign in with Google
         </button>
       </div>

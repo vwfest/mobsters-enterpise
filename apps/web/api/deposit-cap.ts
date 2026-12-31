@@ -198,3 +198,5 @@ export function createDepositCapHandler(deps: AuthDeps = {}) {
     }
   };
 }
+
+export default createDepositCapHandler();

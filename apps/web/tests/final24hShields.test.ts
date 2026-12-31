@@ -34,7 +34,7 @@ describe("final 24h: shields are down", () => {
     // b joined at 30h, so its shield lasts until 54h, past the 48h window start.
     w.enterprises[b].protectionUntil = w.roundStart + 54 * 3600;
     w.now = start - 1;
-    expect(() => attackEnterprise(w, a, b, "drive_by", { hitmen: 0, thugs: 2, bodyguards: 0 })).toThrow(/24-hour protection/);
+    expect(() => attackEnterprise(w, a, b, "drive_by", { hitmen: 0, thugs: 2, bodyguards: 0 })).toThrow(/12-hour protection/);
     const view = getFogOfWarView(w, a);
     expect(view.finalShieldsDown).toBe(false);
     expect(view.directory.find((d) => d.publicInfo.id === b)?.protectionActive).toBe(true);
@@ -54,7 +54,7 @@ describe("final 24h: shields are down", () => {
     w.now = start - 1;
     const early = createProfile(w, "Early Bird", 50n * U);
     const earlyId = early.enterpriseOrder[early.enterpriseOrder.length - 1];
-    expect(early.enterprises[earlyId].protectionUntil).toBe(start - 1 + FINAL_SHIELDS_DOWN_SECS);
+    expect(early.enterprises[earlyId].protectionUntil).toBe(start - 1 + 43_200);
     early.now = start;
     const late = createProfile(early, "Late Arrival", 50n * U);
     const lateId = late.enterpriseOrder[late.enterpriseOrder.length - 1];
@@ -87,7 +87,7 @@ describe("final 24h: shields are down", () => {
       try {
         attackEnterprise(w, a, b, "drive_by", { hitmen: 0, thugs: 2, bodyguards: 0 });
       } catch (e) {
-        blocked = /24-hour protection/.test(String((e as Error).message));
+        blocked = /12-hour protection/.test(String((e as Error).message));
       }
       expect(blocked).toBe(shieldActive && !inWindow);
       const view = getFogOfWarView(w, a);

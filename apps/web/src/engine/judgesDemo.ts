@@ -55,7 +55,7 @@ export function judgesAdapter(store: JudgesStorage = browserStorage()): JudgesSt
 }
 
 export function createJudgesWorld(nowMs: number = Date.now()): GameWorld {
-  let w = createInitialWorld(Math.floor(nowMs / 1000));
+  let w = createInitialWorld(Math.floor(nowMs / 1000), { seedHistory: false });
   const crimson = "ent_crimson_cartel";
   const harbor = "ent_harbor_syndicate";
   w = depositCash(w, crimson, 400n * ONE_USDC);

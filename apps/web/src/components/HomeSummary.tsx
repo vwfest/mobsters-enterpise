@@ -2,6 +2,7 @@ import React from "react";
 import { RoundHeader } from "./RoundHeader";
 import { formatUsdc, MAX_TURNS, RANK_TIER_SPECS } from "../engine/constants";
 import { formatCooldown, type FogOfWarView } from "../engine/gameEngine";
+import { formatStrategyScore } from "../engine/v2Rules";
 
 export const HomeJackpot: React.FC<{ view: FogOfWarView; pending?: boolean }> = ({ view, pending }) => (
   <section className="home-jackpot" aria-label="City jackpots" data-testid="home-jackpot">
@@ -26,7 +27,7 @@ export const HomeStats: React.FC<{ view: FogOfWarView; pending?: boolean }> = ({
     { label: "Cash on Hand", value: pending ? "—" : formatUsdc(view.myUnlockedCash), title: "Unlocked test USDC", tone: "emerald" },
     { label: "Locked Cash", value: pending ? "—" : formatUsdc(ent.lockedCash), title: "Total vault: " + formatUsdc(ent.cash) + " test USDC", tone: "gold" },
     { label: "Defense", value: pending ? "—" : view.myDefensePower.toLocaleString("en-US"), title: "Your defense power", tone: "emerald" },
-    { label: "Kill Points", value: pending ? "—" : ent.wins.toLocaleString("en-US"), title: "One point per battle won", tone: "crimson" },
+    { label: "Strategy Score", value: pending ? "—" : formatStrategyScore(view.myStrategyScore ?? 0n), title: "Net raid loot + power-weighted combat bonuses (spending earns 0)", tone: "crimson" },
     { label: "Rank", value: pending ? "—" : rank.shortLabel, title: "Tier " + rank.tier + " · " + rank.name, tone: "gold" },
   ];
   return (
