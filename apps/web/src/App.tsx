@@ -34,6 +34,7 @@ import {
   fetchCustodialStatus,
 } from "./engine/custodialClient";
 import { chainHireView, chainMaxHire } from "./engine/maxHire";
+import { walletAction } from "./engine/walletAction";
 import { applyLiveRivals, liveRivalTarget, parseLiveRivals, type LiveRival } from "./engine/liveRivals";
 import { parseLiveFeed } from "./engine/liveFeed";
 import { useChainHire } from "./engine/chainHireStore";
@@ -1297,8 +1298,52 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                   pushToast("danger", "Rival unavailable", "Refresh the Rivals list and choose again.");
                   return;
                 }
-                if (liveScout && liveReadyRef.current) {
-                  pushToast("danger", "Scouting coming soon", "Live Freighter scouting is not available yet.");
+                if (liveScout && liveReadyRef.current && scoutTarget) {
+                  const address = wallet.publicKey;
+                  if (!address || wallet.mode !== "freighter") {
+                    pushToast("danger", "Freighter Required", "Connect and verify Freighter to scout on Testnet.");
+                    return;
+                  }
+                  const identity = actionIdentity.current;
+                  const epoch = chainHire.beginAction();
+                  let result;
+                  try {
+                    result = await walletAction("scout_enterprise", { target_id: scoutTarget, fee_usdc: fee.toString() }, address);
+                  } finally {
+                    void chainHire.refresh(epoch);
+                  }
+                  if (!result.ok) {
+                    pushToast("danger", "Testnet Action Failed", result.error ?? "Please try again.");
+                    return;
+                  }
+                  let latest: LiveRival[] | null = null;
+                  for (let attempt = 0; attempt < (result.pending ? 3 : 1); attempt++) {
+                    if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, 1500));
+                    try {
+                      const r = await fetch("/api/auth?rivals=1", { credentials: "same-origin", cache: "no-store" });
+                      const d = r.ok ? await r.json() as { rivals?: unknown } : null;
+                      latest = parseLiveRivals(d?.rivals);
+                    } catch {
+                      latest = null;
+                    }
+                    if (latest?.find((r) => r.id === scoutTarget)?.intel) break;
+                  }
+                  if (identity !== actionIdentity.current) return;
+                  rivalsRevision.current++;
+                  if (latest) {
+                    setLiveRivals(latest);
+                    setRivalsIdentity(identity);
+                  }
+                  const intel = latest?.find((r) => r.id === scoutTarget)?.intel;
+                  if (result.scout?.success === false) {
+                    pushToast("danger", "Scout Caught!", "Full fee (" + formatUsdc(fee) + ") transferred to target. No new intel revealed.");
+                  } else if (result.scout?.success && result.scout.defensePower !== undefined && result.scout.cash !== undefined) {
+                    pushToast("success", "Scout Succeeded!", "Intel revealed: DEF " + result.scout.defensePower + " · Vault " + formatUsdc(BigInt(result.scout.cash)) + ".");
+                  } else if (intel && !result.pending && !result.scout) {
+                    pushToast("success", "Scout completed", "Latest intel: DEF " + intel.defensePower + " · Vault " + formatUsdc(BigInt(intel.cash)) + ".");
+                  } else {
+                    pushToast("gold", "Scout submitted", "Intel is not available yet. The Rivals list will refresh automatically.");
+                  }
                   return;
                 }
                 if (liveScout && scoutTarget && !judges && ((google.signedIn && !account.authenticated) || custodialLiveRef.current)) {
@@ -1373,7 +1418,31 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                 const current = syncRealTime(worldRef.current, Date.now());
                 const attackTarget = liveDisplayRef.current ? liveRivalTarget(hireViewRef.current, targetId) : null;
                 if (liveDisplayRef.current && liveReadyRef.current) {
-                  pushToast("danger", "Raids coming soon", "Live Freighter raids are not available yet. No practice raid was run.");
+                  if (!attackTarget) {
+                    pushToast("danger", "Rival unavailable", "Refresh the Rivals list and choose again.");
+                    return;
+                  }
+                  const address = wallet.publicKey;
+                  if (!address || wallet.mode !== "freighter") {
+                    pushToast("danger", "Freighter Required", "Connect and verify Freighter to raid on Testnet.");
+                    return;
+                  }
+                  const epoch = chainHire.beginAction();
+                  let result;
+                  try {
+                    result = await walletAction("attack", {
+                      defender_id: attackTarget,
+                      method: METHOD_TO_CHAIN[method],
+                      sent_units: { hitmen: force.hitmen, thugs: force.thugs, bodyguards: force.bodyguards },
+                    }, address);
+                  } finally {
+                    void chainHire.refresh(epoch);
+                  }
+                  if (!result.ok) {
+                    pushToast("danger", "Testnet Action Failed", result.error ?? "Please try again.");
+                    return;
+                  }
+                  pushToast("success", result.pending ? "Raid submitted" : "Raid confirmed", "Check the attack feed for the outcome. Your on-chain syndicate is refreshing.");
                   return;
                 }
                 if (liveDisplayRef.current && !attackTarget) {
@@ -1388,10 +1457,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                   }))
                 )
                   return;
-                if (liveDisplayRef.current && liveReadyRef.current) {
-                  pushToast("danger", "Raids coming soon", "Live Freighter raids are not available yet. No practice raid was run.");
-                  return;
-                }
+                if (liveDisplayRef.current && liveReadyRef.current) return; // Freighter raids are handled above; never run the practice engine.
                 if (liveDisplayRef.current && !liveReadyRef.current) {
                   pushToast("success", "Raid submitted", "Refreshing your on-chain syndicate.");
                   void chainHire.refresh();
