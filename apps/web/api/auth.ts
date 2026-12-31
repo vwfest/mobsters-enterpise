@@ -34,7 +34,9 @@ import {
   type AuthEnv,
 } from "./_lib/auth.js";
 import { sbInsert, sbPatchReturning, sbSelect, usernameForWallet } from "./_lib/store.js";
-import { readHireState } from "./_lib/hireState.js";
+import { readHireState, readPublicRivals } from "./_lib/hireState.js";
+import { readGoogleSession } from "./_lib/googleJwt.js";
+import { loadCustodial } from "./_lib/custody.js";
 
 export const NONCE_TTL_MS = 5 * 60_000;
 const NONCE_LIMIT_PER_MIN = 10;
@@ -89,6 +91,39 @@ export function createAuthHandler(deps: AuthDeps = {}) {
       }
       if (!config) return sendJson(res, 200, { configured: false, authenticated: false });
       const session = await readSession(req, env, now());
+      const rivalsQ = req.query?.rivals ?? (req.url ? new URL(req.url, "http://localhost").searchParams.get("rivals") : null);
+      if (rivalsQ === "1") {
+        try {
+          let viewer: string | null = session?.w ?? null;
+          if (!viewer && config) {
+            const sub = await readGoogleSession(req, env, now());
+            if (sub) {
+              const row = await loadCustodial(fetchImpl, config, sub);
+              viewer = row?.public_key ?? null;
+            }
+          }
+          if (!viewer) return sendJson(res, 200, { rivals: null });
+          const rpc = async (_f: typeof fetch, method: string, params: unknown) => {
+            if (method !== "simulateTransaction") return null;
+            const res = await fetchImpl("https://soroban-testnet.stellar.org", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+            });
+            if (!res.ok) return null;
+            const data = (await res.json()) as { result?: Record<string, unknown> };
+            return data.result ?? null;
+          };
+          const acc = await fetchImpl("https://horizon-testnet.stellar.org/accounts/" + viewer, { headers: { Accept: "application/json" } });
+          if (!acc.ok) return sendJson(res, 200, { rivals: null });
+          const d = (await acc.json()) as { sequence?: unknown };
+          if (typeof d.sequence !== "string" || !/^[0-9]{1,20}$/.test(d.sequence)) return sendJson(res, 200, { rivals: null });
+          const listed = await readPublicRivals(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now());
+          return sendJson(res, 200, { rivals: listed?.rivals ?? null, round_end: listed?.roundEnd ?? null, now: listed?.now ?? null });
+        } catch {
+          return sendJson(res, 200, { rivals: null });
+        }
+      }
       const live = req.query?.live ?? (req.url ? new URL(req.url, "http://localhost").searchParams.get("live") : null);
       if (live === "1") {
         if (!session) return sendJson(res, 200, { hire_state: null });

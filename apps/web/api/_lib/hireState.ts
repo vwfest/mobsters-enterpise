@@ -4,7 +4,7 @@ import {
 } from "./txGuard.js";
 
 type Rpc = (fetchImpl: typeof fetch, method: string, params: unknown) => Promise<Record<string, unknown> | null>;
-type Value = number | bigint | boolean | string | Uint8Array | Map<string, Value>;
+type Value = number | bigint | boolean | string | Uint8Array | Map<string, Value> | Value[];
 
 class Reader {
   pos = 0;
@@ -62,6 +62,14 @@ function read(r: Reader, depth = 0): Value {
     }
     case 14:
     case 15: return new TextDecoder().decode(r.bytes());
+    case 16: {
+      if (r.u32() !== 1) throw new Error("vec");
+      const n = r.u32();
+      if (n > 500) throw new Error("big vec");
+      const arr: Value[] = [];
+      for (let i = 0; i < n; i++) arr.push(read(r, depth + 1));
+      return arr;
+    }
     case 17: {
       if (r.u32() !== 1) throw new Error("map");
       const n = r.u32();
@@ -212,4 +220,82 @@ export async function readHireState(
   } catch {
     return null;
   }
+}
+
+export interface PublicRival {
+  id: string;
+  name: string;
+  rankTier: number;
+  protectionUntil: number;
+  wins: number;
+  losses: number;
+  settled: boolean;
+  shielded: boolean;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+/** Public syndicate list. Owner addresses are used only to drop the viewer and are never returned. */
+export async function readPublicRivals(
+  fetchImpl: typeof fetch,
+  rpc: Rpc,
+  viewerPublicKey: string,
+  sequence: bigint,
+  nowMs: number,
+) {
+  const viewer = decodeAccountId(viewerPublicKey);
+  if (!viewer) return null;
+  const nowSec = Math.floor(nowMs / 1000);
+  const base = { sourcePublicKey: viewerPublicKey, sequence, networkPassphrase: TESTNET_PASSPHRASE, nowSec, maxTimeSec: nowSec + 60 };
+  const [listSim, cfgSim] = await Promise.all([
+    rpc(fetchImpl, "simulateTransaction", { transaction: buildInvokeTransaction({ ...base, action: { fn: "list_enterprises", args: [] } }) }),
+    rpc(fetchImpl, "simulateTransaction", { transaction: buildInvokeTransaction({ ...base, action: { fn: "get_config", args: [] } }) }),
+  ]);
+  if (!listSim || typeof listSim.error === "string" || !Array.isArray(listSim.results)) return null;
+  const first = listSim.results[0] as Record<string, unknown> | undefined;
+  if (typeof first?.xdr !== "string") return null;
+  let list: Value;
+  try {
+    const bytes = b64ToBytes(first.xdr);
+    if (!bytes) return null;
+    const r = new Reader(bytes);
+    list = read(r);
+    if (r.pos !== bytes.length) return null;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(list)) return null;
+  const cfg = resultMap(cfgSim);
+  if (!cfg) return null;
+  const roundEnd = cfg.get("round_end");
+  if (typeof roundEnd !== "number") return null;
+  const rivals: PublicRival[] = [];
+  let i = 0;
+  for (const item of list) {
+    if (!(item instanceof Map)) return null;
+    const owner = item.get("owner");
+    const name = item.get("name");
+    const rankTier = item.get("rank_tier");
+    const protectionUntil = item.get("protection_until");
+    const wins = item.get("wins");
+    const losses = item.get("losses");
+    const settled = item.get("settled");
+    if (!(owner instanceof Uint8Array) || typeof name !== "string" || typeof rankTier !== "number" || typeof protectionUntil !== "number" || typeof wins !== "number" || typeof losses !== "number" || typeof settled !== "boolean") return null;
+    i++;
+    if (sameBytes(owner, viewer)) continue;
+    const shielded = nowSec < protectionUntil && nowSec < roundEnd - 86400;
+    rivals.push({
+      id: "chain-" + i,
+      name: name.slice(0, 64),
+      rankTier,
+      protectionUntil,
+      wins,
+      losses,
+      settled,
+      shielded,
+    });
+  }
+  return { rivals, roundEnd, now: nowSec };
 }

@@ -34,6 +34,7 @@ import {
   fetchCustodialStatus,
 } from "./engine/custodialClient";
 import { chainHireView, chainMaxHire } from "./engine/maxHire";
+import { applyLiveRivals, parseLiveRivals, type LiveRival } from "./engine/liveRivals";
 import { useChainHire } from "./engine/chainHireStore";
 import { UNIT_SPECS } from "./engine/constants";
 import {
@@ -84,6 +85,7 @@ import {
   withdrawCash,
   computeRankTier,
   type GameWorld,
+  type FogOfWarView,
   type UnitForce,
 } from "./engine/gameEngine";
 import {
@@ -191,6 +193,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const liveReady = account.authenticated && Boolean(account.username);
   const liveReadyRef = useRef(liveReady);
   const liveDisplayRef = useRef(false);
+  const hireViewRef = useRef<FogOfWarView | null>(null);
   const [google, setGoogle] = useState<GoogleState>(GOOGLE_SIGNED_OUT);
   const [googleMsg, setGoogleMsg] = useState<string | null>(null);
   const [custodialLive, setCustodialLive] = useState(false);
@@ -396,11 +399,35 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const walletLive = !judges && liveReady && !google.signedIn;
   const chainHireEnabled = !judges && ((google.signedIn && !account.authenticated) || custodialLiveRef.current || walletLive);
   const chainHire = useChainHire(chainHireEnabled ? (walletLive ? "wallet:" + (account.username ?? "") : "google:" + (google.username ?? "")) : null, walletLive);
-  const hireView = useMemo(
+  const hireViewBase = useMemo(
     () => chainHire.enabled
       ? chainHireView(view, chainHire.state, (performance.now() - chainHire.receivedAt) / 1000)
       : view,
     [view, chainHire]
+  );
+  const [liveRivals, setLiveRivals] = useState<LiveRival[] | null>(null);
+  useEffect(() => {
+    if (!chainHire.enabled) {
+      setLiveRivals(null);
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/auth?rivals=1", { credentials: "same-origin", cache: "no-store" });
+        const d = r.ok ? await r.json() as { rivals?: unknown } : null;
+        if (!cancelled) setLiveRivals(parseLiveRivals(d?.rivals));
+      } catch {
+        if (!cancelled) setLiveRivals(null);
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void load(); }, 30_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [chainHire.enabled, chainHire.state?.roundId]);
+  const hireView = useMemo(
+    () => chainHire.enabled ? applyLiveRivals(hireViewBase, liveRivals) : hireViewBase,
+    [chainHire.enabled, hireViewBase, liveRivals]
   );
   const presence = useMemo(() => {
     const localView = buildPresenceView(world, prunePresence(presenceBeats, world), presenceNowMs);
@@ -423,6 +450,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   }, [presence]);
 
   liveDisplayRef.current = chainHire.enabled;
+  hireViewRef.current = hireView;
   const raidAlerts = useMemo(() => collectRaidAlerts({
     mode: judges ? "judges" : "play",
     world: chainHire.enabled ? { ...world, attackHistory: [] } : world,
@@ -1231,7 +1259,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             onScout={(targetId: string, fee: bigint) =>
               runAction(async () => {
                 const current = syncRealTime(worldRef.current, Date.now());
-                const tName = current.enterprises[targetId]?.name ?? "";
+                const tName = liveDisplayRef.current ? (hireViewRef.current?.directory.find((d) => d.publicInfo.id === targetId)?.publicInfo.name ?? "") : (current.enterprises[targetId]?.name ?? "");
                 if (!(await custodialGate("scout_enterprise", { target_username: tName, fee_usdc: fee.toString() }))) return;
                 const res = scoutEnterprise(current, current.activeProfileId, targetId, fee);
                 worldRef.current = res.world;
@@ -1255,7 +1283,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             onAttack={(targetId: string, method: AttackMethod, force: UnitForce) =>
               runAction(async () => {
                 const current = syncRealTime(worldRef.current, Date.now());
-                const dName = current.enterprises[targetId]?.name ?? "";
+                const dName = liveDisplayRef.current ? (hireViewRef.current?.directory.find((d) => d.publicInfo.id === targetId)?.publicInfo.name ?? "") : (current.enterprises[targetId]?.name ?? "");
                 if (
                   !(await custodialGate("attack", {
                     defender_username: dName,

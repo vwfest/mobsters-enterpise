@@ -292,7 +292,7 @@ export function validateAction(owner: string, body: unknown): Validation {
 export interface BuildInput {
   sourcePublicKey: string;
   sequence: bigint; // current account sequence; tx uses sequence + 1
-  action: (ValidatedAction | { fn: "get_config"; args: [] }) & { enumKind?: "unit" | "bounty" | "method" };
+  action: (ValidatedAction | { fn: "get_config" | "list_enterprises"; args: [] }) & { enumKind?: "unit" | "bounty" | "method" };
   networkPassphrase: string;
   nowSec: number;
   /** SorobanTransactionData XDR (base64) from simulation; omitted for the simulation request. */
@@ -342,7 +342,7 @@ export function buildInvokeTransaction(input: BuildInput): string {
   const contract = decodeContractId(GAME_CONTRACT);
   if (!contract || !ALLOWED_CONTRACTS.includes(GAME_CONTRACT)) throw new Error("contract not allowed");
   // get_config can be built for read-only simulation, but cannot be requested by clients or signed.
-  if (!(ALLOWED_FUNCTIONS as readonly string[]).includes(input.action.fn) && input.action.fn !== "get_config") throw new Error("function not allowed");
+  if (!(ALLOWED_FUNCTIONS as readonly string[]).includes(input.action.fn) && input.action.fn !== "get_config" && input.action.fn !== "list_enterprises") throw new Error("function not allowed");
   const w = new Writer();
   w.u32(2); // ENVELOPE_TYPE_TX
   w.u32(0); // KEY_TYPE_ED25519
