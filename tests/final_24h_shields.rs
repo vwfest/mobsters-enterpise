@@ -37,8 +37,8 @@ fn try_drive_by(
 fn test_final_24h_boundary_exact_seconds() {
     let h = Harness::new();
     let attacker = h.create_player("Raider", 500 * ONE_USDC);
-    // Defender joins at 30h, so its 24h shield runs until 54h, past the 48h window start.
-    h.advance_secs(30 * 3600);
+    // Defender joins at 40h (round_end - 32h), so its 12h shield is capped at round_end - 24h (48h).
+    h.advance_secs(40 * 3600);
     let defender = h.create_player("Late Joiner", 100 * ONE_USDC);
     h.hire(&attacker, UnitType::Thug, 5);
     let round_end = h.client.get_config().round_end;
@@ -60,9 +60,10 @@ fn test_final_24h_boundary_exact_seconds() {
     h.advance_secs(1);
     assert_eq!(h.env.ledger().timestamp(), window_start);
     assert!(final_shields_down(h.env.ledger().timestamp(), round_end));
-    assert!(
-        h.client.get_my_enterprise(&defender).protection_until > h.env.ledger().timestamp(),
-        "stored shield timestamp is still in the future, but must be ignored"
+    assert_eq!(
+        h.client.get_my_enterprise(&defender).protection_until,
+        window_start,
+        "shield_end = min(join + 12h, round_end - 24h) ends right at window_start"
     );
     assert!(try_drive_by(&h, &attacker, &defender, 3).is_ok());
     h.assert_strict_solvency();
@@ -79,10 +80,9 @@ fn test_creation_inside_final_24h_gets_no_shield() {
 
     h.advance_secs(window_start - 1 - start);
     let before = h.create_player("Just In Time", 100 * ONE_USDC);
-    let t = h.env.ledger().timestamp();
     assert_eq!(
         h.client.get_my_enterprise(&before).protection_until,
-        t + PROTECTION_DURATION_SECS
+        window_start
     );
 
     h.advance_secs(1);
@@ -128,20 +128,18 @@ fn test_late_joiner_can_be_raided_immediately() {
 #[test]
 fn test_attacker_forfeit_inside_final_24h() {
     let h = Harness::new();
-    // Shielded attacker joins at 40h -> shield until 64h.
-    h.advance_secs(40 * 3600);
-    let shielded = h.create_player("Shielded Raider", 500 * ONE_USDC);
+    // Target joins early so its 12h shield expires before shielded attacker joins at 20h (shield until 32h).
     let target = h.create_player("Target", 100 * ONE_USDC);
+    h.advance_secs(20 * 3600);
+    let shielded = h.create_player("Shielded Raider", 500 * ONE_USDC);
     h.hire(&shielded, UnitType::Thug, 5);
-    let round_end = h.client.get_config().round_end;
-    let now = h.env.ledger().timestamp();
-    h.advance_secs(round_end - FINAL_SHIELDS_DOWN_SECS + 3600 - now);
-    assert!(h.client.get_my_enterprise(&shielded).protection_until > h.env.ledger().timestamp());
+    let attack_ts = h.env.ledger().timestamp();
+    assert!(h.client.get_my_enterprise(&shielded).protection_until > attack_ts);
 
     let (m, f) = drive_by(3);
     let out = h.client.attack(&shielded, &target, &m, &f);
-    assert!(out.protection_forfeited, "stored shield is forfeited by attacking");
-    assert_eq!(h.client.get_my_enterprise(&shielded).protection_until, 0);
+    assert!(out.protection_forfeited, "shield is forfeited immediately by attacking");
+    assert_eq!(h.client.get_my_enterprise(&shielded).protection_until, attack_ts);
     h.assert_strict_solvency();
 }
 
@@ -242,7 +240,7 @@ fn test_round_end_and_rollover_reset_shields() {
 
     // ...and drop again in round 2's own final 24h, even though b joined late enough to still hold a shield.
     let r2_end = r2.round_end;
-    h.advance_secs(30 * 3600);
+    h.advance_secs(40 * 3600);
     let c = h.create_player("Charlie II", 100 * ONE_USDC);
     let now = h.env.ledger().timestamp();
     h.advance_secs(r2_end - FINAL_SHIELDS_DOWN_SECS - 1 - now);
@@ -280,7 +278,7 @@ fn fuzz_final_24h_time_boundaries() {
         if final_shields_down(joined, round_end) {
             assert_eq!(stored, joined, "late join must get no shield (iter {})", i);
         } else {
-            assert_eq!(stored, joined + PROTECTION_DURATION_SECS);
+            assert_eq!(stored, (joined + PROTECTION_DURATION_SECS).min(window_start));
         }
 
         let attacker = h.create_player("Attacker", 500 * ONE_USDC);

@@ -32,7 +32,7 @@ pub enum Error {
     InsufficientBountyPool = 11,
     /// Player attempted to attack their own enterprise.
     SelfAttackNotAllowed = 12,
-    /// Defender is still within their 24-hour new-enterprise protection window.
+    /// Defender is still within their 12-hour new-enterprise protection window.
     TargetProtected = 13,
     /// Attack force is empty (zero units sent).
     NoUnitsSent = 14,
@@ -41,7 +41,7 @@ pub enum Error {
     InvalidUnitMix = 15,
     /// Attacker attempted to commit more units than they currently own.
     InsufficientUnits = 16,
-    /// Current 72-hour round has already ended; gameplay actions are closed.
+    /// Current round has already ended; gameplay actions are closed.
     RoundEnded = 17,
     /// Round has not ended yet; settlement or starting a new round is premature.
     RoundStillActive = 18,
@@ -65,4 +65,18 @@ pub enum Error {
     RankGapTooLarge = 27,
     /// Enterprise already claimed a bounty within the last 24 hours (shared across reward types).
     BountyCooldownActive = 28,
+    /// Attacker already raided this target within the 1-hour per-target cooldown window.
+    AttackCooldownActive = 29,
+    /// Initial enterprise deposit is below the anti-Sybil minimum deposit.
+    DepositBelowMinimum = 30,
+    /// Round jackpot has not been finalized yet.
+    JackpotNotFinalized = 31,
+    /// Caller is not a winning player for the requested round's jackpot.
+    NotJackpotWinner = 32,
+    /// Winner has already claimed their jackpot share for this round.
+    JackpotAlreadyClaimed = 33,
+    /// Developer fee for this round has already been claimed.
+    DevFeeAlreadyClaimed = 34,
+    /// Configured round duration is below the minimum allowed duration.
+    InvalidRoundDuration = 35,
 }

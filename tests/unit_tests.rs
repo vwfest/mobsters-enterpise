@@ -203,6 +203,7 @@ fn test_three_attack_methods_loot_and_casualties() {
     assert_eq!(out_db.attacker_losses.thugs, 2); // 10% of 20
     assert_eq!(out_db.defender_losses.thugs, 1); // ceil(10 * 5 / 100) = 1
 
+    h.advance_secs(mobsters_enterpise::types::ATTACK_PAIR_COOLDOWN_SECS);
     // 2) Hack (Bodyguards only): 20 Bodyguards (ATK 40) vs 9 Thugs (DEF 45) -> Defender holds!
     let out_hack_lose = h.client.attack(
         &alice,
@@ -225,6 +226,7 @@ fn test_three_attack_methods_loot_and_casualties() {
     // Hire 9 more Bodyguards so Alice has 25 Bodyguards (ATK 50) vs Bob's 8 Thugs (DEF 40) -> Hack wins!
     // Power stays 25*12 + 18*10 = 480 (Tier 2).
     h.hire(&alice, UnitType::Bodyguard, 9);
+    h.advance_secs(mobsters_enterpise::types::ATTACK_PAIR_COOLDOWN_SECS);
     let bob_pre_hack = h.client.get_my_enterprise(&bob);
     let out_hack_win = h.client.attack(
         &alice,
@@ -243,6 +245,7 @@ fn test_three_attack_methods_loot_and_casualties() {
     // 3) Invade HQ (any mix): hire 10 Hitmen (power = 20*12 + 18*10 + 10*12 = 540, still Tier 2)
     // and send 10 Hitmen + 10 Thugs (ATK 150) vs Bob -> 15% loot, 35% atk loss, 25% def loss
     h.hire(&alice, UnitType::Hitman, 10);
+    h.advance_secs(mobsters_enterpise::types::ATTACK_PAIR_COOLDOWN_SECS);
     let bob_pre_inv = h.client.get_my_enterprise(&bob);
     let out_inv = h.client.attack(
         &alice,
@@ -292,7 +295,7 @@ fn test_protection_forfeit_when_attacker_strikes_early() {
     assert!(out.protection_forfeited);
 
     let alice_after = h.client.get_my_enterprise(&alice);
-    assert_eq!(alice_after.protection_until, 0);
+    assert_eq!(alice_after.protection_until, h.env.ledger().timestamp());
 
     // Bob can now immediately counter-attack Alice!
     h.hire(&bob, UnitType::Hitman, 5);
@@ -369,6 +372,7 @@ fn test_bot_thief_scaling_gradual_rebuild_and_wipeout_jackpot() {
         let hunter_before_final = h.client.get_my_enterprise(&hunter).cash;
         let bot_cash_before_final = h.client.get_my_enterprise(&h.bot_thief).cash;
 
+        h.advance_secs(mobsters_enterpise::types::ATTACK_PAIR_COOLDOWN_SECS);
         let out = h.client.attack(
             &hunter,
             &h.bot_thief,

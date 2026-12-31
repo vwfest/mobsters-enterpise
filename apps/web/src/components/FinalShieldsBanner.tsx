@@ -32,7 +32,7 @@ export const FinalShieldsBanner = memo(function FinalShieldsBanner({ view }: Fin
   return (
     <div className="final-shields-banner" role="status" data-testid="final-shields-banner">
       <ShieldArt size={16} />
-      <strong>Final 24h: shields are down</strong>
+      <strong>Final 24h: protection is off for everyone</strong>
       <span className="final-shields-detail">
         Anyone can be raided. Syndicate Rank protection still applies.
       </span>

@@ -20,6 +20,8 @@ fn test_double_initialize_rejected() {
             &h.usdc_id,
             &h.bot_thief,
             &String::from_str(&h.env, "Dup"),
+            &h.dev_fee,
+            &None,
         )
         .unwrap_err()
         .unwrap();
@@ -39,7 +41,8 @@ fn test_unauthorized_call_rejected_without_auth() {
     let client = MobstersEnterpiseContractClient::new(&env, &cid);
 
     // Must panic with HostError(Auth, InvalidAction) because admin did not authorize
-    client.initialize(&admin, &usdc, &bot, &String::from_str(&env, "Syndicate"));
+    let dev = Address::generate(&env);
+    client.initialize(&admin, &usdc, &bot, &String::from_str(&env, "Syndicate"), &dev, &None);
 }
 
 #[test]
@@ -366,7 +369,8 @@ fn test_dust_1_stroop_balance_and_extreme_timestamp_jump() {
     let h = Harness::new();
     let alice = h.create_player("Dust Raider", 10 * ONE_USDC);
     // Bob deposits literally 1 stroop (0.0000001 USDC)
-    let bob = h.create_player("One Stroop", 1);
+    let bob = h.create_player("One Stroop", ONE_USDC);
+    h.client.withdraw_cash(&bob, &(ONE_USDC - 1));
 
     h.advance_secs(PROTECTION_DURATION_SECS + 10);
     h.hire(&alice, UnitType::Hitman, 2);
@@ -389,7 +393,7 @@ fn test_dust_1_stroop_balance_and_extreme_timestamp_jump() {
     // Extreme timestamp jump (100 years) -> settles cleanly without arithmetic overflow
     h.advance_secs(100 * 365 * 86_400);
     assert_eq!(h.client.settle_player(&bob), 1);
-    assert_eq!(h.token().balance(&bob), 1);
+    assert_eq!(h.token().balance(&bob), ONE_USDC);
 
     h.assert_strict_solvency();
 }
@@ -467,6 +471,7 @@ fn test_anti_smurfing_peak_power_floor_blocks_tier_drop_farming() {
 
     // Whale repeatedly suicide-invades Wall (35% attacker casualties each time) to shed units below 200 power
     for _ in 0..8 {
+        h.advance_secs(mobsters_enterpise::types::ATTACK_PAIR_COOLDOWN_SECS);
         let w = h.client.get_my_enterprise(&whale);
         if w.thugs <= 15 {
             break;

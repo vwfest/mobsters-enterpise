@@ -336,6 +336,15 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
           </button>
         </div>
       </section>
+      <section className="card gold-border span-12" data-testid="guide-v2-rules" style={{ marginTop: 12 }}>
+        <h3 className="card-title">Jackpot &amp; Strategy Score (v2 Rules)</h3>
+        <ul style={{ margin: "8px 0 0", paddingLeft: 18, lineHeight: 1.6, fontSize: "0.86rem" }}>
+          <li><strong>5-Tier Jackpot Split:</strong> 10% developer fee, 90% player jackpot split by peak-power tier — Tier 5 (35%), Tier 4 (25%), Tier 3 (18%), Tier 2 (12%), Tier 1 (10%). Empty tiers &amp; rounding dust roll into next round.</li>
+          <li><strong>Strategy Score:</strong> Net raid profit + power-weighted win &amp; defense bonuses. Spending earns 0 points; Bot Thief raids &amp; below-Sybil accounts earn 0 points.</li>
+          <li><strong>Shields &amp; Cooldowns:</strong> 12h new-player shield (off for everyone in the final 24h); launching an attack ends your protection right away (scouting keeps it). Attacks cost 3 turns with a 1-hour per-target cooldown.</li>
+          <li><strong>12-Hour Revenge &amp; 6-Hour Intel:</strong> Getting raided grants one 12-hour Revenge hit (bypasses rank gap, shield &amp; cooldown; no counter-revenge chains). Scout intel expires after 6 hours.</li>
+        </ul>
+      </section>
     </div>
   );
 };

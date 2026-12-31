@@ -1,6 +1,7 @@
 import React from "react";
 import { PROJECT_NAME } from "../engine/constants";
 import { ClockArt, ScoutEyeArt, ShieldArt, VaultArt } from "./Icons";
+import { TierLeaderboardCard } from "./TierLeaderboardCard";
 import "../styles/landing.css";
 
 const FEATURES = [
@@ -52,6 +53,9 @@ export const LandingPage: React.FC = () => (
             </div>
           </article>
         ))}
+      </section>
+      <section style={{ maxWidth: 1080, margin: "0 auto 32px", padding: "0 16px" }} aria-label="Live Tier Leaderboard">
+        <TierLeaderboardCard mode="public" />
       </section>
     </main>
 

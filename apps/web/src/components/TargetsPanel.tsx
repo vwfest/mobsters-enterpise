@@ -17,6 +17,7 @@ import {
 import { AttackBadgeArt, ScoutEyeArt, ShieldArt } from "./Icons";
 import { formatIntelTime } from "../engine/liveRivals";
 import { PresenceDot } from "./LiveActivityPanel";
+import { isRevengeActive, isScoutIntelExpired, revengeRemainingSecs } from "../engine/v2Rules";
 import type { PresenceStatus } from "../engine/presence";
 
 interface TargetsPanelProps {
@@ -24,6 +25,7 @@ interface TargetsPanelProps {
   onScout: (targetId: string, feeUsdc: bigint) => void;
   onAttack: (targetId: string, method: AttackMethod, force: UnitForce) => void;
   presenceById?: Record<string, PresenceStatus>;
+  revengeExpiryByTarget?: Record<string, number>;
 }
 
 const SCOUT_PRESETS = [
@@ -32,7 +34,7 @@ const SCOUT_PRESETS = [
   { label: "$5.00 · 85%", fee: 5n * ONE_USDC },
 ];
 
-export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAttack, presenceById }) => {
+export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAttack, presenceById, revengeExpiryByTarget }) => {
   const rivals = useMemo(
     () => view.directory.filter((d) => !d.isSelf),
     [view.directory]
@@ -122,15 +124,36 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 </div>
 
                 {entry.intel ? (
-                  <div className="intel-pill">
-                    <span>Scouted · DEF {entry.intel.defensePower}</span>
-                    <span>·</span>
-                    <span>{formatUsdc(entry.intel.cash)}</span>
-                    <span>·</span>
-                    <span>{formatIntelTime(entry.intel.revealedAt)}</span>
-                  </div>
+                  isScoutIntelExpired(entry.intel.revealedAt, view.now) ? (
+                    <div className="intel-pill hidden" data-testid="intel-expired-badge">
+                      Intel expired (6h limit)
+                    </div>
+                  ) : (
+                    <div className="intel-pill">
+                      <span>Scouted · DEF {entry.intel.defensePower}</span>
+                      <span>·</span>
+                      <span>{formatUsdc(entry.intel.cash)}</span>
+                      <span>·</span>
+                      <span>{formatIntelTime(entry.intel.revealedAt)}</span>
+                    </div>
+                  )
                 ) : (
                   <div className="intel-pill hidden">Hidden (Fog of War)</div>
+                )}
+                {revengeExpiryByTarget && isRevengeActive(revengeExpiryByTarget[entry.publicInfo.id] ?? 0, view.now) && (
+                  <button
+                    type="button"
+                    className="btn btn-crimson"
+                    style={{ marginTop: 6, fontSize: "0.76rem", padding: "4px 8px" }}
+                    data-testid={`revenge-row-btn-${entry.publicInfo.id}`}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      setSelectedTargetId(entry.publicInfo.id);
+                      onAttack(entry.publicInfo.id, method, recommendedForce);
+                    }}
+                  >
+                    Revenge ({formatDuration(revengeRemainingSecs(revengeExpiryByTarget[entry.publicInfo.id] ?? 0, view.now))})
+                  </button>
                 )}
               </div>
             );
@@ -246,8 +269,8 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
               )}
 
               {view.myProtectionActive && activeTarget.canRaidByRank && (
-                <div className="shield-warning">
-                  ⚠ Warning: Launching a raid will immediately drop your 24-hour new-player shield.
+                <div className="shield-warning" data-testid="attack-shield-warning">
+                  ⚠ Attacking ends your protection immediately (12h shield drops before combat resolves).
                 </div>
               )}
 
@@ -265,11 +288,13 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 onClick={() => onAttack(activeTarget.publicInfo.id, method, recommendedForce)}
               >
                 {activeTarget.protectionActive
-                  ? "Target Protected (24h Shield Active)"
+                  ? "Target Protected (12h Shield Active)"
                   : !activeTarget.canRaidByRank
                   ? "Protected by Rank (More Than 1 Tier Below You)"
                   : totalCommitted === 0
                   ? `Hire ${spec.unitRule} to Launch ${spec.label}`
+                  : view.myProtectionActive
+                  ? `Launch ${spec.label} · Attacking ends your protection`
                   : `Launch ${spec.label} (${totalCommitted} units · ATK ${previewAttackPower})`}
               </button>
             </div>

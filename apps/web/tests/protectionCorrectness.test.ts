@@ -100,7 +100,7 @@ describe("per-enterprise protection and rank correctness", () => {
 
     const active = html.slice(html.indexOf("Target: "));
     expect(active.startsWith("Target: " + velvet)).toBe(true);
-    expect(active).toContain("Target Protected (24h Shield Active)");
+    expect(active).toContain("Target Protected (12h Shield Active)");
 
     expect(state(w, C, low)).toEqual([4, "punching_up", true]);
     expect(state(w, peak, higher)).toEqual([4, "in_range", true]);

@@ -1,3 +1,4 @@
+import { TierLeaderboardCard } from "./TierLeaderboardCard";
 import React from "react";
 
 /** Signed-out /play: only the two sign-in choices, plus the judges sandbox link. */
@@ -39,5 +40,8 @@ export const PlaySignIn: React.FC<{
       )}
       <a className="play-signin-judges" href="/judges" data-testid="signin-judges">Judges: try the sandbox</a>
     </section>
+    <div style={{ width: "100%", maxWidth: 960, margin: "16px auto 0" }}>
+      <TierLeaderboardCard mode="public" />
+    </div>
   </main>
 );
