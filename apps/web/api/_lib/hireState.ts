@@ -5,7 +5,7 @@ import {
 import { rivalId } from "./rivalTargets.js";
 
 type Rpc = (fetchImpl: typeof fetch, method: string, params: unknown) => Promise<Record<string, unknown> | null>;
-type Value = number | bigint | boolean | string | Uint8Array | Map<string, Value> | Value[];
+type Value = null | number | bigint | boolean | string | Uint8Array | Map<string, Value> | Value[];
 
 class Reader {
   pos = 0;
@@ -50,6 +50,7 @@ function read(r: Reader, depth = 0): Value {
       if (v > 1) throw new Error("bool");
       return v === 1;
     }
+    case 1: return null;
     case 3: return r.u32();
     case 5: {
       const n = r.u64();
@@ -332,4 +333,89 @@ function encodeAccount(raw: Uint8Array): string {
   }
   if (bits > 0) out += B32[(value << (5 - bits)) & 31];
   return out;
+}
+
+export interface LiveIntel {
+  defensePower: number;
+  cash: string;
+  revealedAt: number;
+  source: "scout" | "attack";
+}
+
+export function mapLiveIntel(xdr: unknown, targetAddress: string, nowSec: number, roundEnd: number): LiveIntel | null {
+  if (nowSec >= roundEnd) return null;
+  const m = decodeHireMap(xdr);
+  if (!m) return null;
+  const target = m.get("target");
+  const defense = m.get("defense_power");
+  const cash = m.get("cash");
+  const at = m.get("revealed_at_ts");
+  const source = m.get("source");
+  if (!(target instanceof Uint8Array) || encodeAccount(target) !== targetAddress) return null;
+  if (typeof defense !== "number" || !Number.isSafeInteger(defense) || defense < 0) return null;
+  if (typeof cash !== "bigint" || cash < 0n) return null;
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at <= 0 || at >= roundEnd) return null;
+  if (source !== 0 && source !== 1) return null;
+  return { defensePower: defense, cash: cash.toString(), revealedAt: at, source: source === 0 ? "scout" : "attack" };
+}
+
+/** Only the authenticated viewer's own contract intel is read. */
+export async function attachLiveIntel(
+  fetchImpl: typeof fetch,
+  rpc: Rpc,
+  viewer: string,
+  sequence: bigint,
+  nowMs: number,
+  listed: NonNullable<Awaited<ReturnType<typeof readPublicRivals>>>,
+  key: Uint8Array,
+  onlyId?: string,
+): Promise<(PublicRival & { intel: LiveIntel | null })[]> {
+  const nowSec = Math.floor(nowMs / 1000);
+  const me = decodeAccountId(viewer);
+  if (!me) throw new Error("viewer");
+  const byId = new Map<string, string>();
+  for (const owner of listed.owners.keys()) {
+    if (owner !== viewer) byId.set(await rivalId(key, listed.roundId, owner), owner);
+  }
+  const selected = onlyId === undefined ? listed.rivals : listed.rivals.filter(r => r.id === onlyId);
+  if (onlyId !== undefined && (selected.length !== 1 || !byId.has(onlyId))) throw new RivalIntelUnavailable();
+  const out = selected.map(r => ({ ...r, intel: null as LiveIntel | null }));
+  if (nowSec >= listed.roundEnd) return out;
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(6, out.length) }, async () => {
+    while (next < out.length) {
+      const row = out[next++];
+      const owner = byId.get(row.id);
+      const target = owner ? decodeAccountId(owner) : null;
+      if (!owner || !target) continue;
+      try {
+        const sim = await rpc(fetchImpl, "simulateTransaction", {
+          transaction: buildInvokeTransaction({
+            sourcePublicKey: viewer, sequence, networkPassphrase: TESTNET_PASSPHRASE,
+            nowSec, maxTimeSec: nowSec + 60,
+            action: { fn: "get_intel", args: [{ k: "account", raw: me }, { k: "account", raw: target }] },
+          }),
+        });
+        if (!sim || sim.error || !Array.isArray(sim.results)) continue;
+        const first = sim.results[0] as Record<string, unknown> | undefined;
+        row.intel = mapLiveIntel(first?.xdr, owner, nowSec, listed.roundEnd);
+      } catch {
+        // Keep this rival hidden if its intel cannot be read.
+      }
+    }
+  }));
+  return out;
+}
+
+export class RivalIntelUnavailable extends Error {}
+
+/** Decode only the confirmed scout transaction's return value. */
+export function decodeScoutResult(xdr: unknown): { success: boolean; defensePower?: number; cash?: string } | null {
+  const m = decodeHireMap(xdr);
+  if (!m || typeof m.get("success") !== "boolean") return null;
+  if (m.get("success") === false) return { success: false };
+  const defense = m.get("revealed_defense_power");
+  const cash = m.get("revealed_cash");
+  if (typeof defense !== "number" || typeof cash !== "bigint" || defense < 0 || cash < 0n) return null;
+  return { success: true, defensePower: defense, cash: cash.toString() };
 }

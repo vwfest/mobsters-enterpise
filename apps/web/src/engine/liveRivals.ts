@@ -1,7 +1,29 @@
 import type { FogOfWarView } from "./gameEngine";
 import type { RankTier } from "./constants";
 
+export interface LiveIntel {
+  defensePower: number;
+  cash: string;
+  revealedAt: number;
+  source: "scout" | "attack";
+}
+
+export function parseLiveIntel(v: unknown): LiveIntel | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const i = v as Record<string, unknown>;
+  if (typeof i.defensePower !== "number" || !Number.isSafeInteger(i.defensePower) || i.defensePower < 0) return null;
+  if (typeof i.cash !== "string" || !/^[0-9]{1,39}$/.test(i.cash)) return null;
+  if (typeof i.revealedAt !== "number" || !Number.isSafeInteger(i.revealedAt) || i.revealedAt <= 0 || i.revealedAt > 8_640_000_000_000) return null;
+  if (i.source !== "scout" && i.source !== "attack") return null;
+  return { defensePower: i.defensePower, cash: i.cash, revealedAt: i.revealedAt, source: i.source };
+}
+
+export function formatIntelTime(ts: number): string {
+  return new Date(ts * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+}
+
 export interface LiveRival {
+  intel?: LiveIntel | null;
   id: string;
   name: string;
   rankTier: number;
@@ -31,7 +53,9 @@ export function parseLiveRivals(v: unknown): LiveRival[] | null {
     }
     if (typeof r.settled !== "boolean" || typeof r.shielded !== "boolean") return null;
     if ("owner" in r || "address" in r) return null;
+    const intel = r.intel == null ? null : parseLiveIntel(r.intel);
     out.push({
+      ...(intel ? { intel } : {}),
       id: r.id,
       name: r.name,
       rankTier: r.rankTier,
@@ -65,7 +89,9 @@ export function applyLiveRivals(view: FogOfWarView, rivals: LiveRival[] | null):
       },
       isSelf: false,
       protectionActive: r.shielded,
-      intel: null,
+      intel: r.intel && view.now < view.roundEnd && r.intel.revealedAt < view.roundEnd
+        ? { targetId: r.id, defensePower: r.intel.defensePower, cash: BigInt(r.intel.cash), revealedAt: r.intel.revealedAt, source: r.intel.source }
+        : null,
       canRaidByRank,
       rankStatus: (!canRaidByRank ? "protected" : rankTier > view.myRankTier ? "punching_up" : "in_range") as "in_range" | "punching_up" | "protected",
     };

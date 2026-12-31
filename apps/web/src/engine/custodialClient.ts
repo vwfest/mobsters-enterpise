@@ -8,6 +8,8 @@ export const CUSTODIAL_NETWORK = "TESTNET" as const;
 
 export interface CustodialResult {
   ok: boolean;
+  scout?: { success: boolean; defensePower?: number; cash?: string };
+  pending?: boolean;
   txHash?: string;
   error?: string;
 }
@@ -56,7 +58,11 @@ export async function custodialAction(action: string, params: Record<string, unk
         if (typeof d.error === "string") return { ok: false, error: d.error };
         return { ok: false, error: r.status === 429 ? "Too many actions. Please wait a few seconds and try again." : "Testnet action failed." };
       }
-      return { ok: true, txHash: typeof d.tx_hash === "string" ? d.tx_hash : undefined };
+      const s = d.scout as Record<string, unknown> | null | undefined;
+      const scout = s && typeof s === "object" && typeof s.success === "boolean"
+        ? { success: s.success, ...(typeof s.defensePower === "number" ? { defensePower: s.defensePower } : {}), ...(typeof s.cash === "string" && /^[0-9]{1,39}$/.test(s.cash) ? { cash: s.cash } : {}) }
+        : undefined;
+      return { ok: true, txHash: typeof d.tx_hash === "string" ? d.tx_hash : undefined, ...(scout ? { scout } : {}), ...(d.status === "pending" ? { pending: true } : {}) };
     } catch {
       return { ok: false, error: "Network error." };
     }

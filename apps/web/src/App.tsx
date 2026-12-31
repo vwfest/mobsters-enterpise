@@ -407,6 +407,10 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     [view, chainHire]
   );
   const [liveRivals, setLiveRivals] = useState<LiveRival[] | null>(null);
+  const rivalsRevision = useRef(0);
+  const [rivalsIdentity, setRivalsIdentity] = useState<string | null>(null);
+  const currentRivalsIdentity = actionIdentity.current;
+
   const [liveFeed, setLiveFeed] = useState<AttackHistoryEntry[]>([]);
   useEffect(() => {
     if (!chainHire.enabled) {
@@ -414,19 +418,24 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       return;
     }
     let cancelled = false;
+    const identity = actionIdentity.current;
     const load = async () => {
+      const revision = rivalsRevision.current;
       try {
         const r = await fetch("/api/auth?rivals=1", { credentials: "same-origin", cache: "no-store" });
         const d = r.ok ? await r.json() as { rivals?: unknown } : null;
-        if (!cancelled) setLiveRivals(parseLiveRivals(d?.rivals));
+        if (!cancelled && revision === rivalsRevision.current && identity === actionIdentity.current) {
+          setLiveRivals(parseLiveRivals(d?.rivals));
+          setRivalsIdentity(identity);
+        }
       } catch {
-        if (!cancelled) setLiveRivals(null);
+        if (!cancelled && revision === rivalsRevision.current) setLiveRivals(null);
       }
     };
     void load();
     const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void load(); }, 30_000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [chainHire.enabled, chainHire.state?.roundId]);
+  }, [chainHire.enabled, chainHire.state?.roundId, currentRivalsIdentity]);
   useEffect(() => {
     if (!chainHire.enabled) {
       setLiveFeed([]);
@@ -447,8 +456,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [chainHire.enabled]);
   const hireView = useMemo(
-    () => chainHire.enabled ? applyLiveRivals(hireViewBase, liveRivals) : hireViewBase,
-    [chainHire.enabled, hireViewBase, liveRivals]
+    () => chainHire.enabled ? applyLiveRivals(hireViewBase, rivalsIdentity === currentRivalsIdentity ? liveRivals : null) : hireViewBase,
+    [chainHire.enabled, hireViewBase, liveRivals, rivalsIdentity, currentRivalsIdentity]
   );
   const presence = useMemo(() => {
     const localView = buildPresenceView(world, prunePresence(presenceBeats, world), presenceNowMs);
@@ -1290,6 +1299,48 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                 }
                 if (liveScout && liveReadyRef.current) {
                   pushToast("danger", "Scouting coming soon", "Live Freighter scouting is not available yet.");
+                  return;
+                }
+                if (liveScout && scoutTarget && !judges && ((google.signedIn && !account.authenticated) || custodialLiveRef.current)) {
+                  if (google.signedIn && googleEnterprise === false) {
+                    pushToast("danger", "No Syndicate Yet", "No enterprise on this contract yet. Create your syndicate (needs Test USDC: claim the starter pack first).");
+                    return;
+                  }
+                  const identity = actionIdentity.current;
+                  const result = await sendCustodialAction("scout_enterprise", { target_id: scoutTarget, fee_usdc: fee.toString() });
+                  if (!result.ok) {
+                    pushToast("danger", "Testnet Action Failed", result.error ?? "Please try again.");
+                    if (/No enterprise on this contract/.test(result.error ?? "")) setGoogleEnterprise(false);
+                    return;
+                  }
+                  let latest: LiveRival[] | null = null;
+                  for (let attempt = 0; attempt < (result.pending ? 3 : 1); attempt++) {
+                    if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, 1500));
+                    try {
+                      const r = await fetch("/api/auth?rivals=1", { credentials: "same-origin", cache: "no-store" });
+                      const d = r.ok ? await r.json() as { rivals?: unknown } : null;
+                      latest = parseLiveRivals(d?.rivals);
+                    } catch {
+                      latest = null;
+                    }
+                    if (latest?.find((r) => r.id === scoutTarget)?.intel) break;
+                  }
+                  if (identity !== actionIdentity.current) return;
+                  rivalsRevision.current++;
+                  if (latest) {
+                    setLiveRivals(latest);
+                    setRivalsIdentity(identity);
+                  }
+                  const intel = latest?.find((r) => r.id === scoutTarget)?.intel;
+                  if (result.scout?.success === false) {
+                    pushToast("danger", "Scout Caught!", "Full fee (" + formatUsdc(fee) + ") transferred to target. No new intel revealed.");
+                  } else if (result.scout?.success && result.scout.defensePower !== undefined && result.scout.cash !== undefined) {
+                    pushToast("success", "Scout Succeeded!", "Intel revealed: DEF " + result.scout.defensePower + " · Vault " + formatUsdc(BigInt(result.scout.cash)) + ".");
+                  } else if (intel && !result.pending && !result.scout) {
+                    pushToast("success", "Scout completed", "Latest intel: DEF " + intel.defensePower + " · Vault " + formatUsdc(BigInt(intel.cash)) + ".");
+                  } else {
+                    pushToast("gold", "Scout submitted", "Intel is not available yet. The Rivals list will refresh automatically.");
+                  }
                   return;
                 }
                 if (!(await custodialGate("scout_enterprise", { target_id: scoutTarget ?? "", fee_usdc: fee.toString() }))) return;

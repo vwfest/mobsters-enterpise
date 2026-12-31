@@ -34,8 +34,8 @@ import {
   type AuthEnv,
 } from "./_lib/auth.js";
 import { sbInsert, sbPatchReturning, sbSelect, usernameForWallet } from "./_lib/store.js";
-import { rivalKey } from "./_lib/rivalTargets.js";
-import { readHireState, readPublicRivals } from "./_lib/hireState.js";
+import { RIVAL_ID_RE, rivalKey } from "./_lib/rivalTargets.js";
+import { attachLiveIntel, readHireState, readPublicRivals, RivalIntelUnavailable } from "./_lib/hireState.js";
 import { attacksFromEvents } from "./_lib/attackFeed.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
 import { GAME_CONTRACT } from "./_lib/txGuard.js";
@@ -160,7 +160,19 @@ export function createAuthHandler(deps: AuthDeps = {}) {
           const key = await rivalKey(env);
           if (!key) return sendJson(res, 200, { rivals: null });
           const listed = await readPublicRivals(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now(), key);
-          return sendJson(res, 200, { rivals: listed?.rivals ?? null, round_end: listed?.roundEnd ?? null, now: listed?.now ?? null });
+          if (!listed) return sendJson(res, 200, { rivals: null });
+          const url = new URL(req.url ?? "/api/auth", "http://localhost");
+          const only = req.query?.intel ?? (url.searchParams.has("intel") ? url.searchParams.get("intel") : undefined);
+          if (only !== undefined && (typeof only !== "string" || !RIVAL_ID_RE.test(only))) {
+            return sendJson(res, 404, { error: "That rival is no longer available. Refresh the Rivals list and choose again." });
+          }
+          try {
+            const rivals = await attachLiveIntel(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now(), listed, key, only as string | undefined);
+            return sendJson(res, 200, { rivals, round_end: listed.roundEnd, now: listed.now });
+          } catch (e) {
+            if (e instanceof RivalIntelUnavailable) return sendJson(res, 404, { error: "That rival is no longer available. Refresh the Rivals list and choose again." });
+            throw e;
+          }
         } catch {
           return sendJson(res, 200, { rivals: null });
         }

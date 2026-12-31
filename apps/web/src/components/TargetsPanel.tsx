@@ -15,6 +15,7 @@ import {
   type UnitForce,
 } from "../engine/gameEngine";
 import { AttackBadgeArt, ScoutEyeArt, ShieldArt } from "./Icons";
+import { formatIntelTime } from "../engine/liveRivals";
 import { PresenceDot } from "./LiveActivityPanel";
 import type { PresenceStatus } from "../engine/presence";
 
@@ -125,6 +126,8 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                     <span>Scouted · DEF {entry.intel.defensePower}</span>
                     <span>·</span>
                     <span>{formatUsdc(entry.intel.cash)}</span>
+                    <span>·</span>
+                    <span>{formatIntelTime(entry.intel.revealedAt)}</span>
                   </div>
                 ) : (
                   <div className="intel-pill hidden">Hidden (Fog of War)</div>
@@ -144,7 +147,7 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 <h2 className="card-title">Target: <BoostName view={view} id={activeTarget.publicInfo.id} name={activeTarget.publicInfo.name} /></h2>
                 <div className="card-sub">
                   {activeTarget.intel
-                    ? `Scouted Intel: DEF ${activeTarget.intel.defensePower} · Vault ${formatUsdc(activeTarget.intel.cash)}`
+                    ? `Scouted Intel: DEF ${activeTarget.intel.defensePower} · Vault ${formatUsdc(activeTarget.intel.cash)} · ${formatIntelTime(activeTarget.intel.revealedAt)}`
                     : "Vault & Defense are hidden. Send a scout first or raid blind."}
                 </div>
               </div>

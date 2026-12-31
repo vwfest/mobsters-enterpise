@@ -44,7 +44,7 @@ import { TEST_USDC_ISSUER } from "./_lib/starterPack.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
 import { contractErrorText } from "./_lib/contractErrors.js";
-import { readHireState, readPublicRivals } from "./_lib/hireState.js";
+import { decodeScoutResult, readHireState, readPublicRivals } from "./_lib/hireState.js";
 import { RIVAL_ID_RE, resolveRival, rivalKey } from "./_lib/rivalTargets.js";
 import { createActionLimiter, type ActionLimiter } from "./_lib/custodialLimits.js";
 
@@ -590,11 +590,13 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
         return sendJson(res, 202, { tx_hash: txHash, status: "pending", action: action.fn });
       }
       let status = "pending";
+      let scoutResult: ReturnType<typeof decodeScoutResult> = null;
       for (let i = 0; i < 10; i++) {
         await sleep(1000);
         const g = await rpc(fetchImpl, "getTransaction", { hash: txHash });
         if (g && typeof g.status === "string" && g.status !== "NOT_FOUND") {
           status = g.status;
+          if (action.fn === "scout_enterprise" && status === "SUCCESS") scoutResult = decodeScoutResult(g.returnValue);
           break;
         }
       }
@@ -608,7 +610,7 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
         await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: true });
       }
       // If still pending on chain, the reservation stays held until lease recovery settles it.
-      return sendJson(res, 200, { tx_hash: txHash, status: status === "SUCCESS" ? "success" : "pending", action: action.fn });
+      return sendJson(res, 200, { tx_hash: txHash, status: status === "SUCCESS" ? "success" : "pending", action: action.fn, ...(scoutResult ? { scout: scoutResult } : {}) });
     } catch {
       // If the hash was already recorded, the transaction may have been submitted: leave the
       // record pending so lease recovery checks the chain instead of allowing a double submit.
