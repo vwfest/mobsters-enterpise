@@ -28,10 +28,8 @@ jobs:
       - name: Run contract tests
         run: cargo test
 
-      - name: Install Stellar CLI and build release Soroban WASM
-        run: |
-          cargo install --locked stellar-cli --version 30.1.0
-          stellar contract build
+      - name: Build release Soroban WASM
+        run: cargo build --target wasm32v1-none --release
 
   web:
     name: Web App (Vite + Vitest)
