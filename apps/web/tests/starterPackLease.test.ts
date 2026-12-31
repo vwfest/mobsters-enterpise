@@ -59,7 +59,7 @@ async function world() {
     if (table === "me_starter_packs") return Response.json(packs.filter((p) => p.google_user_id === id).map((p) => ({ ...p })));
     return Response.json([]);
   };
-  const ENV: Record<string, string | undefined> = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_DISTRIBUTOR_SECRET: secretStr(dist.seed), ME_DISTRIBUTOR_PUBLIC: dist.publicKey };
+  const ENV: Record<string, string | undefined> = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef", ME_DISTRIBUTOR_SECRET: secretStr(dist.seed), ME_DISTRIBUTOR_PUBLIC: dist.publicKey };
   return { packs, sent, chain, ctl, fetchImpl, ENV };
 }
 

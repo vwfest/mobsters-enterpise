@@ -4,7 +4,7 @@ import { createDepositCapHandler } from "../api/deposit-cap";
 import { createAttacksHandler } from "../api/attacks";
 import { createRateLimiter, type ApiResponse } from "../api/_lib/supabase";
 
-const ENV = { SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key-placeholder-123456" };
+const ENV = { SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key-placeholder-123456", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef" };
 describe("wallet-signed gameplay limits", () => {
   it("limits wallet deposit records and attack records independently per wallet", async () => {
     const { generateTestnetKeypair } = await import("../api/_lib/custody");

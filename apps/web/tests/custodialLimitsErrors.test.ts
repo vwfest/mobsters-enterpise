@@ -108,7 +108,7 @@ describe("per-user action limits", () => {
   });
 
   it("does not consume action tokens for status reads and separates users on the same IP", async () => {
-    const env = { SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_CUSTODY_KEY: "custody-test-key-0123456789abcdef0123456789" };
+    const env = { SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef", ME_CUSTODY_KEY: "custody-test-key-0123456789abcdef0123456789" };
     const now = Date.now();
     const a = "11111111-2222-4333-8444-555555555555";
     const b = "22222222-2222-4333-8444-555555555555";

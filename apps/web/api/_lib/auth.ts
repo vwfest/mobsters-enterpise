@@ -238,14 +238,12 @@ async function hmac(keyBytes: Uint8Array, data: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.sign("HMAC", key, te.encode(data)));
 }
 
-/** Derives a purpose-specific key. Prefers ME_SESSION_SECRET, falls back to the service role key. */
+/** Derives a purpose-specific key from ME_SESSION_SECRET (>= 32 chars). Fails closed when unset or too short. */
 export async function deriveKey(env: AuthEnv, purpose: string): Promise<Uint8Array | null> {
   const base =
     typeof env.ME_SESSION_SECRET === "string" && env.ME_SESSION_SECRET.length >= 32
       ? env.ME_SESSION_SECRET
-      : typeof env.SUPABASE_SERVICE_ROLE_KEY === "string" && env.SUPABASE_SERVICE_ROLE_KEY.length > 0
-        ? env.SUPABASE_SERVICE_ROLE_KEY
-        : null;
+      : null;
   if (!base) return null;
   return hmac(te.encode(base), "mobsters-enterpise:" + purpose);
 }

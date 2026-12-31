@@ -87,7 +87,7 @@ function mockRes() {
 
 const ENV = () => ({
   SUPABASE_URL: "https://hihzwgdplltwpzdnzvaa.supabase.co",
-  SUPABASE_SERVICE_ROLE_KEY: "test_service_role_key_placeholder_for_tests",
+  SUPABASE_SERVICE_ROLE_KEY: "test_service_role_key_placeholder_for_tests", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef",
 });
 
 /** In-memory fake of the Supabase REST tables used by auth/usernames/presence/attacks. */
@@ -254,7 +254,7 @@ describe("session tokens", () => {
     const forgedPayload = btoa(JSON.stringify({ w: other.address, iat: 1, exp: 2 })).replace(/=+$/, "");
     expect(await verifySessionToken(key, "s1." + forgedPayload + "." + parts[2], T0)).toBeNull();
     expect(await verifySessionToken(key, tok + "a", T0)).toBeNull();
-    const otherKey = (await deriveKey({ SUPABASE_SERVICE_ROLE_KEY: "another_key" }, "session-v1"))!;
+    const otherKey = (await deriveKey({ ME_SESSION_SECRET: "another-session-secret-0123456789abcdef" }, "session-v1"))!;
     expect(await verifySessionToken(otherKey, tok, T0)).toBeNull();
   });
   it("opaque ids are stable, 24 chars, and do not contain the address", async () => {
@@ -535,5 +535,15 @@ describe("website-only $1,000 round deposit cap", () => {
     const created = rows.find((r) => (decodeScVal(r.topic[0]) as any).v === "enterprise_created_event");
     expect(encodeStellarAccount(new Uint8Array(32))).toMatch(/^G[A-Z2-7]{55}$/);
     expect(created).toBeTruthy();
+  });
+});
+
+describe("deriveKey fail-closed behavior", () => {
+  it("fails closed when ME_SESSION_SECRET is missing or too short, never falling back to SUPABASE_SERVICE_ROLE_KEY", async () => {
+    expect(await deriveKey({ SUPABASE_SERVICE_ROLE_KEY: "a-very-long-service-role-key-that-must-not-be-used-for-sessions" }, "session-v1")).toBeNull();
+    expect(await deriveKey({ ME_SESSION_SECRET: "too-short-31-chars-0123456789ab", SUPABASE_SERVICE_ROLE_KEY: "a-very-long-service-role-key-that-must-not-be-used-for-sessions" }, "session-v1")).toBeNull();
+    const ok = await deriveKey({ ME_SESSION_SECRET: "valid-session-secret-of-at-least-32-chars!" }, "session-v1");
+    expect(ok).toBeInstanceOf(Uint8Array);
+    expect(ok?.length).toBe(32);
   });
 });

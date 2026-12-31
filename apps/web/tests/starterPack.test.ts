@@ -121,7 +121,7 @@ async function world(opts: { custodial?: boolean; wallet?: string | null } = {})
   };
   const ENV: Record<string, string | undefined> = {
     SUPABASE_URL: SB,
-    SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000",
+    SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef",
     ME_DISTRIBUTOR_SECRET: secretStr(dist.seed),
     ME_DISTRIBUTOR_PUBLIC: dist.publicKey,
   };

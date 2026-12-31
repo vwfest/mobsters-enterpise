@@ -23,7 +23,7 @@ src/
 - **Native SEP-41 / Stellar Asset Contract (SAC) USDC**: Integrates directly with `soroban_sdk::token::Client`. On Stellar Mainnet this plugs straight into Circle's native USDC SAC (`7` decimals); on Testnet our deployment script wraps a real classic `USDC` asset into its native SAC.
 - **Deterministic Ledger-Timestamp State Machine**: Turn regeneration (25 turns / 600s, capped at 1,500 turns), 24-hour protection windows, and exact 72-hour rounds all run lazily off `env.ledger().timestamp()` with zero off-chain keepers or cron bots required.
 - **Soroban Authorization Framework**: Every state-mutating player or admin action enforces `require_auth()` at the host level, making account-abstraction wallets, multisigs, and hardware signers work seamlessly.
-- **Sub-Cent Fees & 5-Second Finality**: Stellar's fast, low-cost execution makes real-USDC micro-skirmishes, scouting probes, and sub-dollar bounty fees economically viable on-chain.
+- **Sub-Cent Fees & 5-Second Finality**: Stellar's fast, low-cost execution makes Testnet USDC micro-skirmishes, scouting probes, and sub-dollar bounty fees economically viable on-chain.
 - **SHA-256 Host Crypto**: Replay-resistant scout rolls use Soroban's native `env.crypto().sha256` host function over `(ledger_sequence, ledger_timestamp, scout_nonce, fee_usdc)`.
 
 ---

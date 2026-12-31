@@ -726,7 +726,7 @@ export function createProfile(world: GameWorld, rawName: string, initialDeposit:
     id,
     "success",
     `${name} Founded`,
-    "Deposited real USDC into vault with 24h protection and 25 starting turns."
+    "Deposited Testnet USDC into vault with 24h protection and 25 starting turns."
   );
   return next;
 }

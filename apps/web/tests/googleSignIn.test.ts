@@ -6,7 +6,7 @@ import { createRateLimiter, type ApiRequest, type ApiResponse } from "../api/_li
 import { deriveKey, issueSessionToken } from "../api/_lib/auth";
 
 const SB = "https://hihzwgdplltwpzdnzvaa.supabase.co";
-const ENV = () => ({ SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "test_service_role_key_placeholder_for_tests", SUPABASE_ANON_KEY: "anon_public_placeholder" });
+const ENV = () => ({ SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "test_service_role_key_placeholder_for_tests", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef", SUPABASE_ANON_KEY: "anon_public_placeholder" });
 const T0 = Date.parse("2026-12-30T16:00:00.000Z");
 const te = new TextEncoder();
 

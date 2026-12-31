@@ -215,7 +215,7 @@ describe("custody: Google sign-in hook", () => {
     };
     return { c, f };
   }
-  const env = () => ({ SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", SUPABASE_ANON_KEY: "anon" });
+  const env = () => ({ SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef", SUPABASE_ANON_KEY: "anon" });
   it("provisions on verified Google sign-in and never returns address or secret", async () => {
     const k = await makeKey();
     const { c, f } = fullDb();

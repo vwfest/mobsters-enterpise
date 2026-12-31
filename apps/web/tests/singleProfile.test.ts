@@ -18,7 +18,7 @@ import { loadWorld, saveWorld } from "../src/engine/storage";
 
 const SB = "https://hihzwgdplltwpzdnzvaa.supabase.co";
 const CUSTODY = { ME_CUSTODY_KEY: "custody-test-key-0123456789abcdef0123456789" };
-const ENV = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "test_service_role_key_placeholder_for_tests", SUPABASE_ANON_KEY: "anon_public_placeholder", ...CUSTODY };
+const ENV = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "test_service_role_key_placeholder_for_tests", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef", SUPABASE_ANON_KEY: "anon_public_placeholder", ...CUSTODY };
 const T0 = Date.now();
 const G1 = "11111111-2222-4333-8444-555555555555";
 const G2 = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";

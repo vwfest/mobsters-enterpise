@@ -18,7 +18,7 @@ function mockRes() {
   return { res, get statusCode() { return statusCode; }, get body() { return body; } };
 }
 const SB = "https://hihzwgdplltwpzdnzvaa.supabase.co";
-const env = () => ({ SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", SUPABASE_ANON_KEY: "anon", ME_AUTH_SECRET: "auth-secret-placeholder-for-tests-0123456789" });
+const env = () => ({ SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: "service-role-placeholder-for-tests-000", ME_SESSION_SECRET: "test-session-secret-0123456789abcdef", SUPABASE_ANON_KEY: "anon", ME_AUTH_SECRET: "auth-secret-placeholder-for-tests-0123456789" });
 const noDb = vi.fn(async () => { throw new Error("anonymous request must not reach the database"); });
 
 afterEach(() => vi.unstubAllGlobals());
