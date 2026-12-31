@@ -3,7 +3,7 @@
 > **A Stellar Testnet Soroban strategy game with fog-of-war scouting and a disguised autonomous Bot Thief jackpot — built for the Stellar Hacks: Full Orbit hackathon.**
 
 [![Network](https://img.shields.io/badge/Stellar-Soroban%20Testnet%20Live-blue)](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA)
-[![Tests](https://img.shields.io/badge/Tests-52%20Rust%20%2B%20393%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
+[![Tests](https://img.shields.io/badge/Tests-52%20Rust%20%2B%20394%20Web%20Passing%20%2B%20Fuzz-brightgreen)](#security--testing-spotlight)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
@@ -72,7 +72,7 @@ mobsters-enterprise/
 ├── rustfmt.toml                  # Formatting rules
 ├── LICENSE                       # MIT License (© 2026 mobsters-enterprise)
 ├── testnet-deployment.json       # Live Stellar Testnet deployment manifest & verified tx hashes
-├── ci/ci.yml                     # Automated CI: fmt, clippy, tests, WASM build
+├── ci/ci.yml                     # CI workflow definition (clippy, tests, WASM build, web tests); not under .github/workflows, so GitHub Actions does not run it
 ├── docs/
 │   ├── RULES.md                  # Full game rules, tables, fairness & risk/reward guide
 │   └── ARCHITECTURE.md           # Storage, footprint symmetry, CEI/reentrancy, solvency invariants
@@ -95,6 +95,7 @@ mobsters-enterprise/
     ├── test.sh                   # Format check + full unit/security/fuzz test run
     ├── build.sh                  # Optimized wasm32v1-none release build
     ├── deploy-testnet.sh         # Live Stellar Testnet SAC + contract deploy & 10-tx walkthrough
+    ├── redeploy-testnet.sh       # One-click Testnet redeploy (dry run unless --execute)
     └── verify-testnet.mjs        # Independent Horizon verification of every recorded tx hash
 ```
 
@@ -135,7 +136,7 @@ mobsters-enterprise/
   - **250 randomized multi-player scenarios** executing arbitrary sequences of deposits, locks, withdrawals, hires, bounties, scouts, attacks (including Bot Thief wipeouts), and settlements — asserting **exact 1:1 USDC conservation down to the single stroop** at every checkpoint and after full round settlement.
   - **1,000-step monotonic probability fuzz test** on `calculate_scout_chance_bps`.
 - **16 Bounty Tests** (`tests/bounty_perks.rs`), **9 Final-24-Hour Shield Tests** (`tests/final_24h_shields.rs`), and **2 Stress Tests** (`tests/gauntlet_stress.rs`). Together with the other Rust suites, that is **52 Rust tests**.
-- **393 Web Engine, UI & Live Backend Tests** (`apps/web/tests/`): Covers game engine parity + 250-scenario USDC stroop conservation fuzzing, Syndicate Rank tiers, live turn regen countdowns, Who's Online & Past Attacks, and adversarial API security tests (XSS rejection, self-attack blocking, oversized JSON > 2 KB rejection, per-player gameplay rate limits (per serverless instance) and per-IP limits for anonymous or public requests, Fog-of-War field stripping, offline graceful fallback, and 100 randomized API fuzz inputs).
+- **394 Web Engine, UI & Live Backend Tests** (`apps/web/tests/`): Covers game engine parity + 250-scenario USDC stroop conservation fuzzing, Syndicate Rank tiers, live turn regen countdowns, Who's Online & Past Attacks, and adversarial API security tests (XSS rejection, self-attack blocking, oversized JSON > 2 KB rejection, per-player gameplay rate limits (per serverless instance) and per-IP limits for anonymous or public requests, Fog-of-War field stripping, offline graceful fallback, and 100 randomized API fuzz inputs).
 
 ---
 
@@ -150,6 +151,8 @@ mobsters-enterprise/
 ```bash
 ./scripts/test.sh
 ```
+This script runs the rustfmt check first, then `cargo test`. With the current stable rustfmt (1.12.0), the format check reports formatting differences in committed files and the script stops before the tests run. In that case, run `cargo test` directly to get the results below.
+
 Expected output:
 ```text
 running 16 tests  (tests/bounty_perks.rs)          -> 16 passed; 0 failed
@@ -190,13 +193,13 @@ The verifier prints the solvency snapshot recorded in `testnet-deployment.json` 
 ```bash
 cd apps/web
 npm install
-npm test      # 393 Vitest unit, security, edge-case & fuzz tests
+npm test      # 394 Vitest unit, security, edge-case & fuzz tests
 npm run dev   # Opens the web UI locally; /judges runs without Supabase
 ```
 
 #### Honest Architecture Note (On-Chain Proof + Sandbox + Live Sync)
 - **Stellar Testnet Soroban Contract (`CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`)**: Authoritative on-chain game rules, 1:1 USDC solvency, Syndicate Rank enforcement, Fog-of-War scouting, and Bot Thief jackpot — verified live via `node scripts/verify-testnet.mjs`.
-- **Playable Web UI (`apps/web`)**: `/play` requires sign-in. Google players use a game-held Testnet account to claim a starter pack, create an enterprise, and send game actions on-chain; the Google UI still displays its browser-stored game state, which does not automatically resynchronize with the on-chain enterprise. Freighter wallet sign-in verifies the player's identity and connects live presence and attack records, while that player's browser game remains local. `/judges` is a separate local sandbox with no sign-in.
+- **Playable Web UI (`apps/web`)**: `/play` requires sign-in. Google players use a game-held Testnet account to claim a starter pack, create an enterprise, and send game actions on-chain. Signed-in Google and Freighter players see their on-chain enterprise on HQ, live rivals read from the contract's `list_enterprises`, purchased scout intel from `get_intel`, and an attack feed built from contract events. Freighter players sign their own scouts and raids in Freighter; the server builds and checks each transaction before it is submitted to Testnet. `/judges` is a separate local sandbox with no sign-in.
 - **Cross-Device Live Presence & Past Attacks Backend (`apps/web/api/` + Supabase)**: Vercel Serverless API routes (`/api/presence` and `/api/attacks`) sync active player presence (`me_presence`) and battle logs (`me_attacks`) across devices via a dedicated Supabase Postgres database with forced Row-Level Security (server-only access via `SUPABASE_SERVICE_ROLE_KEY`, no public policies, zero Fog-of-War leakage). If Supabase env vars are omitted in local dev or offline testing, the API routes cleanly return `{ configured: false, mode: "local" }` and the UI falls back to local browser presence without errors.
 
 ### 5. Deploy Your Own Fresh Testnet Instance (Optional)
@@ -211,7 +214,7 @@ npm run dev   # Opens the web UI locally; /judges runs without Supabase
 - **Network**: Stellar Testnet (`https://soroban-testnet.stellar.org`)
 - **mobsters-enterprise Contract ID**: [`CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA`](https://stellar.expert/explorer/testnet/contract/CBS3KK64NE4Y5UADB4JKBI3WQ3DJID3HZGQ5SSF432VKWNFEYWXYPJNA)
 - **Testnet USDC SAC Contract ID**: [`CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE`](https://stellar.expert/explorer/testnet/contract/CB6GISCS7HJ373CWHRB2O44OEN6QPFP435JXA6KCFGNDH5WAX7PSJTHE)
-- **Recorded Solvency Check** (Dec 30, 2026): `is_solvent: true` (`contract_usdc_balance == required_balance == 685.0000000 USDC`). The balance changes as players deposit and withdraw; call `get_solvency` for the current value.
+- **Recorded Solvency Check** (Dec 30, 2026): `is_solvent: true` (`contract_usdc_balance == required_balance == 230.0000000 USDC`). The balance changes as players deposit and withdraw; call `get_solvency` for the current value.
 
 | # | Action | Ledger | Verified Stellar Testnet Transaction |
 | :-: | :--- | :---: | :--- |

@@ -43,6 +43,7 @@ Players spend **turns** plus a small per-unit USDC fee (default `0.10 USDC / uni
 - **No attacks allowed** against a protected enterprise (`Error::TargetProtected`).
 - **Anti-griefing forfeit rule**: If a protected owner attacks *anyone* during their 24-hour window, their own protection **ends immediately** (`protection_until = 0`). You cannot hide behind beginner protection while raiding other players.
 - **Scouting exception**: Scouting does **not** count as an attack and does **not** lift your 24-hour protection.
+- **Final 24 hours: shields down**: During the last 24 hours of each 72-hour round (`now >= round_end - 24h`), the new-enterprise shield no longer stops attacks, so any enterprise can be raided. Enterprises created during that window get no shield (`protection_until = now`). Syndicate Rank (±1 tier) protection still applies, and scouting is unaffected.
 
 ---
 

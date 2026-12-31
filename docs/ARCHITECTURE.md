@@ -10,7 +10,7 @@ This document details the Soroban smart-contract architecture, storage model, se
 src/
 ├── lib.rs       # Contract entrypoints, turn accrual, Bot Thief siphon/rebuild, Scout roll
 ├── types.rs     # Constants, enums, Enterprise, PublicEnterprise, ScoutIntel, GameConfig, SolvencyReport
-├── errors.rs    # Explicit #[contracterror] Error enum (26 typed error codes)
+├── errors.rs    # Explicit #[contracterror] Error enum (28 typed error codes)
 ├── storage.rs   # DataKey partitioning, TTL management, fixed-size StoredIntel, reentrancy lock
 ├── combat.rs    # Deterministic attack/defense power, loot %, casualty %, Bot Thief wipeout jackpot
 └── events.rs    # Structured #[contractevent] definitions (fog-of-war safe)
