@@ -24,7 +24,8 @@ const PUBLIC_RATE_LIMIT = 30;
 const PUBLIC_RATE_WINDOW_MS = 60_000;
 const MAX_PUBLIC_LEADERS_PER_TIER = 5;
 
-const STELLAR_ADDR_RE = /\b[GC][A-Z2-7]{55}\b/g;
+const STELLAR_ADDR_RE = /[GC][A-Z2-7]{20,55}/g;
+const EVM_ADDR_RE = /0x[0-9a-fA-F]{16,}/g;
 
 export interface RawLeaderInput {
   name?: unknown;
@@ -47,7 +48,7 @@ export interface LeaderboardDeps {
 }
 
 function scrubWalletLeak(text: string): string {
-  return text.replace(STELLAR_ADDR_RE, "[redacted]");
+  return text.replace(STELLAR_ADDR_RE, "[redacted]").replace(EVM_ADDR_RE, "[redacted]");
 }
 
 function toSafeScoreString(v: unknown): string {
@@ -63,7 +64,7 @@ function buildPayload(source: RawLeaderboardSource, nowMs: number): LeaderboardP
     const leaders: PublicLeaderEntry[] = rawList
       .slice(0, MAX_PUBLIC_LEADERS_PER_TIER)
       .map((entry) => ({
-        name: scrubWalletLeak(sanitizeSyndicateName(entry.name)),
+        name: sanitizeSyndicateName(typeof entry.name === "string" ? scrubWalletLeak(entry.name) : entry.name),
         strategyScore: toSafeScoreString(entry.strategyScore),
         peakTier: row.tier,
       }))
@@ -112,8 +113,10 @@ export function createLeaderboardHandler(deps: LeaderboardDeps = {}) {
       return sendJson(res, 405, { error: "Method not allowed." });
     }
 
-    const rawIp = getHeader(req, "x-forwarded-for") ?? getHeader(req, "x-real-ip") ?? "unknown";
-    const ip = rawIp.split(",")[0].trim() || "unknown";
+    // Prefer Vercel-managed edge headers over spoofable leftmost X-Forwarded-For values.
+    const vercelIp = getHeader(req, "x-vercel-forwarded-for") ?? getHeader(req, "x-real-ip");
+    const rawIp = vercelIp ?? getHeader(req, "x-forwarded-for") ?? "unknown";
+    const ip = (vercelIp ? rawIp.split(",")[0] : rawIp.split(",").pop() ?? rawIp).trim() || "unknown";
     const nowMs = now();
     const rl = limiter.check("lb:" + ip, PUBLIC_RATE_LIMIT, PUBLIC_RATE_WINDOW_MS, nowMs);
     if (!rl.allowed) {
@@ -121,10 +124,10 @@ export function createLeaderboardHandler(deps: LeaderboardDeps = {}) {
       return sendJson(res, 429, { error: "Too many leaderboard requests. Try again shortly." });
     }
 
-    res.setHeader("Cache-Control", "public, max-age=30, s-maxage=45, stale-while-revalidate=15");
     res.setHeader("X-Content-Type-Options", "nosniff");
 
     if (cached && nowMs < cached.expiresAt) {
+      res.setHeader("Cache-Control", "public, max-age=30, s-maxage=45, stale-while-revalidate=15");
       return sendJson(res, 200, cached.payload);
     }
 
@@ -132,8 +135,14 @@ export function createLeaderboardHandler(deps: LeaderboardDeps = {}) {
       const source = await fetchSource();
       const payload = buildPayload(source, nowMs);
       cached = { payload, expiresAt: nowMs + LEADERBOARD_CACHE_TTL_MS };
+      res.setHeader("Cache-Control", "public, max-age=30, s-maxage=45, stale-while-revalidate=15");
       return sendJson(res, 200, payload);
     } catch {
+      // Never poison CDN caches with transient RPC error fallbacks.
+      res.setHeader("Cache-Control", "no-store");
+      if (cached) {
+        return sendJson(res, 200, cached.payload);
+      }
       const empty = buildPayload(
         { roundId: 1, jackpotPoolStroops: 0n, v2Active: false, leadersByTier: {} },
         nowMs

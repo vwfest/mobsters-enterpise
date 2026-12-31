@@ -42,7 +42,8 @@ use crate::events::{
 use crate::storage::{
     acquire_reentrancy_guard, append_enterprise_list, has_config, has_enterprise,
     is_jackpot_claimed, mark_jackpot_claimed, read_attack_cooldown, read_config, read_enterprise,
-    read_enterprise_list, read_intel, read_pending_revenges, read_round_snapshot,
+    read_enterprise_count, read_enterprise_page, read_intel, read_pending_revenges,
+    read_round_snapshot, ENTERPRISE_PAGE_SIZE,
     read_tier_leaderboard, release_reentrancy_guard, touch_intel_footprint, write_attack_cooldown,
     write_config, write_enterprise, write_intel, write_pending_revenges, write_round_snapshot,
     write_tier_leaderboard,
@@ -89,7 +90,14 @@ impl MobstersEnterpiseContract {
         admin.require_auth();
 
         validate_name(&bot_thief_name)?;
-        if bot_thief == admin || bot_thief == usdc_token || dev_fee_address == usdc_token {
+        let self_addr = env.current_contract_address();
+        if bot_thief == admin
+            || bot_thief == usdc_token
+            || bot_thief == self_addr
+            || dev_fee_address == usdc_token
+            || dev_fee_address == bot_thief
+            || dev_fee_address == self_addr
+        {
             return Err(Error::InvalidBotThiefAddress);
         }
 
@@ -144,7 +152,10 @@ impl MobstersEnterpiseContract {
     pub fn set_dev_fee_address(env: Env, new_address: Address) -> Result<GameConfig, Error> {
         let mut config = read_config(&env)?;
         config.admin.require_auth();
-        if new_address == config.usdc_token {
+        if new_address == config.usdc_token
+            || new_address == config.bot_thief
+            || new_address == env.current_contract_address()
+        {
             return Err(Error::InvalidBotThiefAddress);
         }
         let old_address = config.dev_fee_address.clone();
@@ -198,9 +209,9 @@ impl MobstersEnterpiseContract {
             let protection_until = new_enterprise_protection_until(now, config.round_end)?;
 
             let token_client = token::Client::new(&env, &config.usdc_token);
-            token_client.transfer(&owner, &env.current_contract_address(), &initial_deposit);
+            token_client.transfer(&owner, env.current_contract_address(), &initial_deposit);
 
-            let enterprise = Enterprise {
+            let mut enterprise = Enterprise {
                 owner: owner.clone(),
                 name: name.clone(),
                 round_id: config.round_id,
@@ -241,6 +252,8 @@ impl MobstersEnterpiseContract {
                 .active_enterprises
                 .checked_add(1)
                 .ok_or(Error::ArithmeticOverflow)?;
+
+            sync_sybil_defense(&mut config, &mut enterprise, false)?;
 
             write_config(&env, &config);
             write_enterprise(&env, &enterprise);
@@ -289,7 +302,7 @@ impl MobstersEnterpiseContract {
             accrue_turns(&mut enterprise, now, config.round_end)?;
 
             let token_client = token::Client::new(&env, &config.usdc_token);
-            token_client.transfer(&owner, &env.current_contract_address(), &amount);
+            token_client.transfer(&owner, env.current_contract_address(), &amount);
 
             enterprise.cash = enterprise
                 .cash
@@ -445,7 +458,7 @@ impl MobstersEnterpiseContract {
             }
 
             let token_client = token::Client::new(&env, &config.usdc_token);
-            token_client.transfer(&funder, &env.current_contract_address(), &amount);
+            token_client.transfer(&funder, env.current_contract_address(), &amount);
 
             config.bounty_pool = config
                 .bounty_pool
@@ -752,9 +765,9 @@ impl MobstersEnterpiseContract {
             }
 
             // Enforce 1-hour per-attacker-per-target cooldown (3,599s blocked; 3,600s allowed).
-            let last_attack_ts =
-                read_attack_cooldown(&env, config.round_id, &attacker_addr, &defender_addr);
-            if last_attack_ts != 0 {
+            if let Some(last_attack_ts) =
+                read_attack_cooldown(&env, config.round_id, &attacker_addr, &defender_addr)
+            {
                 let next_allowed = last_attack_ts
                     .checked_add(ATTACK_PAIR_COOLDOWN_SECS)
                     .ok_or(Error::ArithmeticOverflow)?;
@@ -920,6 +933,7 @@ impl MobstersEnterpiseContract {
                 config.round_id,
                 &defender_addr,
                 &attacker_addr,
+                attacker_sybil_ok,
                 now,
                 expires_at,
             );
@@ -1392,27 +1406,36 @@ impl MobstersEnterpiseContract {
         Self::list_enterprises_page(env, 0, MAX_LIST_ENTERPRISES)
     }
 
-    /// Paginated list of active-round enterprises.
+    /// Paginated list of active-round enterprises (O(limit) across fixed 64-entry pages).
     pub fn list_enterprises_page(
         env: Env,
         offset: u32,
         limit: u32,
     ) -> Result<Vec<PublicEnterprise>, Error> {
         let config = read_config(&env)?;
-        let addrs = read_enterprise_list(&env, config.round_id);
-        let len = addrs.len();
+        let total = read_enterprise_count(&env, config.round_id);
         let capped = limit.min(MAX_LIST_ENTERPRISES);
         let mut out = Vec::new(&env);
+        if offset >= total || capped == 0 {
+            return Ok(out);
+        }
+        let end = offset.saturating_add(capped).min(total);
         let mut idx = offset;
-        let mut count: u32 = 0;
-        while idx < len && count < capped {
-            if let Some(addr) = addrs.get(idx) {
+        let mut cached_page_idx = u32::MAX;
+        let mut cached_page = Vec::new(&env);
+        while idx < end {
+            let page_idx = idx / ENTERPRISE_PAGE_SIZE;
+            if page_idx != cached_page_idx {
+                cached_page = read_enterprise_page(&env, config.round_id, page_idx);
+                cached_page_idx = page_idx;
+            }
+            let slot = idx % ENTERPRISE_PAGE_SIZE;
+            if let Some(addr) = cached_page.get(slot) {
                 if let Ok(ent) = read_enterprise(&env, config.round_id, &addr) {
                     out.push_back(ent.to_public()?);
                 }
             }
             idx = idx.saturating_add(1);
-            count = count.saturating_add(1);
         }
         Ok(out)
     }
@@ -1427,9 +1450,8 @@ impl MobstersEnterpiseContract {
             / i128::from(BPS_DENOMINATOR);
 
         let mut out = Vec::new(&env);
-        for idx in 0..5usize {
+        for (idx, &weight_bps) in TIER_WEIGHT_BPS.iter().enumerate() {
             let tier = (idx as u32) + 1;
-            let weight_bps = TIER_WEIGHT_BPS[idx];
             let estimated_prize_usdc = player_pool
                 .checked_mul(i128::from(weight_bps))
                 .ok_or(Error::ArithmeticOverflow)?
@@ -1476,10 +1498,9 @@ impl MobstersEnterpiseContract {
     ) -> Result<u64, Error> {
         let config = read_config(&env)?;
         let now = env.ledger().timestamp();
-        let last = read_attack_cooldown(&env, config.round_id, &attacker, &defender);
-        if last == 0 {
+        let Some(last) = read_attack_cooldown(&env, config.round_id, &attacker, &defender) else {
             return Ok(0);
-        }
+        };
         let next = last
             .checked_add(ATTACK_PAIR_COOLDOWN_SECS)
             .ok_or(Error::ArithmeticOverflow)?;
@@ -1733,6 +1754,7 @@ fn grant_pending_revenge(
     round_id: u32,
     victim: &Address,
     attacker: &Address,
+    attacker_sybil_qualified: bool,
     now: u64,
     expires_at: u64,
 ) {
@@ -1742,6 +1764,12 @@ fn grant_pending_revenge(
         if now < entry.expires_at {
             pruned.push_back(entry);
         }
+    }
+    // Anti-griefing: when the bounded queue (32) is full, below-Sybil accounts cannot
+    // evict existing legitimate revenge rights.
+    if pruned.len() >= MAX_PENDING_REVENGES && !attacker_sybil_qualified {
+        write_pending_revenges(env, round_id, victim, &pruned);
+        return;
     }
     // Evict oldest if at capacity.
     let mut bounded = Vec::new(env);
@@ -1772,6 +1800,36 @@ fn finalize_round_jackpot_internal(
         return Ok(existing);
     }
 
+    // Deterministically sweep & settle the Bot Thief into bounty_pool before snapshotting
+    // so jackpot payouts never depend on whether settle_player(bot_thief) ran first.
+    if let Ok(mut bot) = read_enterprise(env, config.round_id, &config.bot_thief) {
+        if !bot.settled {
+            let bot_payout = bot.cash;
+            bot.cash = 0;
+            bot.locked_cash = 0;
+            bot.settled = true;
+            config.total_player_cash = config
+                .total_player_cash
+                .checked_sub(bot_payout)
+                .ok_or(Error::ArithmeticOverflow)?;
+            config.active_enterprises = config
+                .active_enterprises
+                .checked_sub(1)
+                .ok_or(Error::ArithmeticOverflow)?;
+            config.bounty_pool = config
+                .bounty_pool
+                .checked_add(bot_payout)
+                .ok_or(Error::ArithmeticOverflow)?;
+            write_enterprise(env, &bot);
+            RoundSettledEvent {
+                round_id: config.round_id,
+                owner: bot.owner,
+                payout_usdc: bot_payout,
+            }
+            .publish(env);
+        }
+    }
+
     let pool = config.bounty_pool;
     let dev_fee = pool
         .checked_mul(i128::from(DEV_FEE_BPS))
@@ -1782,9 +1840,8 @@ fn finalize_round_jackpot_internal(
     let mut tiers = Vec::new(env);
     let mut allocated_to_players: i128 = 0;
 
-    for idx in 0..5usize {
+    for (idx, &weight_bps) in TIER_WEIGHT_BPS.iter().enumerate() {
         let tier = (idx as u32) + 1;
-        let weight_bps = TIER_WEIGHT_BPS[idx];
         let tier_share = player_pool
             .checked_mul(i128::from(weight_bps))
             .ok_or(Error::ArithmeticOverflow)?

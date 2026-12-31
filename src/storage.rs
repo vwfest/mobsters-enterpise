@@ -18,6 +18,10 @@ pub enum DataKey {
     ReentrancyLock,
     Enterprise(u32, Address),
     EnterpriseList(u32),
+    /// Total enterprises registered in `round_id` for O(1) paginated storage.
+    EnterpriseCount(u32),
+    /// Fixed-size 64-address page `(round_id, page_idx)` preventing unbounded entry growth DoS.
+    EnterprisePage(u32, u32),
     Intel(u32, Address, Address),
     /// Per-(round_id, attacker, defender) last attack timestamp for 1-hour cooldown.
     AttackCooldown(u32, Address, Address),
@@ -92,22 +96,43 @@ pub fn write_enterprise(env: &Env, enterprise: &Enterprise) {
     bump_persistent_key(env, &key);
 }
 
-pub fn read_enterprise_list(env: &Env, round_id: u32) -> Vec<Address> {
-    let key = DataKey::EnterpriseList(round_id);
-    if let Some(list) = env.storage().persistent().get(&key) {
+pub const ENTERPRISE_PAGE_SIZE: u32 = 64;
+
+pub fn read_enterprise_count(env: &Env, round_id: u32) -> u32 {
+    let key = DataKey::EnterpriseCount(round_id);
+    if let Some(count) = env.storage().persistent().get(&key) {
         bump_persistent_key(env, &key);
-        list
+        count
+    } else {
+        0
+    }
+}
+
+pub fn read_enterprise_page(env: &Env, round_id: u32, page_idx: u32) -> Vec<Address> {
+    let key = DataKey::EnterprisePage(round_id, page_idx);
+    if let Some(page) = env.storage().persistent().get(&key) {
+        bump_persistent_key(env, &key);
+        page
     } else {
         Vec::new(env)
     }
 }
 
+/// O(1) append to fixed-size 64-address pages so Sybil account creation can never
+/// exceed Soroban's single-entry storage size or CPU budget.
 pub fn append_enterprise_list(env: &Env, round_id: u32, owner: &Address) {
-    let key = DataKey::EnterpriseList(round_id);
-    let mut list = read_enterprise_list(env, round_id);
-    list.push_back(owner.clone());
-    env.storage().persistent().set(&key, &list);
-    bump_persistent_key(env, &key);
+    let count = read_enterprise_count(env, round_id);
+    let page_idx = count / ENTERPRISE_PAGE_SIZE;
+    let page_key = DataKey::EnterprisePage(round_id, page_idx);
+    let mut page = read_enterprise_page(env, round_id, page_idx);
+    page.push_back(owner.clone());
+    env.storage().persistent().set(&page_key, &page);
+    bump_persistent_key(env, &page_key);
+
+    let count_key = DataKey::EnterpriseCount(round_id);
+    let next_count = count.saturating_add(1);
+    env.storage().persistent().set(&count_key, &next_count);
+    bump_persistent_key(env, &count_key);
 }
 
 pub fn read_intel(
@@ -119,7 +144,8 @@ pub fn read_intel(
     let key = DataKey::Intel(round_id, viewer.clone(), target.clone());
     let stored: StoredIntel = env.storage().persistent().get(&key)?;
     bump_persistent_key(env, &key);
-    if stored.revealed {
+    let now = env.ledger().timestamp();
+    if stored.revealed && now < stored.intel.expires_at_ts {
         Some(stored.intel)
     } else {
         None
@@ -164,13 +190,13 @@ pub fn read_attack_cooldown(
     round_id: u32,
     attacker: &Address,
     defender: &Address,
-) -> u64 {
+) -> Option<u64> {
     let key = DataKey::AttackCooldown(round_id, attacker.clone(), defender.clone());
     if let Some(ts) = env.storage().persistent().get(&key) {
         bump_persistent_key(env, &key);
-        ts
+        Some(ts)
     } else {
-        0
+        None
     }
 }
 

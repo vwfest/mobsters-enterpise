@@ -12,8 +12,9 @@ use mobsters_enterpise::types::{
     SCOUT_MIN_EFFECTIVE_CHANCE_BPS, TIER_1_WEIGHT_BPS, TIER_2_WEIGHT_BPS, TIER_3_WEIGHT_BPS,
     TIER_4_WEIGHT_BPS, TIER_5_WEIGHT_BPS, TIER_WEIGHT_BPS, WIN_BONUS_BASE_POINTS,
 };
-use soroban_sdk::testutils::Address as _;
-use soroban_sdk::Address;
+use mobsters_enterpise::{MobstersEnterpiseContract, MobstersEnterpiseContractClient};
+use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::{token, Address, Env, String as SorobanString};
 
 fn thugs(n: u32) -> UnitForce {
     UnitForce {
@@ -532,8 +533,8 @@ fn fuzz_2000_actions_strategy_jackpot_peak_tier_and_conservation_invariants() {
         let me = (next() % 10_000) + 1;
         let b_norm = compute_power_weighted_bonus(WIN_BONUS_BASE_POINTS, opp, me, false).unwrap();
         let b_rev = compute_power_weighted_bonus(WIN_BONUS_BASE_POINTS, opp, me, true).unwrap();
-        assert!(b_norm >= 0 && b_norm <= WIN_BONUS_BASE_POINTS * 2);
-        assert!(b_rev >= WIN_BONUS_BASE_POINTS && b_rev <= WIN_BONUS_BASE_POINTS * 2);
+        assert!((0..=WIN_BONUS_BASE_POINTS * 2).contains(&b_norm));
+        assert!((WIN_BONUS_BASE_POINTS..=WIN_BONUS_BASE_POINTS * 2).contains(&b_rev));
     }
 
     // Stateful randomized contract fuzz: 10 rounds x 200 actions = 2,000 actions!
@@ -544,7 +545,7 @@ fn fuzz_2000_actions_strategy_jackpot_peak_tier_and_conservation_invariants() {
     }
     let mut prev_peak_tier = [1u32; 8];
 
-    for step in 0..2_000usize {
+    for step in 0..5_000usize {
         let idx = (next() as usize) % players.len();
         let p = &players[idx];
         let action = next() % 6;
@@ -726,4 +727,276 @@ fn stress_120_sybil_accounts_do_not_freeze_and_stay_within_soroban_budget() {
     assert_eq!(page1.len(), 50);
     assert_eq!(page2.len(), 50);
     assert!(page3.len() >= 60);
+}
+
+
+// ============================================================================
+// 5. ADVERSARIAL AUDIT EXPLOIT-REGRESSION TESTS (C-1 through C-8)
+// ============================================================================
+
+#[test]
+fn exploit_regression_c1_two_and_three_account_farming_rings_cannot_inflate_score() {
+    // Finding C-1: Under separate net_loot / net_bonus zero-floors, 2 accounts trading
+    // 1 win (+loot, +bonus) followed by 2 defenses (+2x bonus) could make BOTH accounts
+    // simultaneously positive (+50 and +100). With a single combined floor, every raid
+    // is zero-sum before flooring.
+    let h = Harness::new();
+    let a = h.create_player("Ring A", 200 * ONE_USDC);
+    let b = h.create_player("Ring B", 200 * ONE_USDC);
+    let c = h.create_player("Ring C", 200 * ONE_USDC);
+    h.advance_secs(PROTECTION_DURATION_SECS + 10);
+
+    // Equal crews so bonuses are 1.0x
+    h.hire(&a, UnitType::Thug, 10);
+    h.hire(&b, UnitType::Thug, 10);
+    h.hire(&c, UnitType::Thug, 10);
+
+    // 3-account symmetric ring: A -> B -> C -> A (all wins by adding 1 extra thug before each hit)
+    h.hire(&a, UnitType::Thug, 2);
+    let _ = h.client.attack(&a, &b, &AttackMethod::DriveBy, &thugs(12));
+    h.hire(&b, UnitType::Thug, 4);
+    let _ = h.client.attack(&b, &c, &AttackMethod::DriveBy, &thugs(13));
+    h.hire(&c, UnitType::Thug, 5);
+    let _ = h.client.attack(&c, &a, &AttackMethod::DriveBy, &thugs(14));
+
+    // Also test the exact C-1 2-account win + 2-defenses cycle on pure score math:
+    // B wins 50 USDC + 100 bonus; then B loses 2 defenses (-200 bonus) to A.
+    let b_score = compute_strategy_score(50 * ONE_USDC, 0, 100 * ONE_USDC, 200 * ONE_USDC).unwrap();
+    let a_score = compute_strategy_score(0, 50 * ONE_USDC, 200 * ONE_USDC, 100 * ONE_USDC).unwrap();
+    assert_eq!(b_score, 0, "B must be floored to 0 after net -50 performance");
+    assert_eq!(a_score, 50 * ONE_USDC, "A only gains the exact +50 B sacrificed");
+    assert_eq!(
+        a_score + b_score,
+        50 * ONE_USDC,
+        "Combined score must never exceed what the losing account sacrificed"
+    );
+
+    // Verify 3-account ring has bounded net score (no free points created out of thin air)
+    let sa = h.client.get_my_enterprise(&a).strategy_score;
+    let sb = h.client.get_my_enterprise(&b).strategy_score;
+    let sc = h.client.get_my_enterprise(&c).strategy_score;
+    let ea = h.client.get_my_enterprise(&a);
+    let eb = h.client.get_my_enterprise(&b);
+    let ec = h.client.get_my_enterprise(&c);
+    let sum_raw = (ea.raid_loot_won - ea.raid_loot_lost + ea.combat_bonus_won - ea.combat_bonus_lost)
+        + (eb.raid_loot_won - eb.raid_loot_lost + eb.combat_bonus_won - eb.combat_bonus_lost)
+        + (ec.raid_loot_won - ec.raid_loot_lost + ec.combat_bonus_won - ec.combat_bonus_lost);
+    assert_eq!(sum_raw, 0, "3-account ring raw score sum must be strictly zero-sum");
+    assert!(sa >= 0 && sb >= 0 && sc >= 0);
+}
+
+#[test]
+fn exploit_regression_c2_scout_intel_expires_strictly_at_6_hours_in_get_intel() {
+    // Finding C-2: get_intel must return Some at +21,599s and None at +21,600s.
+    let h = Harness::new();
+    let scout = h.create_player("Spy", 500 * ONE_USDC);
+    let target = h.create_player("Vault", 500 * ONE_USDC);
+    h.advance_secs(PROTECTION_DURATION_SECS + 10);
+
+    // Run scouts until one succeeds (max 20 attempts at 85% chance).
+    let mut got_intel = false;
+    for _ in 0..20 {
+        let res = h.client.scout_enterprise(&scout, &target, &(5 * ONE_USDC));
+        if res.success {
+            got_intel = true;
+            break;
+        }
+    }
+    assert!(got_intel, "expected at least one successful scout");
+    assert!(h.client.get_intel(&scout, &target).is_some());
+
+    // 1 second before expiry (21,599s): still readable
+    h.advance_secs(SCOUT_INTEL_TTL_SECS - 1);
+    assert!(
+        h.client.get_intel(&scout, &target).is_some(),
+        "intel must remain readable at 21,599s"
+    );
+
+    // Exact expiry boundary (21,600s): must return None!
+    h.advance_secs(1);
+    assert!(
+        h.client.get_intel(&scout, &target).is_none(),
+        "intel MUST expire and return None at 21,600s"
+    );
+}
+
+#[test]
+fn exploit_regression_c3_200_enterprises_o1_paginated_storage_and_budget() {
+    // Finding C-3: Enterprise creation must stay O(1) across 64-entry pages even at 200+ players.
+    let h = Harness::new();
+    for i in 0..199u32 {
+        let _ = h.create_player(&format!("Player {}", i), MIN_CREATE_DEPOSIT_USDC);
+    }
+    // Measure Soroban budget on the 200th enterprise creation (page 3).
+    let p200 = Address::generate(&h.env);
+    h.mint_usdc(&p200, MIN_CREATE_DEPOSIT_USDC);
+    h.env.cost_estimate().budget().reset_default();
+    h.client.create_enterprise(
+        &p200,
+        &SorobanString::from_str(&h.env, "Player 200"),
+        &MIN_CREATE_DEPOSIT_USDC,
+    );
+    let create_cpu = h.env.cost_estimate().budget().cpu_instruction_cost();
+    let create_mem = h.env.cost_estimate().budget().memory_bytes_cost();
+    assert!(
+        create_cpu < 50_000_000,
+        "create_enterprise #200 CPU ({}) must remain O(1) well under 100M limit",
+        create_cpu
+    );
+    assert!(
+        create_mem < 20_000_000,
+        "create_enterprise #200 mem ({}) must remain O(1) well under 40MB limit",
+        create_mem
+    );
+
+    // Verify pagination across page boundaries (page size 64): total = 201 (bot_thief + 200 humans).
+    let p1 = h.client.list_enterprises_page(&0, &70);
+    let p2 = h.client.list_enterprises_page(&70, &70);
+    let p3 = h.client.list_enterprises_page(&140, &100);
+    assert_eq!(p1.len(), 70);
+    assert_eq!(p2.len(), 70);
+    assert_eq!(p3.len(), 61);
+}
+
+#[test]
+fn exploit_regression_c4_finalize_before_bot_thief_settle_is_order_independent() {
+    // Finding C-4: Calling finalize_round_jackpot BEFORE settle_player(bot_thief) must
+    // deterministically sweep bot_thief.cash into bounty_pool first.
+    let h = Harness::new();
+    let p1 = h.create_player("Boss", 100 * ONE_USDC);
+    h.advance_secs(PROTECTION_DURATION_SECS + 10);
+    h.hire(&p1, UnitType::Hitman, 10); // sends 3% siphon to Bot Thief
+
+    let bot_cash_before = h.client.get_my_enterprise(&h.bot_thief).cash;
+    assert!(bot_cash_before > 0, "Bot Thief should hold siphoned USDC");
+    let pool_before = h.client.get_bounty_pool();
+
+    let cfg = h.client.get_config();
+    h.advance_secs(cfg.round_end - h.env.ledger().timestamp());
+
+    // Finalize FIRST without calling settle_player(bot_thief)
+    let snap = h.client.finalize_round_jackpot();
+    assert_eq!(
+        snap.total_pool_usdc,
+        pool_before + bot_cash_before,
+        "finalize_round_jackpot must include unsettled Bot Thief cash"
+    );
+    // Bot Thief is now marked settled, so settling it again returns AlreadySettled
+    assert_eq!(
+        err_of(h.client.try_settle_player(&h.bot_thief)),
+        Error::AlreadySettled
+    );
+    // Settling p1 allows start_new_round to succeed cleanly
+    h.client.settle_player(&p1);
+    let next = h.client.start_new_round();
+    assert_eq!(next.round_id, 2);
+    h.assert_strict_solvency();
+}
+
+#[test]
+fn exploit_regression_c5_sybil_qualified_count_requires_stake_and_activity() {
+    // Finding C-5: Sybil qualification requires >= 5 USDC deposit AND >= 1 gameplay action.
+    let h = Harness::new();
+    assert_eq!(h.client.get_config().qualified_human_count, 0);
+    let small = h.create_player("Small", MIN_CREATE_DEPOSIT_USDC);
+    h.hire(&small, UnitType::Thug, 1);
+    assert_eq!(h.client.get_config().qualified_human_count, 0);
+
+    let qualified = h.create_player("Qualified", MIN_SYBIL_STAKE_USDC);
+    assert_eq!(h.client.get_config().qualified_human_count, 0);
+    h.hire(&qualified, UnitType::Thug, 1);
+    assert_eq!(h.client.get_config().qualified_human_count, 1);
+}
+
+#[test]
+fn exploit_regression_c6_dev_fee_address_rejects_contract_and_bot_thief() {
+    // Finding C-6: Neither initialize nor set_dev_fee_address may accept contract_id or bot_thief.
+    let h = Harness::new();
+    assert_eq!(
+        err_of(h.client.try_set_dev_fee_address(&h.contract_id)),
+        Error::InvalidBotThiefAddress
+    );
+    assert_eq!(
+        err_of(h.client.try_set_dev_fee_address(&h.bot_thief)),
+        Error::InvalidBotThiefAddress
+    );
+    assert_eq!(
+        err_of(h.client.try_set_dev_fee_address(&h.usdc_id)),
+        Error::InvalidBotThiefAddress
+    );
+}
+
+#[test]
+fn exploit_regression_c7_sybil_flood_cannot_evict_legitimate_revenge() {
+    // Finding C-7: 35 cheap 1-USDC Sybils attacking a victim cannot evict the victim's
+    // legitimate 12-hour Revenge right against a Sybil-qualified main attacker.
+    let h = Harness::new();
+    let victim = h.create_player("Victim", 500 * ONE_USDC);
+    let whale = h.create_player("Whale", 500 * ONE_USDC);
+    h.advance_secs(PROTECTION_DURATION_SECS + 10);
+    h.hire(&whale, UnitType::Thug, 5);
+    let _ = h.client.attack(&whale, &victim, &AttackMethod::DriveBy, &thugs(5));
+
+    // Flood victim with 35 below-Sybil (1 USDC) attackers
+    for i in 0..35u32 {
+        let sybil = h.create_player(&format!("Syb {}", i), MIN_CREATE_DEPOSIT_USDC);
+        h.hire(&sybil, UnitType::Thug, 1);
+        let _ = h.client.attack(&sybil, &victim, &AttackMethod::DriveBy, &thugs(1));
+    }
+
+    let revenges = h.client.get_pending_revenges(&victim);
+    assert_eq!(revenges.len(), MAX_PENDING_REVENGES);
+    let has_whale = revenges.iter().any(|r| r.attacker == whale);
+    assert!(
+        has_whale,
+        "Below-Sybil flood MUST NOT evict victim's legitimate Revenge against Whale"
+    );
+}
+
+#[test]
+fn exploit_regression_c8_zero_timestamp_attack_cooldown_enforced() {
+    // Finding C-8: Attacking at ledger timestamp 0 must still enforce the 1-hour cooldown.
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| {
+        l.timestamp = 0;
+        l.sequence_number = 1;
+    });
+
+    let admin = Address::generate(&env);
+    let dev_fee = Address::generate(&env);
+    let bot_thief = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(admin.clone());
+    let usdc_id = sac.address();
+    let usdc_admin = token::StellarAssetClient::new(&env, &usdc_id);
+    let contract_id = env.register(MobstersEnterpiseContract, ());
+    let client = MobstersEnterpiseContractClient::new(&env, &contract_id);
+
+    // Short 120s round so final 24h shields-down is immediately active at t = 0
+    client.initialize(
+        &admin,
+        &usdc_id,
+        &bot_thief,
+        &SorobanString::from_str(&env, "Shadow"),
+        &dev_fee,
+        &Some(120u64),
+    );
+
+    let a = Address::generate(&env);
+    let b = Address::generate(&env);
+    usdc_admin.mint(&a, &(50 * ONE_USDC));
+    usdc_admin.mint(&b, &(50 * ONE_USDC));
+    client.create_enterprise(&a, &SorobanString::from_str(&env, "A"), &(50 * ONE_USDC));
+    client.create_enterprise(&b, &SorobanString::from_str(&env, "B"), &(50 * ONE_USDC));
+    client.hire_units(&a, &UnitType::Thug, &5);
+
+    // First attack at t = 0 succeeds
+    let _ = client.attack(&a, &b, &AttackMethod::DriveBy, &thugs(2));
+
+    // Second attack at t = 1 MUST be rejected with AttackCooldownActive
+    env.ledger().with_mut(|l| l.timestamp = 1);
+    assert_eq!(
+        err_of(client.try_attack(&a, &b, &AttackMethod::DriveBy, &thugs(2))),
+        Error::AttackCooldownActive
+    );
 }

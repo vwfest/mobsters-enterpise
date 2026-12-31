@@ -185,9 +185,11 @@ pub fn can_attack_by_rank(
 }
 
 /// Computes a player's deterministic Strategy Score for the round:
-/// `max(0, raid_loot_won - raid_loot_lost) + max(0, combat_bonus_won - combat_bonus_lost)`.
+/// `max(0, (raid_loot_won - raid_loot_lost) + (combat_bonus_won - combat_bonus_lost))`.
 ///
-/// Spending (hiring units, bounties) never enters this formula and earns 0 points.
+/// Using a single combined zero-floor keeps every human raid strictly zero-sum before
+/// flooring, preventing 2-account and 3+-account rings from creating positive combined
+/// scores by trading wins and defenses. Spending never enters this formula (0 points).
 pub fn compute_strategy_score(
     raid_loot_won: i128,
     raid_loot_lost: i128,
@@ -196,13 +198,14 @@ pub fn compute_strategy_score(
 ) -> Result<i128, Error> {
     let net_loot = raid_loot_won
         .checked_sub(raid_loot_lost)
-        .ok_or(Error::ArithmeticOverflow)?
-        .max(0);
+        .ok_or(Error::ArithmeticOverflow)?;
     let net_bonus = combat_bonus_won
         .checked_sub(combat_bonus_lost)
+        .ok_or(Error::ArithmeticOverflow)?;
+    Ok(net_loot
+        .checked_add(net_bonus)
         .ok_or(Error::ArithmeticOverflow)?
-        .max(0);
-    net_loot.checked_add(net_bonus).ok_or(Error::ArithmeticOverflow)
+        .max(0))
 }
 
 /// Computes the power-weighted combat bonus (win bonus or defense bonus):

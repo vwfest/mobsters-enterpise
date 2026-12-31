@@ -3,6 +3,7 @@ import { formatUsdc } from "../engine/constants";
 import {
   TIER_JACKPOT_WEIGHTS,
   formatStrategyScore,
+  safeBigInt,
   sanitizeSyndicateName,
   type LeaderboardPayload,
 } from "../engine/v2Rules";
@@ -54,7 +55,7 @@ export const TierLeaderboardCard: React.FC<TierLeaderboardCardProps> = ({
     };
   }, [initialData]);
 
-  const poolStroops = data ? BigInt(data.jackpotPoolStroops || "0") : 0n;
+  const poolStroops = data ? safeBigInt(data.jackpotPoolStroops) : 0n;
   const tiers = data?.tiers ?? TIER_JACKPOT_WEIGHTS.map((w) => ({
     ...w,
     estimatedPrizeStroops: "0",
@@ -123,7 +124,7 @@ export const TierLeaderboardCard: React.FC<TierLeaderboardCardProps> = ({
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                 <strong style={{ fontSize: "0.88rem" }}>{tier.label}</strong>
                 <span className="tag gold" style={{ fontSize: "0.74rem" }}>
-                  {tier.weightPct}% · {formatUsdc(BigInt(tier.estimatedPrizeStroops || "0"))}
+                  {tier.weightPct}% · {formatUsdc(safeBigInt(tier.estimatedPrizeStroops))}
                 </span>
               </div>
               {tier.leaders.length === 0 ? (

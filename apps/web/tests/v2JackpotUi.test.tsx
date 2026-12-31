@@ -13,6 +13,7 @@ import {
   isScoutIntelExpired,
   isRevengeActive,
   formatRaidBreakdown,
+  formatStrategyScore,
   type LeaderboardPayload,
 } from "../src/engine/v2Rules";
 import { createLeaderboardHandler } from "../api/leaderboard";
@@ -258,5 +259,123 @@ describe("v2 UI components (SSR smoke, public leaderboard, final-24h banner, rai
     expect(html).toContain("Defender lost: 3");
     expect(html).toContain("Revenge ready");
     expect(html).toContain("raid-feed-revenge-btn");
+  });
+
+  it("W-1: ignores spoofed X-Forwarded-For when x-vercel-forwarded-for is set and never caches RPC error fallbacks", async () => {
+    const makeRes = () => {
+      let status = 200;
+      const headers: Record<string, string> = {};
+      let body: any = null;
+      const res: any = {
+        get statusCode() { return status; },
+        set statusCode(v: number) { status = v; },
+        setHeader: (k: string, v: string) => { headers[k.toLowerCase()] = v; },
+        status: (code: number) => { status = code; return res; },
+        json: (b: unknown) => { body = b; return res; },
+        end: (raw?: string) => { if (raw) body = JSON.parse(raw); return res; },
+      };
+      return { res, getStatus: () => status, headers, getBody: () => body };
+    };
+    const handler = createLeaderboardHandler({
+      fetchSource: async () => {
+        throw new Error("RPC timeout");
+      },
+      now: () => 1_700_000_000_000,
+    });
+
+    const m1 = makeRes();
+    await handler(
+      {
+        method: "GET",
+        headers: { "x-vercel-forwarded-for": "203.0.113.9", "x-forwarded-for": "1.1.1.1" },
+      } as any,
+      m1.res
+    );
+    expect(m1.getStatus()).toBe(200);
+    expect(m1.headers["cache-control"]).toBe("no-store");
+    expect(m1.getBody().v2Active).toBe(false);
+
+    let hit429 = false;
+    for (let i = 0; i < 35; i++) {
+      const m = makeRes();
+      await handler(
+        {
+          method: "GET",
+          headers: {
+            "x-vercel-forwarded-for": "203.0.113.9",
+            "x-forwarded-for": `10.0.0.${i}`,
+          },
+        } as any,
+        m.res
+      );
+      if (m.getStatus() === 429) {
+        hit429 = true;
+        break;
+      }
+    }
+    expect(hit429).toBe(true);
+  });
+
+  it("W-2: scrubs full and truncated Stellar/EVM wallet addresses BEFORE 32-char name truncation", async () => {
+    const makeRes = () => {
+      let status = 200;
+      const headers: Record<string, string> = {};
+      let body: any = null;
+      const res: any = {
+        get statusCode() { return status; },
+        set statusCode(v: number) { status = v; },
+        setHeader: (k: string, v: string) => { headers[k.toLowerCase()] = v; },
+        status: (code: number) => { status = code; return res; },
+        json: (b: unknown) => { body = b; return res; },
+        end: (raw?: string) => { if (raw) body = JSON.parse(raw); return res; },
+      };
+      return { res, getStatus: () => status, headers, getBody: () => body };
+    };
+    const fullAddr = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
+    const handler = createLeaderboardHandler({
+      fetchSource: async () => ({
+        roundId: 2,
+        jackpotPoolStroops: 100n * ONE_USDC,
+        v2Active: true,
+        leadersByTier: {
+          5: [{ name: fullAddr, strategyScore: 10n * ONE_USDC, peakTier: 5, owner: fullAddr }],
+          4: [{ name: "0x4C29d58Ab6f62aE5F8037EF820a2557A8B130123", strategyScore: 5n * ONE_USDC, peakTier: 4 }],
+        },
+      }),
+      now: () => 1_700_000_000_000,
+    });
+    const m = makeRes();
+    await handler(
+      { method: "GET", headers: { "x-vercel-forwarded-for": "198.51.100.7" } } as any,
+      m.res
+    );
+    const payload = m.getBody();
+    const jsonText = JSON.stringify(payload);
+    expect(jsonText).not.toContain("GAAZI4TCR3TY5OJHCTJC");
+    expect(jsonText).not.toContain("0x4C29d58Ab6f62aE5");
+    expect(payload.tiers[0].leaders[0].name).toBe("[redacted]");
+    expect(payload.tiers[1].leaders[0].name).toBe("[redacted]");
+  });
+
+  it("W-3: formats sub-1.00 negative Strategy Scores with minus sign and handles malformed BigInt safely", () => {
+    expect(formatStrategyScore(-5_000_000n)).toBe("-0.50 pts");
+    expect(formatStrategyScore("not-a-number")).toBe("0.00 pts");
+    const html = renderToStaticMarkup(
+      React.createElement(TierLeaderboardCard, {
+        mode: "public",
+        initialData: {
+          roundId: 1,
+          jackpotPoolStroops: "corrupted",
+          devFeeBps: 1000,
+          playerShareBps: 9000,
+          updatedAt: 1_700_000_000,
+          v2Active: true,
+          tiers: [
+            { tier: 5, label: "Tier 5 · Don", weightBps: 3500, weightPct: 35, estimatedPrizeStroops: "bad", leaders: [] },
+          ],
+        },
+      })
+    );
+    expect(html).toContain("$0.00");
   });
 });

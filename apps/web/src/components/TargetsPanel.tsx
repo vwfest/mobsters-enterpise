@@ -146,6 +146,8 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                     className="btn btn-crimson"
                     style={{ marginTop: 6, fontSize: "0.76rem", padding: "4px 8px" }}
                     data-testid={`revenge-row-btn-${entry.publicInfo.id}`}
+                    disabled={totalCommitted === 0}
+                    title={totalCommitted === 0 ? `Hire ${spec.unitRule} first to launch Revenge` : "Launch 12-hour Revenge raid"}
                     onClick={(ev) => {
                       ev.stopPropagation();
                       setSelectedTargetId(entry.publicInfo.id);

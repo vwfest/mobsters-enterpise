@@ -123,11 +123,21 @@ export function computeTierPrizes(jackpotPoolStroops: bigint): TierLeaderboardRo
   });
 }
 
+export function safeBigInt(value: string | bigint | null | undefined): bigint {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "string" && /^-?\d{1,38}$/.test(value.trim())) {
+    return BigInt(value.trim());
+  }
+  return 0n;
+}
+
 export function formatStrategyScore(pointsStroops: string | bigint): string {
-  const val = typeof pointsStroops === "bigint" ? pointsStroops : BigInt(pointsStroops || "0");
-  const whole = val / ONE_USDC;
-  const frac = ((val < 0n ? -val : val) % ONE_USDC) / 100_000n; // 2 decimals
-  return `${whole.toLocaleString("en-US")}.${frac.toString().padStart(2, "0")} pts`;
+  const val = safeBigInt(pointsStroops);
+  const neg = val < 0n;
+  const abs = neg ? -val : val;
+  const whole = abs / ONE_USDC;
+  const frac = (abs % ONE_USDC) / 100_000n; // 2 decimals
+  return `${neg ? "-" : ""}${whole.toLocaleString("en-US")}.${frac.toString().padStart(2, "0")} pts`;
 }
 
 export function formatRaidBreakdown(input: RaidBreakdownInput): RaidBreakdownSummary {
