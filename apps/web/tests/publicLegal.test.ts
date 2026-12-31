@@ -34,7 +34,7 @@ describe("public privacy and terms pages", () => {
     expect(terms).toContain("without warranty");
     expect(terms).toContain("reset");
     for (const html of [privacy, terms]) {
-      expect(html).toContain("https://github.com/vwfest/mobsters-enterprise/issues");
+      expect(html).toContain("https://github.com/vwfest/mobsters-enterpise/issues");
       expect(html).toContain("no real value");
       expect(html).not.toMatch(/mailto:|\$VWFEST/i);
       expect(html).not.toContain('aria-label="Syndicate HUD"');

@@ -2,7 +2,7 @@ import React from "react";
 import { PROJECT_NAME } from "../engine/constants";
 import "../styles/landing.css";
 
-const ISSUES = "https://github.com/vwfest/mobsters-enterprise/issues";
+const ISSUES = "https://github.com/vwfest/mobsters-enterpise/issues";
 
 export const PublicLegalContent: React.FC<{ page: "privacy" | "terms" }> = ({ page }) =>
   page === "privacy" ? (
@@ -65,7 +65,7 @@ export const PublicLegalContent: React.FC<{ page: "privacy" | "terms" }> = ({ pa
       <article className="legal-section">
         <h2>No warranty and license</h2>
         <p>The game is provided &ldquo;as is&rdquo;, without warranty of any kind.</p>
-        <p>The source code is available under the <a href="https://github.com/vwfest/mobsters-enterprise/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>.</p>
+        <p>The source code is available under the <a href="https://github.com/vwfest/mobsters-enterpise/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>.</p>
       </article>
 
       <article className="legal-section">
