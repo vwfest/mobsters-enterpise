@@ -1,4 +1,5 @@
 import { HISTORY_METHOD_LABELS, normalizeHistoryEntry, type AttackHistoryEntry } from "./attackHistory";
+import type { LiveFeedEntry } from "./liveFeed";
 import type { GameWorld } from "./gameEngine";
 import { isJudgesPath } from "./judgesDemo";
 import { CONTRACT_NS } from "./saveVersion";
@@ -66,6 +67,36 @@ export function collectRaidAlerts(input: {
     for (const e of (input.remote ?? []).slice(0, 100)) add(e, ids);
   }
   return [...result.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, LIMIT);
+}
+
+/**
+ * Live play (Google custodial or Freighter on the v2 contract): alerts come ONLY from the
+ * on-chain feed, and only from attacks the server tagged as incoming against the viewer's
+ * own enterprise. Local simulation history, NPC seeds, remote Live Sync rows, and other
+ * players' on-chain attacks are never alerts here.
+ */
+export function collectLiveRaidAlerts(feed: readonly LiveFeedEntry[] | undefined): RaidAlert[] {
+  const result = new Map<string, RaidAlert>();
+  for (const e of (Array.isArray(feed) ? (feed as readonly LiveFeedEntry[]) : []).slice(0, 100)) {
+    if (!e || e.incoming !== true || e.outgoing === true) continue;
+    const key = sharedId(e.id);
+    if (result.has(key)) continue;
+    const won = e.outcome === "defender_held";
+    result.set(key, {
+      key,
+      timestamp: e.timestamp,
+      attackerName: displayName(e.attackerName).slice(0, 48),
+      method: HISTORY_METHOD_LABELS[e.method] ?? "Raid",
+      won,
+      lost: won ? 0n : e.usdcLootedStroops,
+    });
+  }
+  return [...result.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, LIMIT);
+}
+
+/** Live Past Attacks: only real on-chain attacks that involve the viewer's own enterprise. */
+export function liveHistoryForPlayer<T extends LiveFeedEntry>(feed: readonly T[] | undefined): T[] {
+  return (Array.isArray(feed) ? (feed as readonly T[]) : []).filter((e) => e && (e.incoming === true || e.outgoing === true));
 }
 
 function browserStore(): AlertStorage | null {

@@ -8,6 +8,10 @@ export interface FeedAttack {
   method: "hack" | "invade" | "driveby";
   attackerWon: boolean;
   cashStolen: string;
+  /** True only when the signed-in viewer's own enterprise was the defender (and not the attacker). */
+  incoming?: boolean;
+  /** True only when the signed-in viewer's own enterprise was the attacker. */
+  outgoing?: boolean;
 }
 
 function methodOf(v: Scv | undefined): FeedAttack["method"] | null {
@@ -23,7 +27,7 @@ function methodOf(v: Scv | undefined): FeedAttack["method"] | null {
 }
 
 /** Parse one RPC event. Malformed events are dropped. Addresses are replaced with names. */
-export function parseAttackEvent(e: unknown, names: Map<string, string>): FeedAttack | null {
+export function parseAttackEvent(e: unknown, names: Map<string, string>, viewer?: string | null): FeedAttack | null {
   if (!e || typeof e !== "object") return null;
   const ev = e as Record<string, unknown>;
   if (!Array.isArray(ev.topic) || ev.topic.length < 4 || typeof ev.value !== "string") return null;
@@ -37,25 +41,33 @@ export function parseAttackEvent(e: unknown, names: Map<string, string>): FeedAt
   const method = methodOf(value.v.get("method"));
   const won = value.v.get("attacker_won");
   if (!method || !won || won.t !== "bool") return null;
+  const attackerAddress = encodeStellarAccount(atk.v);
+  const defenderAddress = encodeStellarAccount(def.v);
   const stolen = value.v.get("cash_stolen");
   const ts = typeof ev.ledgerClosedAt === "string" ? Math.floor(Date.parse(ev.ledgerClosedAt) / 1000) : 0;
   if (!Number.isFinite(ts) || ts <= 0) return null;
   return {
     id: typeof ev.id === "string" && ev.id.length < 80 ? ev.id : "attack-" + ts,
     timestamp: ts,
-    attackerName: names.get(encodeStellarAccount(atk.v)) ?? "Unknown syndicate",
-    defenderName: names.get(encodeStellarAccount(def.v)) ?? "Unknown syndicate",
+    attackerName: names.get(attackerAddress) ?? "Unknown syndicate",
+    defenderName: names.get(defenderAddress) ?? "Unknown syndicate",
     method,
     attackerWon: won.v,
     cashStolen: stolen && stolen.t === "i128" && stolen.v >= 0n ? stolen.v.toString() : "0",
+    ...(typeof viewer === "string" && viewer
+      ? {
+          incoming: defenderAddress === viewer && attackerAddress !== viewer,
+          outgoing: attackerAddress === viewer,
+        }
+      : {}),
   };
 }
 
-export function attacksFromEvents(events: unknown, names: Map<string, string>): FeedAttack[] {
+export function attacksFromEvents(events: unknown, names: Map<string, string>, viewer?: string | null): FeedAttack[] {
   if (!Array.isArray(events)) return [];
   const out: FeedAttack[] = [];
   for (const e of events) {
-    const parsed = parseAttackEvent(e, names);
+    const parsed = parseAttackEvent(e, names, viewer);
     if (parsed) out.push(parsed);
   }
   out.sort((a, b) => b.timestamp - a.timestamp || (a.id < b.id ? 1 : -1));

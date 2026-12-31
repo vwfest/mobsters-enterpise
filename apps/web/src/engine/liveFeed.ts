@@ -3,9 +3,19 @@ import type { RankTier } from "./constants";
 
 const ADDRESS = /G[A-Z2-7]{55}/;
 
-export function parseLiveFeed(v: unknown): AttackHistoryEntry[] {
+/**
+ * A row from /api/auth?feed=1. The server tags each on-chain attack with whether the
+ * signed-in viewer's own v2 enterprise was the defender (incoming) or attacker (outgoing).
+ * Missing tags mean "not mine" (fail closed).
+ */
+export interface LiveFeedEntry extends AttackHistoryEntry {
+  incoming: boolean;
+  outgoing: boolean;
+}
+
+export function parseLiveFeed(v: unknown): LiveFeedEntry[] {
   if (!Array.isArray(v)) return [];
-  const out: AttackHistoryEntry[] = [];
+  const out: LiveFeedEntry[] = [];
   for (const item of v.slice(0, 100)) {
     if (!item || typeof item !== "object") continue;
     const r = item as Record<string, unknown>;
@@ -28,6 +38,8 @@ export function parseLiveFeed(v: unknown): AttackHistoryEntry[] {
       method: r.method,
       outcome: r.attackerWon ? "attacker_won" : "defender_held",
       usdcLootedStroops: BigInt(r.cashStolen),
+      incoming: r.incoming === true && r.outgoing !== true,
+      outgoing: r.outgoing === true,
       attackerLosses: { hitmen: 0, thugs: 0, bodyguards: 0 },
       defenderLosses: { hitmen: 0, thugs: 0, bodyguards: 0 },
     });

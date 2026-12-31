@@ -124,7 +124,7 @@ export function createAuthHandler(deps: AuthDeps = {}) {
           if (typeof d.sequence !== "string" || !/^[0-9]{1,20}$/.test(d.sequence)) return sendJson(res, 200, { attacks: [] });
           const listed = await readPublicRivals(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now());
           const events = await fetchContractEvents((method, params) => rpc(fetchImpl as typeof fetch, method, params), GAME_CONTRACT);
-          const attacks = attacksFromEvents(events ?? [], listed?.names ?? new Map());
+          const attacks = attacksFromEvents(events ?? [], listed?.names ?? new Map(), viewer);
           return sendJson(res, 200, { attacks });
         } catch {
           return sendJson(res, 200, { attacks: [] });

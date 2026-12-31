@@ -1,5 +1,5 @@
 import { RaidAlerts } from "./components/RaidAlerts";
-import { clearJudgesAlerts, collectRaidAlerts } from "./engine/raidAlerts";
+import { clearJudgesAlerts, collectLiveRaidAlerts, collectRaidAlerts, liveHistoryForPlayer } from "./engine/raidAlerts";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BountiesPanel } from "./components/BountiesPanel";
 import { CrewPanel } from "./components/CrewPanel";
@@ -36,7 +36,7 @@ import {
 import { chainHireView, chainMaxHire } from "./engine/maxHire";
 import { walletAction } from "./engine/walletAction";
 import { applyLiveRivals, liveRivalTarget, parseLiveRivals, type LiveRival } from "./engine/liveRivals";
-import { parseLiveFeed } from "./engine/liveFeed";
+import { parseLiveFeed, type LiveFeedEntry } from "./engine/liveFeed";
 import { useChainHire } from "./engine/chainHireStore";
 import { UNIT_SPECS } from "./engine/constants";
 import {
@@ -412,7 +412,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const [rivalsIdentity, setRivalsIdentity] = useState<string | null>(null);
   const currentRivalsIdentity = actionIdentity.current;
 
-  const [liveFeed, setLiveFeed] = useState<AttackHistoryEntry[]>([]);
+  const [liveFeed, setLiveFeed] = useState<LiveFeedEntry[]>([]);
   useEffect(() => {
     if (!chainHire.enabled) {
       setLiveRivals(null);
@@ -482,13 +482,45 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
   liveDisplayRef.current = chainHire.enabled;
   hireViewRef.current = hireView;
-  const raidAlerts = useMemo(() => collectRaidAlerts({
-    mode: judges ? "judges" : "play",
-    world: chainHire.enabled ? { ...world, attackHistory: [] } : world,
-    remote: judges || chainHire.enabled ? [] : remoteAttacks,
-    live: !judges && syncStatus === "live",
-    liveId: judges ? undefined : account.playerId ?? undefined,
-  }), [judges, world.activeProfileId, world.attackHistory, remoteAttacks, syncStatus, account.playerId]);
+  // Live play shows only on-chain attacks against this player's own v2 enterprise. Until the
+  // sign-in check finishes we cannot tell live play from the offline sandbox, so show nothing
+  // rather than flash the local demo battle log.
+  const identityPending = !judges && !(googleLoaded && (walletIdentityLoaded || !wallet.connected));
+  // Any signed-in player is live on v2; never fall back to the local practice log for them.
+  const livePlay = !judges && (chainHire.enabled || google.signedIn || account.authenticated);
+  const liveName = livePlay ? (chainHire.state?.name || (google.signedIn ? google.username : null) || account.username || null) : null;
+  const raidAlerts = useMemo(() => {
+    if (judges) return collectRaidAlerts({ mode: "judges", world, remote: [], live: false });
+    if (livePlay) return collectLiveRaidAlerts(liveFeed);
+    if (identityPending) return [];
+    return collectRaidAlerts({
+      mode: "play",
+      world,
+      remote: remoteAttacks,
+      live: syncStatus === "live",
+      liveId: account.playerId ?? undefined,
+    });
+  }, [judges, livePlay, identityPending, liveFeed, world.activeProfileId, world.attackHistory, remoteAttacks, syncStatus, account.playerId]);
+  const liveHistory = useMemo(() => liveHistoryForPlayer(liveFeed), [liveFeed]);
+  // Live play: the local practice world (Crimson Cartel + simulated NPC rivals) must not leak
+  // into the live UI. Show the live syndicate name, and drop simulated local presence rows.
+  const displayHireView = useMemo(() => {
+    if (!livePlay || !liveName || hireView.myEnterprise.name === liveName) return hireView;
+    return { ...hireView, myEnterprise: { ...hireView.myEnterprise, name: liveName } };
+  }, [livePlay, liveName, hireView]);
+  const livePresence = useMemo(() => {
+    if (!livePlay) return presence;
+    const localIds = new Set(world.enterpriseOrder);
+    const entries = presence.entries
+      .filter((e) => e.isSelf || !localIds.has(e.id))
+      .map((e) => (e.isSelf && liveName ? { ...e, name: liveName } : e));
+    return {
+      entries,
+      onlineCount: entries.filter((e) => e.status === "online").length,
+      idleCount: entries.filter((e) => e.status === "idle").length,
+    };
+  }, [livePlay, presence, world.enterpriseOrder, liveName]);
+  const alertProfileName = livePlay ? (liveName ?? "Your syndicate") : view.myEnterprise.name;
 
   const playableProfiles = useMemo(
     () =>
@@ -1094,9 +1126,9 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         />
       )}
       <FloatingHud
-        view={chainHire.enabled ? hireView : view}
-        turnsView={chainHire.enabled ? hireView : undefined}
-        cashView={chainHire.enabled ? hireView : undefined}
+        view={chainHire.enabled ? displayHireView : view}
+        turnsView={chainHire.enabled ? displayHireView : undefined}
+        cashView={chainHire.enabled ? displayHireView : undefined}
         chainPending={chainHire.enabled && !chainHire.state}
         profileCount={playableProfiles.length}
         onOpenProfiles={() => setProfileModalOpen(true)}
@@ -1117,7 +1149,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             key={(judges ? "judges" : "play") + ":" + world.activeProfileId + ":" + (judges ? targetsVersion : 0)}
             mode={judges ? "judges" : "play"}
             profileId={world.activeProfileId}
-            profileName={view.myEnterprise.name}
+            profileName={alertProfileName}
             alerts={raidAlerts}
             now={view.now}
             onNewHits={(fresh) => {
@@ -1131,7 +1163,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         }
       />
 
-      <FinalShieldsBanner view={chainHire.enabled ? hireView : view} />
+      <FinalShieldsBanner view={chainHire.enabled ? displayHireView : view} />
 
       <FloatingToasts toasts={toasts} onDismiss={dismissToast} />
 
@@ -1181,7 +1213,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         {!googleNeedsSyndicate && (<>
         {activePage === "hq" && (
           <HqPanel
-            view={chainHire.enabled ? hireView : view}
+            view={chainHire.enabled ? displayHireView : view}
             chainPending={chainHire.enabled && !chainHire.state}
             nextMoveDismissed={nextMoveDismissed}
             onDismissNextMove={handleDismissNextMove}
@@ -1238,7 +1270,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
         {activePage === "crew" && (
           <CrewPanel
-            view={hireView}
+            view={chainHire.enabled ? displayHireView : hireView}
             live={chainHire.enabled ? { state: chainHire.state } : undefined}
             onHire={(unit: UnitType, qty: number, isMax = false) =>
               runAction(async () => {
@@ -1287,7 +1319,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         {activePage === "rivals" && (
           <TargetsPanel
             key={judges ? targetsVersion : undefined}
-            view={chainHire.enabled ? hireView : view}
+            view={chainHire.enabled ? displayHireView : view}
             presenceById={presenceById}
             onScout={(targetId: string, fee: bigint) =>
               runAction(async () => {
@@ -1505,7 +1537,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
         {activePage === "bounties" && (
           <BountiesPanel
-            view={chainHire.enabled ? hireView : view}
+            view={chainHire.enabled ? displayHireView : view}
             onClaimBounty={(reward: BountyReward) =>
               runAction(async () => {
                 if (!(await custodialGate("claim_bounty", { reward: REWARD_TO_CHAIN[reward] }))) return;
@@ -1526,9 +1558,9 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
 
         {activePage === "live" && (
           <LiveActivityPanel
-            view={chainHire.enabled ? hireView : view}
-            history={chainHire.enabled ? liveFeed : mergedAttackHistory}
-            presence={presence}
+            view={chainHire.enabled ? displayHireView : view}
+            history={chainHire.enabled ? liveHistory : mergedAttackHistory}
+            presence={livePresence}
             syncStatus={syncStatus}
           />
         )}
