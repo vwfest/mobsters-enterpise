@@ -2359,3 +2359,14 @@ body::before {
   .guide-table td::before { max-width: 100%; }
   .guide-table td > * { text-align: left; }
 }
+
+/* Tier leaderboard: responsive grid; five even columns on wide screens. */
+.tier-leaderboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+@media (min-width: 900px) {
+  .tier-leaderboard-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
