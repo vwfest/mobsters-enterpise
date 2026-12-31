@@ -110,14 +110,7 @@ export const TierLeaderboardCard: React.FC<TierLeaderboardCardProps> = ({
           Loading live tier standings…
         </div>
       ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-            gap: 10,
-            marginTop: 8,
-          }}
-        >
+        <div className="tier-leaderboard-grid">
           {tiers.map((tier) => (
             <div
               key={tier.tier}

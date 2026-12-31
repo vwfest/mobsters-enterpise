@@ -36,7 +36,7 @@ import {
 import { chainHireView, chainMaxHire } from "./engine/maxHire";
 import { walletAction } from "./engine/walletAction";
 import { applyLiveRivals, liveRivalTarget, parseLiveRivals, type LiveRival } from "./engine/liveRivals";
-import { parseLiveFeed, type LiveFeedEntry } from "./engine/liveFeed";
+import { liveRevengeMap, parseLiveFeed, parseLiveRevenges, type LiveFeedEntry, type LiveRevenge } from "./engine/liveFeed";
 import { useChainHire } from "./engine/chainHireStore";
 import { UNIT_SPECS } from "./engine/constants";
 import {
@@ -413,6 +413,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const currentRivalsIdentity = actionIdentity.current;
 
   const [liveFeed, setLiveFeed] = useState<LiveFeedEntry[]>([]);
+  const [liveRevenges, setLiveRevenges] = useState<LiveRevenge[]>([]);
   useEffect(() => {
     if (!chainHire.enabled) {
       setLiveRivals(null);
@@ -440,16 +441,23 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   useEffect(() => {
     if (!chainHire.enabled) {
       setLiveFeed([]);
+      setLiveRevenges([]);
       return;
     }
     let cancelled = false;
     const load = async () => {
       try {
         const r = await fetch("/api/auth?feed=1", { credentials: "same-origin", cache: "no-store" });
-        const d = r.ok ? await r.json() as { attacks?: unknown } : null;
-        if (!cancelled) setLiveFeed(parseLiveFeed(d?.attacks));
+        const d = r.ok ? await r.json() as { attacks?: unknown; revenges?: unknown } : null;
+        if (!cancelled) {
+          setLiveFeed(parseLiveFeed(d?.attacks));
+          setLiveRevenges(parseLiveRevenges(d?.revenges));
+        }
       } catch {
-        if (!cancelled) setLiveFeed([]);
+        if (!cancelled) {
+          setLiveFeed([]);
+          setLiveRevenges([]);
+        }
       }
     };
     void load();
@@ -521,30 +529,15 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     };
   }, [livePlay, presence, world.enterpriseOrder, liveName]);
   const alertProfileName = livePlay ? (liveName ?? "Your syndicate") : view.myEnterprise.name;
+  // Live revenge rights are the contract's own get_pending_revenges for this player (served by
+  // /api/auth?feed=1 as opaque rival ids). They are never inferred from the attack feed, so a
+  // revenge hit against you, a used revenge, an expired right or a previous round never shows one.
   const revengeExpiryByTarget = useMemo(() => {
     if (!livePlay) return view.revengeExpiryByTarget;
-    const out: Record<string, number> = {};
-    const rivals = liveRivals ?? [];
-    const byName = new Map(rivals.map((r) => [r.name, r.id]));
-    const latestOutgoingByName = new Map<string, number>();
-    for (const e of liveFeed) {
-      if (e.outgoing) {
-        const prev = latestOutgoingByName.get(e.defenderName) ?? 0;
-        if (e.timestamp > prev) latestOutgoingByName.set(e.defenderName, e.timestamp);
-      }
-    }
-    const nowSec = Math.floor(Date.now() / 1000);
-    for (const e of liveFeed) {
-      if (!e.incoming) continue;
-      const exp = e.timestamp + 43_200;
-      if (exp <= nowSec) continue;
-      const answered = (latestOutgoingByName.get(e.attackerName) ?? 0) > e.timestamp;
-      if (answered) continue;
-      const targetId = byName.get(e.attackerName);
-      if (targetId && (!out[targetId] || exp > out[targetId])) out[targetId] = exp;
-    }
-    return out;
-  }, [livePlay, view.revengeExpiryByTarget, liveFeed, liveRivals]);
+    if (!chainHire.enabled || !liveRivals || rivalsIdentity !== currentRivalsIdentity) return {};
+    const ids = new Set(liveRivals.map((r) => r.id));
+    return liveRevengeMap(liveRevenges, ids, hireView.now);
+  }, [livePlay, view.revengeExpiryByTarget, chainHire.enabled, liveRevenges, liveRivals, rivalsIdentity, currentRivalsIdentity, hireView.now]);
 
   const playableProfiles = useMemo(
     () =>

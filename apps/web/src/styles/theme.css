@@ -1157,7 +1157,10 @@ a:hover {
   gap: 10px;
 }
 .footer-link {
-  padding: 0;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 4px;
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -2292,3 +2295,67 @@ body::before {
 
 .action-busy-note { padding: 8px 12px; margin: 8px 0; border-radius: 10px; background: rgba(212, 175, 55, 0.12); color: #f0d78c; font-size: 13px; text-align: center; }
 .app-shell button[aria-busy="true"] { cursor: wait; }
+
+/* QA re-audit N3: /guide tables stay readable whenever their wrapper is narrow (phones, and the
+   half-width crew card on desktop), stacked as labelled rows with no clipped columns. */
+.guide-table-wrap {
+  container-type: inline-size;
+}
+.guide-table-wrap:focus-visible {
+  outline: 2px solid var(--gold-bright, #f0c96a);
+  outline-offset: 2px;
+}
+@container (max-width: 720px) {
+  .guide-table-wrap { overflow-x: visible; }
+  .guide-table,
+  .guide-table tbody,
+  .guide-table tr,
+  .guide-table td { display: block; width: 100%; box-sizing: border-box; }
+  .guide-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .guide-table tr {
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 4px 10px;
+    margin-bottom: 8px;
+  }
+  .guide-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 0;
+    white-space: normal;
+    text-align: right;
+    overflow-wrap: break-word;
+  }
+  .guide-table td:last-child { border-bottom: none; }
+  .guide-table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    max-width: 50%;
+    text-align: left;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+  .guide-table td > * { text-align: right; }
+}
+@container (max-width: 260px) {
+  .guide-table td {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: left;
+  }
+  .guide-table td::before { max-width: 100%; }
+  .guide-table td > * { text-align: left; }
+}

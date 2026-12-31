@@ -471,3 +471,87 @@ export function decodeTierLeaderboard(xdr: unknown): DecodedTierLeaderboard[] | 
     return null;
   }
 }
+
+export interface PendingRevengeRow {
+  /** Attacker account (G...), used only server-side to derive the opaque rival id. Never returned to clients. */
+  attacker: string;
+  expiresAt: number;
+}
+
+/** Decodes Vec<PendingRevenge> ({ attacker: Address, expires_at: u64 }) from get_pending_revenges. Null if malformed. */
+export function decodePendingRevenges(xdr: unknown): PendingRevengeRow[] | null {
+  if (typeof xdr !== "string" || xdr.length > 16384) return null;
+  try {
+    const bytes = b64ToBytes(xdr);
+    if (!bytes) return null;
+    const r = new Reader(bytes);
+    const v = read(r);
+    if (r.pos !== bytes.length || !Array.isArray(v) || v.length > 64) return null;
+    const out: PendingRevengeRow[] = [];
+    for (const item of v) {
+      if (!(item instanceof Map)) return null;
+      const attacker = item.get("attacker");
+      const expiresAt = item.get("expires_at");
+      if (!(attacker instanceof Uint8Array) || attacker.length !== 32) return null;
+      if (typeof expiresAt !== "number" || !Number.isSafeInteger(expiresAt) || expiresAt < 0) return null;
+      out.push({ attacker: encodeAccount(attacker), expiresAt });
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export interface PublicRevenge {
+  /** Opaque, round-scoped rival id (same ids as /api/auth?rivals=1). */
+  id: string;
+  expiresAt: number;
+}
+
+/**
+ * Maps the contract's pending revenges for the viewer to opaque rival ids.
+ * Only rivals listed in the current round are kept; the latest expiry wins per rival.
+ */
+export async function publicRevenges(
+  rows: PendingRevengeRow[],
+  listed: { owners: Map<string, boolean>; roundId: number; now: number },
+  viewer: string,
+  key: Uint8Array,
+): Promise<PublicRevenge[]> {
+  const byId = new Map<string, number>();
+  for (const row of rows.slice(0, 64)) {
+    if (!(row.expiresAt > listed.now)) continue;
+    if (row.attacker === viewer || !listed.owners.has(row.attacker)) continue;
+    const id = await rivalId(key, listed.roundId, row.attacker);
+    const prev = byId.get(id) ?? 0;
+    if (row.expiresAt > prev) byId.set(id, row.expiresAt);
+  }
+  return [...byId.entries()].map(([id, expiresAt]) => ({ id, expiresAt }));
+}
+
+/** Read-only simulation of get_pending_revenges(viewer). Null when unavailable. */
+export async function readPendingRevenges(
+  rpc: Rpc,
+  fetchImpl: typeof fetch,
+  viewerPublicKey: string,
+  sequence: bigint,
+  nowMs: number,
+): Promise<PendingRevengeRow[] | null> {
+  const me = decodeAccountId(viewerPublicKey);
+  if (!me) return null;
+  const nowSec = Math.floor(nowMs / 1000);
+  try {
+    const sim = await rpc(fetchImpl, "simulateTransaction", {
+      transaction: buildInvokeTransaction({
+        sourcePublicKey: viewerPublicKey, sequence, networkPassphrase: TESTNET_PASSPHRASE,
+        nowSec, maxTimeSec: nowSec + 60,
+        action: { fn: "get_pending_revenges", args: [{ k: "account", raw: me }] },
+      }),
+    });
+    if (!sim || typeof sim.error === "string" || !Array.isArray(sim.results)) return null;
+    const first = sim.results[0] as Record<string, unknown> | undefined;
+    return decodePendingRevenges(first?.xdr);
+  } catch {
+    return null;
+  }
+}

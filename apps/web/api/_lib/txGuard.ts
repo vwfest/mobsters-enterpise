@@ -293,7 +293,7 @@ export function validateAction(owner: string, body: unknown): Validation {
 export interface BuildInput {
   sourcePublicKey: string;
   sequence: bigint; // current account sequence; tx uses sequence + 1
-  action: (ValidatedAction | { fn: "get_config" | "list_enterprises" | "get_tier_leaderboard"; args: [] } | { fn: "get_intel"; args: ScArg[] }) & { enumKind?: "unit" | "bounty" | "method" };
+  action: (ValidatedAction | { fn: "get_config" | "list_enterprises" | "get_tier_leaderboard"; args: [] } | { fn: "get_intel"; args: ScArg[] } | { fn: "get_pending_revenges"; args: ScArg[] }) & { enumKind?: "unit" | "bounty" | "method" };
   /** Optional override: ONLY permitted for LEGACY_V1_CONTRACT withdraw_cash / get_my_enterprise. */
   contractId?: string;
   networkPassphrase: string;
@@ -354,7 +354,8 @@ export function buildInvokeTransaction(input: BuildInput): string {
     input.action.fn === "get_config" ||
     input.action.fn === "list_enterprises" ||
     input.action.fn === "get_intel" ||
-    input.action.fn === "get_tier_leaderboard";
+    input.action.fn === "get_tier_leaderboard" ||
+    input.action.fn === "get_pending_revenges";
   if (!(ALLOWED_FUNCTIONS as readonly string[]).includes(input.action.fn) && !isReadOnlyView) throw new Error("function not allowed");
   const w = new Writer();
   w.u32(2); // ENVELOPE_TYPE_TX
