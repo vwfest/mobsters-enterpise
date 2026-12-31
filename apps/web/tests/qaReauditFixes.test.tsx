@@ -290,6 +290,13 @@ describe("N2: live revenge comes from the contract's get_pending_revenges", () =
   });
 });
 
+describe("Leaderboard grid CSS is present", () => {
+  it("defines the tier leaderboard grid and five columns on wide screens", () => {
+    expect(themeCss).toMatch(/\.tier-leaderboard-grid \{[^}]*display: grid/);
+    expect(themeCss).toMatch(/\.tier-leaderboard-grid \{ grid-template-columns: repeat\(5/);
+  });
+});
+
 describe("N3 & N4: guide tables and footer tap targets", () => {
   it("guide table wrappers are focusable labelled regions and every cell has a data-label", () => {
     const html = renderToStaticMarkup(<GuidePanel onNavigate={() => {}} />);
