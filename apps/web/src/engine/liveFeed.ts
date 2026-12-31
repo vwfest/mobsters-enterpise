@@ -46,3 +46,45 @@ export function parseLiveFeed(v: unknown): LiveFeedEntry[] {
   }
   return out.sort((a, b) => b.timestamp - a.timestamp);
 }
+
+export interface LiveRevenge {
+  /** Opaque rival id, identical to the ids in /api/auth?rivals=1. */
+  id: string;
+  expiresAt: number;
+}
+
+const RIVAL_ID = /^r_[A-Za-z0-9_-]{22}$/;
+
+/**
+ * Revenge rights from /api/auth?feed=1, read by the server from the contract's
+ * get_pending_revenges for the signed-in player. Anything malformed is dropped (fail closed),
+ * and rows carrying an address are rejected.
+ */
+export function parseLiveRevenges(v: unknown): LiveRevenge[] {
+  if (!Array.isArray(v)) return [];
+  const out: LiveRevenge[] = [];
+  for (const item of v.slice(0, 64)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    if (typeof r.id !== "string" || !RIVAL_ID.test(r.id)) continue;
+    if (typeof r.expiresAt !== "number" || !Number.isSafeInteger(r.expiresAt) || r.expiresAt <= 0) continue;
+    if ("attacker" in r || "address" in r || "owner" in r) continue;
+    out.push({ id: r.id, expiresAt: r.expiresAt });
+  }
+  return out;
+}
+
+/** rival id -> revenge expiry, only for rivals currently listed and only while unexpired. */
+export function liveRevengeMap(
+  revenges: readonly LiveRevenge[],
+  rivalIds: ReadonlySet<string> | null,
+  nowSec: number,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of revenges) {
+    if (!(r.expiresAt > nowSec)) continue;
+    if (rivalIds && !rivalIds.has(r.id)) continue;
+    if (!out[r.id] || r.expiresAt > out[r.id]) out[r.id] = r.expiresAt;
+  }
+  return out;
+}

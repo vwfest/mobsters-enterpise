@@ -35,7 +35,7 @@ import {
 } from "./_lib/auth.js";
 import { sbInsert, sbPatchReturning, sbSelect, usernameForWallet } from "./_lib/store.js";
 import { RIVAL_ID_RE, rivalKey } from "./_lib/rivalTargets.js";
-import { attachLiveIntel, readHireState, readPublicRivals, RivalIntelUnavailable } from "./_lib/hireState.js";
+import { attachLiveIntel, publicRevenges, readHireState, readPendingRevenges, readPublicRivals, RivalIntelUnavailable, type PublicRevenge } from "./_lib/hireState.js";
 import { attacksFromEvents } from "./_lib/attackFeed.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
 import { GAME_CONTRACT } from "./_lib/txGuard.js";
@@ -122,10 +122,18 @@ export function createAuthHandler(deps: AuthDeps = {}) {
           if (!acc.ok) return sendJson(res, 200, { attacks: [] });
           const d = (await acc.json()) as { sequence?: unknown };
           if (typeof d.sequence !== "string" || !/^[0-9]{1,20}$/.test(d.sequence)) return sendJson(res, 200, { attacks: [] });
-          const listed = await readPublicRivals(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now());
+          const key = await rivalKey(env);
+          const listed = await readPublicRivals(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now(), key);
           const events = await fetchContractEvents((method, params) => rpc(fetchImpl as typeof fetch, method, params), GAME_CONTRACT);
           const attacks = attacksFromEvents(events ?? [], listed?.names ?? new Map(), viewer);
-          return sendJson(res, 200, { attacks });
+          // Revenge rights come straight from the contract (current round, unexpired, consumed
+          // rights removed), keyed by the same opaque rival ids as ?rivals=1. No addresses leave the server.
+          let revenges: PublicRevenge[] = [];
+          if (listed && key) {
+            const rows = await readPendingRevenges(rpc, fetchImpl as typeof fetch, viewer, BigInt(d.sequence), now());
+            if (rows) revenges = await publicRevenges(rows, listed, viewer, key);
+          }
+          return sendJson(res, 200, { attacks, revenges });
         } catch {
           return sendJson(res, 200, { attacks: [] });
         }

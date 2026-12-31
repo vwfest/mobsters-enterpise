@@ -85,7 +85,7 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
           </div>
         </div>
 
-        <div className="guide-table-wrap">
+        <div className="guide-table-wrap" role="region" aria-label="Crew table" tabIndex={0}>
           <table className="guide-table">
             <thead>
               <tr>
@@ -98,37 +98,37 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
             </thead>
             <tbody>
               <tr>
-                <td>
+                <td data-label="Unit">
                   <span className="guide-unit-cell">
                     <ThugArt size={24} /> <strong>Thug</strong>
                   </span>
                 </td>
-                <td className="mono">1</td>
-                <td className="mono crimson">5</td>
-                <td className="mono emerald">5</td>
-                <td>All-around muscle &amp; Drive-by raids</td>
+                <td data-label="Turns" className="mono">1</td>
+                <td data-label="ATK" className="mono crimson">5</td>
+                <td data-label="DEF" className="mono emerald">5</td>
+                <td data-label="Best Role">All-around muscle &amp; Drive-by raids</td>
               </tr>
               <tr>
-                <td>
+                <td data-label="Unit">
                   <span className="guide-unit-cell">
                     <HitmanArt size={24} /> <strong>Hitman</strong>
                   </span>
                 </td>
-                <td className="mono">2</td>
-                <td className="mono crimson">10</td>
-                <td className="mono emerald">2</td>
-                <td>Heavy firepower for Invade HQ</td>
+                <td data-label="Turns" className="mono">2</td>
+                <td data-label="ATK" className="mono crimson">10</td>
+                <td data-label="DEF" className="mono emerald">2</td>
+                <td data-label="Best Role">Heavy firepower for Invade HQ</td>
               </tr>
               <tr>
-                <td>
+                <td data-label="Unit">
                   <span className="guide-unit-cell">
                     <BodyguardArt size={24} /> <strong>Bodyguard</strong>
                   </span>
                 </td>
-                <td className="mono">2</td>
-                <td className="mono crimson">2</td>
-                <td className="mono emerald">10</td>
-                <td>Vault defense &amp; Hack raids</td>
+                <td data-label="Turns" className="mono">2</td>
+                <td data-label="ATK" className="mono crimson">2</td>
+                <td data-label="DEF" className="mono emerald">10</td>
+                <td data-label="Best Role">Vault defense &amp; Hack raids</td>
               </tr>
             </tbody>
           </table>
@@ -173,7 +173,7 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
           </div>
         </div>
 
-        <div className="guide-table-wrap">
+        <div className="guide-table-wrap" role="region" aria-label="Raid methods table" tabIndex={0}>
           <table className="guide-table">
             <thead>
               <tr>
@@ -187,28 +187,28 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
             </thead>
             <tbody>
               <tr>
-                <td><strong>Drive-by</strong></td>
-                <td>Thugs only</td>
-                <td className="mono emerald">6% USDC</td>
-                <td className="mono">10% sent</td>
-                <td className="mono">5%</td>
-                <td><span className="tag emerald">Low Risk</span></td>
+                <td data-label="Method"><strong>Drive-by</strong></td>
+                <td data-label="Allowed Crew">Thugs only</td>
+                <td data-label="Winner Steals" className="mono emerald">6% USDC</td>
+                <td data-label="Attacker Losses" className="mono">10% sent</td>
+                <td data-label="Defender Losses" className="mono">5%</td>
+                <td data-label="Risk Profile"><span className="tag emerald">Low Risk</span></td>
               </tr>
               <tr>
-                <td><strong>Hack</strong></td>
-                <td>Bodyguards only</td>
-                <td className="mono emerald">8% USDC</td>
-                <td className="mono">20% sent</td>
-                <td className="mono">10%</td>
-                <td><span className="tag gold">Medium Risk</span></td>
+                <td data-label="Method"><strong>Hack</strong></td>
+                <td data-label="Allowed Crew">Bodyguards only</td>
+                <td data-label="Winner Steals" className="mono emerald">8% USDC</td>
+                <td data-label="Attacker Losses" className="mono">20% sent</td>
+                <td data-label="Defender Losses" className="mono">10%</td>
+                <td data-label="Risk Profile"><span className="tag gold">Medium Risk</span></td>
               </tr>
               <tr>
-                <td><strong>Invade HQ</strong></td>
-                <td>Any mix</td>
-                <td className="mono emerald">15% USDC</td>
-                <td className="mono crimson">35% sent</td>
-                <td className="mono">25%</td>
-                <td><span className="tag crimson">All-Out War</span></td>
+                <td data-label="Method"><strong>Invade HQ</strong></td>
+                <td data-label="Allowed Crew">Any mix</td>
+                <td data-label="Winner Steals" className="mono emerald">15% USDC</td>
+                <td data-label="Attacker Losses" className="mono crimson">35% sent</td>
+                <td data-label="Defender Losses" className="mono">25%</td>
+                <td data-label="Risk Profile"><span className="tag crimson">All-Out War</span></td>
               </tr>
             </tbody>
           </table>
@@ -227,7 +227,7 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
           <span className="tag emerald">±1 Tier Fair Play</span>
         </div>
 
-        <div className="guide-table-wrap" style={{ marginBottom: 14 }}>
+        <div className="guide-table-wrap" role="region" aria-label="Rank tiers table" tabIndex={0} style={{ marginBottom: 14 }}>
           <table className="guide-table">
             <thead>
               <tr>
@@ -240,14 +240,14 @@ export const GuidePanel: React.FC<GuidePanelProps> = ({ onNavigate }) => {
             <tbody>
               {RANK_TIER_LIST.map((r) => (
                 <tr key={r.tier}>
-                  <td>
+                  <td data-label="Rank Tier">
                     <span className={`rank-badge t${r.tier}`}>
                       Tier {r.tier} · {r.name}
                     </span>
                   </td>
-                  <td className="mono">{r.rangeLabel}</td>
-                  <td>{r.tier === 1 ? "Tier 1+" : `Tier ${r.tier - 1}+`}</td>
-                  <td className="emerald">Any higher tier</td>
+                  <td data-label="Effective Power (ATK + DEF)" className="mono">{r.rangeLabel}</td>
+                  <td data-label="Can Raid Down To">{r.tier === 1 ? "Tier 1+" : `Tier ${r.tier - 1}+`}</td>
+                  <td data-label="Punching Up" className="emerald">Any higher tier</td>
                 </tr>
               ))}
             </tbody>

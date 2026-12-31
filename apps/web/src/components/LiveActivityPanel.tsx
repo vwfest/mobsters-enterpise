@@ -213,7 +213,9 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
                       revengeUsed: e.revengeUsed,
                       revengeGrantedUntil:
                         e.defenderId === me
-                          ? (revengeExpiryByTarget?.[e.attackerId] ?? e.revengeGrantedUntil ?? 0)
+                          ? revengeExpiryByTarget
+                            ? (revengeExpiryByTarget[e.attackerId] ?? 0)
+                            : (e.revengeGrantedUntil ?? 0)
                           : 0,
                       nowSec: view.now,
                     }}
