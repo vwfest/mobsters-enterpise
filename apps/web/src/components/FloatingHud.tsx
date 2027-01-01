@@ -25,6 +25,9 @@ interface FloatingHudProps {
   hideLocalStats?: boolean;
   onSignOut?: () => void;
   alerts?: React.ReactNode;
+  /** Classic layout: quick-link navigation (presentation only). */
+  onNavigate?: (page: "hq" | "crew" | "rivals" | "bounties" | "live" | "guide") => void;
+
 }
 
 export const FloatingHud: React.FC<FloatingHudProps> = ({
@@ -44,14 +47,85 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
   hideLocalStats,
   onSignOut,
   alerts,
+  onNavigate,
+
 }) => {
   const roundRemaining = Math.max(0, view.roundEnd - view.now);
   const myRank = RANK_TIER_SPECS[view.myRankTier];
   const shieldRemaining = Math.max(0, view.myEnterprise.protectionUntil - view.now);
 
   return (
-    <header className="floating-hud" aria-label="Syndicate HUD">
-      <div className="hud-brand-group">
+    <header className="floating-hud classic-hud" aria-label="Syndicate HUD">
+      {/* Classic thin utility bar: vault on the left, alerts + account links on the right. */}
+      <div className="classic-utility" data-testid="classic-utility">
+        <div className="classic-utility-left">
+          {!hideLocalStats && (
+            <span className="classic-util-vault" title="Your Testnet USDC Vault Balance (unlocked + locked)">
+              <VaultArt size={14} />
+              <span className="classic-util-label">Vault</span>
+              <strong>{chainPending ? "—" : formatUsdc((cashView ?? view).myEnterprise.cash)}</strong>
+            </span>
+          )}
+          {!hideLocalStats && (
+            <span className="classic-util-turns" title="Available turns">
+              <span aria-hidden="true">⚡</span> {(turnsView ?? view).myEnterprise.turns.toLocaleString()}
+            </span>
+          )}
+        </div>
+        <div className="classic-utility-right">
+          {alerts}
+          {onNavigate && (
+            <button type="button" className="classic-util-link" onClick={() => onNavigate("guide")} data-testid="classic-util-guide">
+              Guide
+            </button>
+          )}
+        {signedInAs === "google" ? (
+            <span className="hud-wallet-btn connected" data-testid="hud-identity" title="Signed in with Google">
+              <span className="presence-dot online" aria-hidden="true" />
+              <span>Signed in with Google</span>
+            </span>
+          ) : wallet.connected && wallet.publicKey ? (
+            <button
+              type="button"
+              className="hud-wallet-btn connected"
+              onClick={onOpenWallet}
+              title="Stellar wallet connected — view or disconnect"
+              data-testid="hud-wallet-btn"
+            >
+              <span className="presence-dot online" aria-hidden="true" />
+              <span className="mono">{signedInAs === "wallet" ? "Wallet " : ""}{shortenAddress(wallet.publicKey)}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="hud-wallet-btn"
+              onClick={onOpenWallet}
+              title="Connect your Stellar wallet"
+              data-testid="hud-wallet-btn"
+            >
+              <span aria-hidden="true">◈</span>
+              <span>Connect Wallet</span>
+            </button>
+          )}
+          {signedInAs && onSignOut && (
+            <button type="button" className="hud-wallet-btn" onClick={onSignOut} data-testid="hud-signout" title="Sign out">
+              Sign out
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="hud-drawer-btn"
+            onClick={onOpenDemoDrawer}
+            title="Open Sandbox Time Controls & Live Stellar Testnet Proof"
+          >
+            <span aria-hidden="true">⛓</span>
+            <span>Demo &amp; Proof</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="hud-brand-group classic-masthead">
       <button
         type="button"
         className="hud-brand-btn"
@@ -64,11 +138,20 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           <span className="hud-subtitle">Round #{view.roundId} · Test USDC Strategy</span>
         </span>
       </button>
-
-        {alerts}
+        {onNavigate && (
+          <nav className="classic-quicklinks" aria-label="Quick links" data-testid="classic-quicklinks">
+            <button type="button" className="classic-quicklink" onClick={() => onNavigate("hq")}><span aria-hidden="true">🏛</span> HQ</button>
+            <button type="button" className="classic-quicklink" onClick={() => onNavigate("live")}><span aria-hidden="true">👥</span> Who&apos;s Online</button>
+            <a className="classic-quicklink" href="/"><span aria-hidden="true">🏆</span> Ranks</a>
+            <button type="button" className="classic-quicklink" onClick={() => onNavigate("live")}><span aria-hidden="true">⚔</span> Past Attacks</button>
+            <button type="button" className="classic-quicklink" onClick={() => onNavigate("bounties")}><span aria-hidden="true">💰</span> Bounties</button>
+            <button type="button" className="classic-quicklink" onClick={() => onNavigate("guide")}><span aria-hidden="true">📖</span> Guide</button>
+          </nav>
+        )}
       </div>
 
-      <div className="hud-metrics" data-local-stats={hideLocalStats ? "hidden" : undefined}>
+      {/* Classic stat strip (utility bar, stat boxes, logo header). DOM order puts the stat boxes first. */}
+      <div className="hud-metrics classic-statstrip" data-local-stats={hideLocalStats ? "hidden" : undefined}>
         {!hideLocalStats && (<>
         <button
           type="button"
@@ -76,6 +159,7 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           onClick={onOpenProfiles}
           title="Switch or manage syndicate profiles"
         >
+          <span className="classic-stat-label">Syndicate</span>
           <span className="profile-dot" />
           <span><BoostName view={view} id={view.myEnterprise.id} name={view.myEnterprise.name} showTimer /></span>
           <span
@@ -85,12 +169,14 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
             T{myRank.tier}
           </span>
           <span style={{ opacity: 0.72, fontSize: "0.72rem" }}>({profileCount}) ▾</span>
+          <span className="classic-stat-sub">Power {chainPending ? "—" : view.myEffectivePower.toLocaleString()}</span>
         </button>
 
         <div className="hud-pill emerald" title="Your Testnet USDC Vault Balance (unlocked + locked)">
           <VaultArt size={15} />
           <span style={{ opacity: 0.75, fontSize: "0.72rem" }}>Vault</span>
           <span data-testid="hud-vault-total">{chainPending ? "—" : formatUsdc((cashView ?? view).myEnterprise.cash)}</span>
+          <span className="classic-stat-sub">{chainPending ? "" : `${formatUsdc((cashView ?? view).myUnlockedCash)} unlocked · ${formatUsdc((cashView ?? view).myEnterprise.lockedCash)} locked`}</span>
         </div>
         {(() => {
           const atk = Math.max(0, (view.myEnterprise.attackBoostUntil ?? 0) - view.now);
@@ -104,12 +190,13 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           );
         })()}
 
-        <HudTurns view={turnsView ?? view} />
+        <div className="classic-stat-turns"><span className="classic-stat-label">Turns</span><HudTurns view={turnsView ?? view} /></div>
 
         <div
           className={`hud-pill hud-shield-pill ${view.myProtectionActive ? "emerald" : "crimson"}`}
           title="12-hour New Syndicate Protection"
         >
+          <span className="classic-stat-label">Shield</span>
           <ShieldArt size={14} />
           <span>
             {view.finalShieldsDown
@@ -126,58 +213,17 @@ export const FloatingHud: React.FC<FloatingHudProps> = ({
           title="See who's online and past attacks"
           data-testid="hud-online-pill"
         >
+          <span className="classic-stat-label">City</span>
           <span className="presence-dot online" aria-hidden="true" />
           <span>{onlineCount} Online</span>
         </button>
 
         <div className="hud-pill hud-round-pill" title="72-hour Round Clock">
+          <span className="classic-stat-label">Round #{view.roundId}</span>
           <ClockArt size={14} />
           <span>{roundRemaining > 0 ? formatDuration(roundRemaining) : "Ended"}</span>
         </div>
 
-        {signedInAs === "google" ? (
-          <span className="hud-wallet-btn connected" data-testid="hud-identity" title="Signed in with Google">
-            <span className="presence-dot online" aria-hidden="true" />
-            <span>Signed in with Google</span>
-          </span>
-        ) : wallet.connected && wallet.publicKey ? (
-          <button
-            type="button"
-            className="hud-wallet-btn connected"
-            onClick={onOpenWallet}
-            title="Stellar wallet connected — view or disconnect"
-            data-testid="hud-wallet-btn"
-          >
-            <span className="presence-dot online" aria-hidden="true" />
-            <span className="mono">{signedInAs === "wallet" ? "Wallet " : ""}{shortenAddress(wallet.publicKey)}</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="hud-wallet-btn"
-            onClick={onOpenWallet}
-            title="Connect your Stellar wallet"
-            data-testid="hud-wallet-btn"
-          >
-            <span aria-hidden="true">◈</span>
-            <span>Connect Wallet</span>
-          </button>
-        )}
-        {signedInAs && onSignOut && (
-          <button type="button" className="hud-wallet-btn" onClick={onSignOut} data-testid="hud-signout" title="Sign out">
-            Sign out
-          </button>
-        )}
-
-        <button
-          type="button"
-          className="hud-drawer-btn"
-          onClick={onOpenDemoDrawer}
-          title="Open Sandbox Time Controls & Live Stellar Testnet Proof"
-        >
-          <span aria-hidden="true">⛓</span>
-          <span>Demo &amp; Proof</span>
-        </button>
       </div>
     </header>
   );

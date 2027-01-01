@@ -1,4 +1,5 @@
 import { BoostName } from "./BoostName";
+import { PlayerAvatar } from "./ClassicChrome";
 import React, { useMemo, useState } from "react";
 import {
   ATTACK_METHOD_SPECS,
@@ -102,6 +103,7 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                     {presenceById?.[entry.publicInfo.id] && (
                       <PresenceDot status={presenceById[entry.publicInfo.id]} />
                     )}
+                    <PlayerAvatar tier={entry.publicInfo.rankTier} size={26} />
                     <BoostName view={view} id={entry.publicInfo.id} name={entry.publicInfo.name} />
                     <span className={`rank-badge t${entry.publicInfo.rankTier}`}>
                       {RANK_TIER_SPECS[entry.publicInfo.rankTier].shortLabel}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { PlayerAvatar } from "./ClassicChrome";
 import { formatUsdc } from "../engine/constants";
 import {
   TIER_JACKPOT_WEIGHTS,
@@ -139,7 +140,7 @@ export const TierLeaderboardCard: React.FC<TierLeaderboardCardProps> = ({
                       key={`${tier.tier}-${i}-${leader.name}`}
                       style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 2 }}
                     >
-                      <span>{sanitizeSyndicateName(leader.name)}</span>
+                      <span className="leaderboard-name"><PlayerAvatar tier={tier.tier} size={22} />{sanitizeSyndicateName(leader.name)}</span>
                       <span style={{ opacity: 0.85 }}>{formatStrategyScore(leader.strategyScore)}</span>
                     </li>
                   ))}

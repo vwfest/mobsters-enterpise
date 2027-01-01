@@ -5,6 +5,7 @@ import { BountiesPanel } from "./components/BountiesPanel";
 import { CrewPanel } from "./components/CrewPanel";
 import { DemoProofDrawer } from "./components/DemoProofDrawer";
 import { FloatingHud } from "./components/FloatingHud";
+import { ClassicOwnStats, ClassicPromoTiles, ClassicSectionHeader } from "./components/ClassicChrome";
 import { FinalShieldsBanner } from "./components/FinalShieldsBanner";
 import { FloatingToasts, pushToastItem, type ToastItem } from "./components/FloatingToasts";
 import { GuidePanel } from "./components/GuidePanel";
@@ -1210,6 +1211,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         onOpenLive={() => navigate("live")}
         wallet={wallet}
         onOpenWallet={openWalletModal}
+        onNavigate={(page) => navigate(page)}
         signedInAs={judges ? null : google.signedIn ? "google" : account.authenticated ? "wallet" : null}
         hideLocalStats={googleNeedsSyndicate}
         onSignOut={judges ? undefined : () => {
@@ -1271,6 +1273,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         ))}
       </nav>
 
+      {!googleNeedsSyndicate && <ClassicPromoTiles onNavigate={navigate} />}
+
       <main className="page-stage">
         {googleNeedsSyndicate && (
           <section className="play-signin-card" data-testid="create-syndicate" role="status">
@@ -1283,6 +1287,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
           </section>
         )}
         {!googleNeedsSyndicate && (<>
+        <ClassicSectionHeader page={activePage} onNavigate={navigate} />
         {activePage === "hq" && (
           <HqPanel
             view={chainHire.enabled ? displayHireView : view}
@@ -1648,6 +1653,13 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         {isLegalPage(activePage) && <LegalPages page={activePage} onNavigate={navigate} />}
               </>)}
 </main>
+
+      {!googleNeedsSyndicate && (
+        <ClassicOwnStats
+          view={chainHire.enabled ? displayHireView : view}
+          pending={chainHire.enabled && !chainHire.state}
+        />
+      )}
 
       <footer className="site-footer" aria-label="Legal and Copyright">
         <div className="footer-links">
