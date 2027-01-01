@@ -19,6 +19,11 @@ function methodOf(v: Scv | undefined): FeedAttack["method"] | null {
   let raw = "";
   if (v.t === "symbol" || v.t === "string") raw = v.v;
   else if (v.t === "vec" && v.v[0] && (v.v[0].t === "symbol" || v.v[0].t === "string")) raw = v.v[0].v;
+  else if (v.t === "u32") {
+    // The v2 contract stores AttackMethod as a unit enum, which Soroban encodes as a bare u32:
+    // Hack = 0, InvadeHq = 1, DriveBy = 2. Unknown codes are dropped (fail closed).
+    return v.v === 0 ? "hack" : v.v === 1 ? "invade" : v.v === 2 ? "driveby" : null;
+  }
   const s = raw.toLowerCase().replace(/[^a-z]/g, "");
   if (s.includes("hack")) return "hack";
   if (s.includes("invade")) return "invade";

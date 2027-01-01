@@ -88,3 +88,36 @@ export function liveRevengeMap(
   }
   return out;
 }
+
+export interface LiveActivityRow {
+  id: string;
+  timestamp: number;
+  kind: "info" | "success" | "danger" | "gold";
+  title: string;
+  detail: string;
+}
+
+const ACTIVITY_ADDRESS = /[GC][A-Z2-7]{55}/;
+
+/** Validates the viewer's on-chain activity rows from /api/auth?feed=1. Malformed rows are dropped. */
+export function parseLiveActivity(v: unknown): LiveActivityRow[] {
+  if (!Array.isArray(v)) return [];
+  const out: LiveActivityRow[] = [];
+  for (const item of v.slice(0, 30)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    if (typeof r.id !== "string" || r.id.length > 96) continue;
+    if (typeof r.timestamp !== "number" || !Number.isFinite(r.timestamp) || r.timestamp <= 0) continue;
+    if (typeof r.title !== "string" || typeof r.detail !== "string") continue;
+    if (ACTIVITY_ADDRESS.test(r.title) || ACTIVITY_ADDRESS.test(r.detail) || ACTIVITY_ADDRESS.test(r.id)) continue;
+    const kind = r.kind === "success" || r.kind === "danger" || r.kind === "gold" ? r.kind : "info";
+    out.push({
+      id: r.id,
+      timestamp: r.timestamp,
+      kind,
+      title: r.title.replace(/[<>]/g, "").slice(0, 48),
+      detail: r.detail.replace(/[<>]/g, "").slice(0, 240),
+    });
+  }
+  return out.sort((a, b) => b.timestamp - a.timestamp);
+}

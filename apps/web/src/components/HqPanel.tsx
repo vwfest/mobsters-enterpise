@@ -32,6 +32,12 @@ interface HqPanelProps {
   hideWalletChip?: boolean;
   custodialWalletBalance?: bigint | null;
   chainPending?: boolean;
+  /**
+   * Live play: the signed-in player's own on-chain activity from /api/auth?feed=1.
+   * When provided (including an empty list) it replaces the local practice log, which is
+   * blanked for live players so demo entries never leak.
+   */
+  liveActivity?: { id: string; timestamp: number; kind: string; title: string; detail: string }[] | null;
 }
 
 const VAULT_PRESETS = [
@@ -54,6 +60,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
   hideWalletChip,
   custodialWalletBalance,
   chainPending,
+  liveActivity,
 }) => {
   const [selectedAmt, setSelectedAmt] = useState<bigint>(25n * ONE_USDC);
   const [legacyStatus, setLegacyStatus] = useState<string | null>(null);
@@ -162,9 +169,14 @@ export const HqPanel: React.FC<HqPanelProps> = ({
       };
 
   // Show clean player-focused activity (filter out internal system/clock chatter)
-  const playerEvents = view.visibleLogs.filter(
-    (ev) => !ev.title.startsWith("Clock Advanced") && !ev.title.startsWith("New Round")
-  );
+  const playerEvents: { id: string; title: string; detail: string }[] = liveActivity
+    ? liveActivity.slice(0, 8)
+    : view.visibleLogs.filter(
+        (ev) => !ev.title.startsWith("Clock Advanced") && !ev.title.startsWith("New Round")
+      );
+  const activityEmptyText = liveActivity
+    ? "No on-chain activity yet. Your raids, hires, scouts, bounties, and vault moves will show here."
+    : "No activity yet — hire your first crew or scout a rival to begin.";
 
   return (
     <div className="panel-grid">
@@ -484,7 +496,7 @@ export const HqPanel: React.FC<HqPanelProps> = ({
         </div>
         <div className="log-list">
           {playerEvents.length === 0 ? (
-            <div className="card-sub">No activity yet — hire your first crew or scout a rival to begin.</div>
+            <div className="card-sub">{activityEmptyText}</div>
           ) : (
             playerEvents.slice(0, 8).map((ev) => (
               <div key={ev.id} className="log-item">

@@ -6,9 +6,38 @@ export const CUSTODIAL_LABEL = "Beta · Testnet account held by the game · no r
 /** Mainnet is always self-custody: custodial play is hard-wired to Testnet. */
 export const CUSTODIAL_NETWORK = "TESTNET" as const;
 
+export interface AttackOutcome {
+  attackerWon: boolean;
+  cashStolen: bigint;
+  jackpotPayout: bigint;
+  revengeUsed: boolean;
+  attackerLosses: { hitmen: number; thugs: number; bodyguards: number };
+}
+
+/** Validates the server's on-chain raid outcome. Anything malformed is ignored (generic confirmation). */
+export function parseAttackOutcome(v: unknown): AttackOutcome | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const a = v as Record<string, unknown>;
+  if (typeof a.attacker_won !== "boolean") return undefined;
+  const amt = (x: unknown) => (typeof x === "string" && /^[0-9]{1,39}$/.test(x) ? BigInt(x) : null);
+  const stolen = amt(a.cash_stolen);
+  const jackpot = amt(a.jackpot_payout);
+  if (stolen === null || jackpot === null) return undefined;
+  const losses = a.attacker_losses && typeof a.attacker_losses === "object" ? (a.attacker_losses as Record<string, unknown>) : {};
+  const unit = (x: unknown) => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0);
+  return {
+    attackerWon: a.attacker_won,
+    cashStolen: stolen,
+    jackpotPayout: jackpot,
+    revengeUsed: a.revenge_used === true,
+    attackerLosses: { hitmen: unit(losses.hitmen), thugs: unit(losses.thugs), bodyguards: unit(losses.bodyguards) },
+  };
+}
+
 export interface CustodialResult {
   ok: boolean;
   scout?: { success: boolean; defensePower?: number; cash?: string };
+  attack?: AttackOutcome;
   pending?: boolean;
   txHash?: string;
   error?: string;
@@ -62,7 +91,8 @@ export async function custodialAction(action: string, params: Record<string, unk
       const scout = s && typeof s === "object" && typeof s.success === "boolean"
         ? { success: s.success, ...(typeof s.defensePower === "number" ? { defensePower: s.defensePower } : {}), ...(typeof s.cash === "string" && /^[0-9]{1,39}$/.test(s.cash) ? { cash: s.cash } : {}) }
         : undefined;
-      return { ok: true, txHash: typeof d.tx_hash === "string" ? d.tx_hash : undefined, ...(scout ? { scout } : {}), ...(d.status === "pending" ? { pending: true } : {}) };
+      const attack = parseAttackOutcome(d.attack);
+      return { ok: true, txHash: typeof d.tx_hash === "string" ? d.tx_hash : undefined, ...(scout ? { scout } : {}), ...(attack ? { attack } : {}), ...(d.status === "pending" ? { pending: true } : {}) };
     } catch {
       return { ok: false, error: "Network error." };
     }
