@@ -231,6 +231,19 @@ npm run dev   # Opens the web UI locally; /judges runs without Supabase
 | 8 | `claim_bounty` (QA_Test_2_0101: AttackBoost +15% for 5 min) | `6544210` | [`3e357670…7846`](https://stellar.expert/explorer/testnet/tx/3e3576701de4c0a08ccf911a5fd71fbc19061371afae4fcc277d364ef3e27846) |
 | 9 | `scout_enterprise` (QA_Test_1_0101 scouts QA_Test_2_0101, 2 USDC) | `6544196` | [`bbed6e13…f08a`](https://stellar.expert/explorer/testnet/tx/bbed6e13bf251270ce731175e57792513603dad6ba413b193336ba8674b3f08a) |
 | 10 | `withdraw_cash` (QA_Test_1_0101: 10 unlocked Test USDC) | `6544211` | [`a950af6d…7296`](https://stellar.expert/explorer/testnet/tx/a950af6d4870ac9c7cc458a2f247a5cf06bbb083ea8ccdbefb44bcacbd047296) |
+| 11 | `attack` (QA_Test_1_0101 attacks Bot Thief Velvet Syndicate: lost, 0 Test USDC stolen, 0 Strategy Score) | `6553196` | [`a4bb379d…f7d8`](https://stellar.expert/explorer/testnet/tx/a4bb379d51645779c220b909119b89853849121f15b98715e19efb3425c0f7d8) |
+| 12 | `attack` (QA_Test_2_0101 raids QA_Test_1_0101, Invade HQ: 13.035 Test USDC taken; 12-hour revenge granted) | `6553200` | [`e1b876eb…d0a1`](https://stellar.expert/explorer/testnet/tx/e1b876ebe349ccf1acb4029d5a29adf2527974abf509ddd4344cb88ef2f3d0a1) |
+| 13 | `attack` (QA_Test_1_0101 takes revenge on QA_Test_2_0101: 17.51025 Test USDC taken; no counter-revenge granted) | `6553209` | [`cb61e1c7…a23c`](https://stellar.expert/explorer/testnet/tx/cb61e1c7e7c075e8c54ad6613b7bd053e2ee7e6d0e9ac69e8817b542e075a23c) |
+
+### Live v2 Raid and Revenge Test
+
+Recorded on Dec 31, 2026, 11:47–11:48 PM PT, on the live v2 Stellar Testnet contract `CDAIM3LGCK6ZAPQCIS75UKEC74ZJ4SHBN3ZTPNJB3M5BRII3MSDW4MDH`, using QA accounts and the Bot Thief only. All USDC in this test is Test USDC with no real value.
+
+1. **Lost attack:** QA_Test_1_0101 attacked Bot Thief Velvet Syndicate and lost, stealing 0 Test USDC and earning 0 Strategy Score. The transaction itself was recorded successfully on-chain: [`a4bb379d…f7d8`](https://stellar.expert/explorer/testnet/tx/a4bb379d51645779c220b909119b89853849121f15b98715e19efb3425c0f7d8).
+2. **Successful raid:** QA_Test_2_0101 raided QA_Test_1_0101 (Invade HQ) and took 13.035 Test USDC. QA_Test_1_0101 was granted a revenge window of 12 hours: [`e1b876eb…d0a1`](https://stellar.expert/explorer/testnet/tx/e1b876ebe349ccf1acb4029d5a29adf2527974abf509ddd4344cb88ef2f3d0a1).
+3. **Cooldown enforced:** An immediate repeat raid by QA_Test_2_0101 on QA_Test_1_0101 was rejected during simulation with `AttackCooldownActive` (contract error #29, 1-hour cooldown). No transaction was submitted on-chain.
+4. **Revenge:** QA_Test_1_0101 took revenge on QA_Test_2_0101 and took 17.51025 Test USDC. No counter-revenge was granted: [`cb61e1c7…a23c`](https://stellar.expert/explorer/testnet/tx/cb61e1c7e7c075e8c54ad6613b7bd053e2ee7e6d0e9ac69e8817b542e075a23c).
+5. **Solvency afterward:** `get_solvency` returned `is_solvent: true`, with a contract balance of 515 Test USDC equal to the required 515 Test USDC. This is a snapshot from that time; the balance changes as players deposit and withdraw.
 
 ---
 
