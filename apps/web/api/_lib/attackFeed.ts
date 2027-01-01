@@ -1,6 +1,34 @@
 import { decodeScVal, encodeStellarAccount, type Scv } from "./eventXdr.js";
 
+export interface FeedLosses {
+  hitmen: number;
+  thugs: number;
+  bodyguards: number;
+}
+
+/** Current public tiers, used because attack events do not record tiers. */
+export interface FeedTiers {
+  tiers: Map<string, number>;
+  roundId: number;
+}
+
+function lossesOf(v: Scv | undefined): FeedLosses | null {
+  if (!v || v.t !== "map") return null;
+  const out: FeedLosses = { hitmen: 0, thugs: 0, bodyguards: 0 };
+  for (const k of ["hitmen", "thugs", "bodyguards"] as const) {
+    const x = v.v.get(k);
+    if (!x || x.t !== "u32" || !Number.isSafeInteger(x.v) || x.v < 0) return null;
+    out[k] = x.v;
+  }
+  return out;
+}
+
 export interface FeedAttack {
+  /** Current public tier; absent when unknown. Raid events themselves do not contain tiers. */
+  attackerTier?: number;
+  defenderTier?: number;
+  attackerLosses?: FeedLosses;
+  defenderLosses?: FeedLosses;
   id: string;
   timestamp: number;
   attackerName: string;
@@ -32,7 +60,7 @@ function methodOf(v: Scv | undefined): FeedAttack["method"] | null {
 }
 
 /** Parse one RPC event. Malformed events are dropped. Addresses are replaced with names. */
-export function parseAttackEvent(e: unknown, names: Map<string, string>, viewer?: string | null): FeedAttack | null {
+export function parseAttackEvent(e: unknown, names: Map<string, string>, viewer?: string | null, current?: FeedTiers | null): FeedAttack | null {
   if (!e || typeof e !== "object") return null;
   const ev = e as Record<string, unknown>;
   if (!Array.isArray(ev.topic) || ev.topic.length < 4 || typeof ev.value !== "string") return null;
@@ -49,6 +77,12 @@ export function parseAttackEvent(e: unknown, names: Map<string, string>, viewer?
   const attackerAddress = encodeStellarAccount(atk.v);
   const defenderAddress = encodeStellarAccount(def.v);
   const stolen = value.v.get("cash_stolen");
+  const attackerLosses = lossesOf(value.v.get("attacker_losses"));
+  const defenderLosses = lossesOf(value.v.get("defender_losses"));
+  const round = typeof ev.topic[1] === "string" ? decodeScVal(ev.topic[1]) : null;
+  const sameRound = Boolean(current && round && round.t === "u32" && round.v === current.roundId);
+  const attackerTier = sameRound ? current!.tiers.get(attackerAddress) : undefined;
+  const defenderTier = sameRound ? current!.tiers.get(defenderAddress) : undefined;
   const ts = typeof ev.ledgerClosedAt === "string" ? Math.floor(Date.parse(ev.ledgerClosedAt) / 1000) : 0;
   if (!Number.isFinite(ts) || ts <= 0) return null;
   return {
@@ -59,6 +93,10 @@ export function parseAttackEvent(e: unknown, names: Map<string, string>, viewer?
     method,
     attackerWon: won.v,
     cashStolen: stolen && stolen.t === "i128" && stolen.v >= 0n ? stolen.v.toString() : "0",
+    ...(attackerTier !== undefined ? { attackerTier } : {}),
+    ...(defenderTier !== undefined ? { defenderTier } : {}),
+    ...(attackerLosses ? { attackerLosses } : {}),
+    ...(defenderLosses ? { defenderLosses } : {}),
     ...(typeof viewer === "string" && viewer
       ? {
           incoming: defenderAddress === viewer && attackerAddress !== viewer,
@@ -68,11 +106,11 @@ export function parseAttackEvent(e: unknown, names: Map<string, string>, viewer?
   };
 }
 
-export function attacksFromEvents(events: unknown, names: Map<string, string>, viewer?: string | null): FeedAttack[] {
+export function attacksFromEvents(events: unknown, names: Map<string, string>, viewer?: string | null, current?: FeedTiers | null): FeedAttack[] {
   if (!Array.isArray(events)) return [];
   const out: FeedAttack[] = [];
   for (const e of events) {
-    const parsed = parseAttackEvent(e, names, viewer);
+    const parsed = parseAttackEvent(e, names, viewer, current);
     if (parsed) out.push(parsed);
   }
   out.sort((a, b) => b.timestamp - a.timestamp || (a.id < b.id ? 1 : -1));

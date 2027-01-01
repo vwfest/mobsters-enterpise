@@ -13,6 +13,18 @@ export interface LiveFeedEntry extends AttackHistoryEntry {
   outgoing: boolean;
 }
 
+function feedTier(v: unknown): RankTier | null {
+  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5 ? v : null;
+}
+
+function feedLosses(v: unknown): AttackHistoryEntry["attackerLosses"] | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const r = v as Record<string, unknown>;
+  const ok = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= 4_294_967_295;
+  if (!ok(r.hitmen) || !ok(r.thugs) || !ok(r.bodyguards)) return null;
+  return { hitmen: r.hitmen, thugs: r.thugs, bodyguards: r.bodyguards };
+}
+
 export function parseLiveFeed(v: unknown): LiveFeedEntry[] {
   if (!Array.isArray(v)) return [];
   const out: LiveFeedEntry[] = [];
@@ -25,23 +37,31 @@ export function parseLiveFeed(v: unknown): LiveFeedEntry[] {
     if (r.method !== "hack" && r.method !== "invade" && r.method !== "driveby") continue;
     if (typeof r.attackerWon !== "boolean") continue;
     if (typeof r.cashStolen !== "string" || !/^[0-9]{1,39}$/.test(r.cashStolen)) continue;
-    const tier = 1 as RankTier;
+    const attackerTier = feedTier(r.attackerTier);
+    const defenderTier = feedTier(r.defenderTier);
+    const attackerLosses = feedLosses(r.attackerLosses);
+    const defenderLosses = feedLosses(r.defenderLosses);
+    const noLosses = () => ({ hitmen: 0, thugs: 0, bodyguards: 0 });
     out.push({
       id: r.id,
       timestamp: r.timestamp,
       attackerId: "feed-attacker",
       attackerName: r.attackerName.slice(0, 64),
-      attackerTier: tier,
+      attackerTier: attackerTier ?? 1,
       defenderId: "feed-defender",
       defenderName: r.defenderName.slice(0, 64),
-      defenderTier: tier,
+      defenderTier: defenderTier ?? 1,
+      ...(attackerTier === null ? { attackerTierUnknown: true } : {}),
+      ...(defenderTier === null ? { defenderTierUnknown: true } : {}),
+      ...(attackerLosses === null ? { attackerLossesUnknown: true } : {}),
+      ...(defenderLosses === null ? { defenderLossesUnknown: true } : {}),
       method: r.method,
       outcome: r.attackerWon ? "attacker_won" : "defender_held",
       usdcLootedStroops: BigInt(r.cashStolen),
       incoming: r.incoming === true && r.outgoing !== true,
       outgoing: r.outgoing === true,
-      attackerLosses: { hitmen: 0, thugs: 0, bodyguards: 0 },
-      defenderLosses: { hitmen: 0, thugs: 0, bodyguards: 0 },
+      attackerLosses: attackerLosses ?? noLosses(),
+      defenderLosses: defenderLosses ?? noLosses(),
     });
   }
   return out.sort((a, b) => b.timestamp - a.timestamp);

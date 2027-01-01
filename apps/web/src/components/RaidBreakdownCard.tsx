@@ -39,10 +39,10 @@ export const RaidBreakdownCard: React.FC<RaidBreakdownCardProps> = ({
           USDC: {s.usdcDeltaLabel}
         </span>
         <span className="tag" data-testid="raid-attacker-losses">
-          Attacker lost: {s.attackerCrewLost}
+          Attacker lost: {raid.attackerLossesUnknown ? "Unavailable" : s.attackerCrewLost}
         </span>
         <span className="tag" data-testid="raid-defender-losses">
-          Defender lost: {s.defenderCrewLost}
+          Defender lost: {raid.defenderLossesUnknown ? "Unavailable" : s.defenderCrewLost}
         </span>
         {s.revengeGranted && (
           <span className="tag crimson" data-testid="raid-revenge-status">

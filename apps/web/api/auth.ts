@@ -127,7 +127,7 @@ export function createAuthHandler(deps: AuthDeps = {}) {
           const key = await rivalKey(env);
           const listed = await readPublicRivals(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now(), key);
           const events = await fetchContractEvents((method, params) => rpc(fetchImpl as typeof fetch, method, params), GAME_CONTRACT);
-          const attacks = attacksFromEvents(events ?? [], listed?.names ?? new Map(), viewer);
+          const attacks = attacksFromEvents(events ?? [], listed?.names ?? new Map(), viewer, listed);
           // Revenge rights come straight from the contract (current round, unexpired, consumed
           // rights removed), keyed by the same opaque rival ids as ?rivals=1. No addresses leave the server.
           let revenges: PublicRevenge[] = [];
