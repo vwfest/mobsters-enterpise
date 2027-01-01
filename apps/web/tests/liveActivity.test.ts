@@ -323,7 +323,7 @@ describe("Who's Online presence", () => {
   it("never leaks hidden intel or Bot Thief identity, and treats the Bot Thief like any syndicate", () => {
     let w = createInitialWorld(1_700_000_000);
     w = createProfile(w, "<b>Night</b> Owls", 25n * ONE_USDC);
-    const view = buildPresenceView(w, {}, NOW, CRIMSON);
+    const view = buildPresenceView(w, { [BOT]: NOW - 10_000, [HARBOR]: NOW - 10_000 }, NOW, CRIMSON);
     const allowed = new Set(["id", "name", "rankTier", "isSelf", "status", "lastActiveMs", "activityLabel"]);
     for (const e of view.entries) {
       for (const k of Object.keys(e)) expect(allowed.has(k)).toBe(true);
@@ -336,10 +336,14 @@ describe("Who's Online presence", () => {
     expect(json).not.toContain("defense");
     expect(json).not.toContain("isplayable");
     expect(view.entries.some((e) => e.id === BOT)).toBe(true);
-    // Simulated presence depends only on id + clock, never on identity flags.
+    // Without real heartbeats, neither old player profiles nor demo rivals appear online.
+    for (let t = NOW; t < NOW + 24 * 3_600_000; t += 60_000) {
+      expect(buildPresenceView(w, {}, t, CRIMSON).entries.map((e) => e.id)).toEqual([CRIMSON]);
+    }
+    // The isolated judges demo may still simulate rivals, using only id + clock.
     const statuses = new Set<string>();
     for (let t = NOW; t < NOW + 24 * 3_600_000; t += 60_000) {
-      for (const e of buildPresenceView(w, {}, t, CRIMSON).entries) if (!e.isSelf) statuses.add(e.status);
+      for (const e of buildPresenceView(w, {}, t, CRIMSON, { demoSimulation: true }).entries) if (!e.isSelf) statuses.add(e.status);
     }
     expect(statuses).toEqual(new Set(["online", "idle", "offline"]));
   });
@@ -367,8 +371,10 @@ describe("Who's Online presence", () => {
     const w = createInitialWorld(1_700_000_000);
     for (let i = 0; i < 5000; i++) {
       const now = NOW + i * 7_919;
-      const v = buildPresenceView(w, { [HARBOR]: NOW + (i % 7) * 60_000 }, now, CRIMSON);
-      expect(v.entries.length).toBe(w.enterpriseOrder.length);
+      const beat = NOW + (i % 7) * 60_000;
+      const v = buildPresenceView(w, { [HARBOR]: beat }, now, CRIMSON);
+      const expected = beat <= now + 60_000 && now - Math.min(beat, now) < IDLE_WINDOW_MS ? 2 : 1;
+      expect(v.entries.length).toBe(expected);
       expect(v.onlineCount).toBe(v.entries.filter((e) => e.status === "online").length);
       expect(v.onlineCount).toBeGreaterThanOrEqual(1);
     }

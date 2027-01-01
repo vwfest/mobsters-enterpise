@@ -157,7 +157,7 @@ describe("per-enterprise protection and rank correctness", () => {
 
     const view = getFogOfWarView(result.world);
     const presence = mergeRemotePresenceIntoView(
-      buildPresenceView(result.world, {}, T0 * 1000),
+      buildPresenceView(result.world, { [H]: T0 * 1000 }, T0 * 1000),
       [{ player_id: H, enterprise_name: "Wrong Remote Name", rank_tier: 1, network_mode: "sandbox", last_seen_at: new Date(T0 * 1000).toISOString() }],
       T0 * 1000,
       C

@@ -1,8 +1,11 @@
 import { isJudgesPath } from "./judgesDemo";
+import { TESTNET_MANIFEST } from "./testnet";
+import { filterRemotePresence, parsePresenceTime } from "./remotePresenceFilter";
 import type { RankTier } from "./constants";
 import type { AttackHistoryEntry } from "./attackHistory";
 import {
   formatRelativeActivity,
+  currentPresenceTime,
   statusFromAge,
   type PresenceEntry,
   type PresenceStatus,
@@ -14,7 +17,6 @@ export type NetworkMode = "testnet" | "sandbox";
 
 export const REMOTE_SYNC_INTERVAL_MS = 30_000;
 const MAX_REMOTE_ATTACKS = 100;
-const FUTURE_SKEW_MS = 60_000;
 
 export interface RemotePresencePlayer {
   player_id: string;
@@ -60,22 +62,6 @@ function clampTier(v: unknown): RankTier {
 function sanitizeIdForApi(raw: string): string {
   const cleaned = raw.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80);
   return cleaned.length >= 3 ? cleaned : `me_${cleaned}`.padEnd(3, "0");
-}
-
-function parseRemotePresence(raw: unknown): RemotePresencePlayer | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const r = raw as Record<string, unknown>;
-  if (typeof r.player_id !== "string" || r.player_id.length < 3 || r.player_id.length > 80) return null;
-  if (typeof r.enterprise_name !== "string" || r.enterprise_name.trim().length === 0) return null;
-  if (typeof r.last_seen_at !== "string" || Number.isNaN(Date.parse(r.last_seen_at))) return null;
-  const mode = r.network_mode === "testnet" ? "testnet" : "sandbox";
-  return {
-    player_id: r.player_id,
-    enterprise_name: r.enterprise_name.trim().slice(0, 48),
-    rank_tier: clampTier(r.rank_tier),
-    network_mode: mode,
-    last_seen_at: r.last_seen_at,
-  };
 }
 
 function parseRemoteAttack(raw: unknown, wallClockOffset: number): AttackHistoryEntry | null {
@@ -146,6 +132,7 @@ export async function postPresenceHeartbeat(
         enterprise_name: payload.enterprise_name.replace(/[<>]/g, "").trim().slice(0, 48) || "Syndicate",
         rank_tier: clampTier(payload.rank_tier),
         network_mode: payload.network_mode,
+        contract_id: TESTNET_MANIFEST.contractId,
       }),
     });
     if (!res.ok) return { ok: false, mode: "local" };
@@ -164,12 +151,24 @@ export async function fetchRemotePresence(
   try {
     const res = await fn("/api/presence", { method: "GET", headers: { Accept: "application/json" } });
     if (!res.ok) return { mode: "local", players: [] };
-    const data = (await res.json()) as { configured?: boolean; mode?: string; players?: unknown };
-    const mode: SyncStatus = data.configured && data.mode === "live" ? "live" : "local";
-    const players = Array.isArray(data.players)
-      ? data.players.map(parseRemotePresence).filter((p): p is RemotePresencePlayer => p !== null)
-      : [];
-    return { mode, players };
+    const data = (await res.json()) as {
+      configured?: boolean; mode?: string; players?: unknown; contract_id?: unknown; server_time?: unknown;
+    };
+    if (!data || !data.configured || data.mode !== "live") return { mode: "local", players: [] };
+    // Fail closed for an unscoped or legacy response.
+    if (data.contract_id !== TESTNET_MANIFEST.contractId) return { mode: "live", players: [] };
+    const serverNow = parsePresenceTime(data.server_time);
+    if (serverNow === null) return { mode: "live", players: [] };
+    const clientNow = Date.now();
+    // Use the server clock for freshness, then translate to the browser clock so later
+    // UI ticks expire players correctly even when the two clocks differ.
+    const players = filterRemotePresence(data.players, serverNow)
+      .filter((p) => /^p_[A-Za-z0-9_-]{22}$/.test(p.player_id))
+      .map((p) => {
+        const age = serverNow - Date.parse(p.last_seen_at);
+        return { ...p, last_seen_at: new Date(clientNow - age).toISOString() };
+      });
+    return { mode: "live", players };
   } catch {
     return { mode: "local", players: [] };
   }
@@ -271,19 +270,28 @@ export function mergeRemotePresenceIntoView(
   nowMs: number,
   viewerId: string
 ): PresenceView {
-  if (remotePlayers.length === 0) return localView;
-
   const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
   const byId = new Map<string, PresenceEntry>();
   for (const entry of localView.entries) {
-    byId.set(entry.id, { ...entry });
+    const last = entry.isSelf ? safeNow : currentPresenceTime(entry.lastActiveMs, safeNow);
+    if (last === null) continue;
+    const previous = byId.get(entry.id);
+    if (previous && previous.lastActiveMs >= last) continue;
+    const age = Math.max(0, safeNow - last);
+    const status = statusFromAge(age);
+    byId.set(entry.id, {
+      id: entry.id,
+      name: entry.name,
+      rankTier: entry.rankTier,
+      isSelf: entry.isSelf,
+      status,
+      lastActiveMs: last,
+      activityLabel: formatRelativeActivity(age, status),
+    });
   }
 
-  for (const rp of remotePlayers) {
-    let seenMs = Date.parse(rp.last_seen_at);
-    if (Number.isNaN(seenMs) || seenMs <= 0) continue;
-    if (seenMs > safeNow + FUTURE_SKEW_MS || seenMs > safeNow) seenMs = safeNow;
-
+  for (const rp of filterRemotePresence(remotePlayers, safeNow)) {
+    const seenMs = Math.min(Date.parse(rp.last_seen_at), safeNow);
     const existing = byId.get(rp.player_id);
     if (existing) {
       if (!existing.isSelf && seenMs > existing.lastActiveMs) {
