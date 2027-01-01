@@ -11,7 +11,7 @@ export function b64ToBytes(b64: string): Uint8Array | null {
   }
 }
 
-class Reader {
+export class Reader {
   pos = 0;
   constructor(public b: Uint8Array) {}
   u32(): number {
@@ -35,6 +35,7 @@ class Reader {
 
 export type Scv =
   | { t: "u32"; v: number }
+  | { t: "u64"; v: bigint }
   | { t: "i128"; v: bigint }
   | { t: "symbol"; v: string }
   | { t: "string"; v: string }
@@ -44,7 +45,7 @@ export type Scv =
   | { t: "vec"; v: Scv[] }
   | { t: "other" };
 
-function readScv(r: Reader, depth = 0): Scv {
+export function readScv(r: Reader, depth = 0): Scv {
   if (depth > 8) throw new Error("deep");
   const d = r.u32();
   switch (d) {
@@ -55,6 +56,8 @@ function readScv(r: Reader, depth = 0): Scv {
     }
     case 3:
       return { t: "u32", v: r.u32() };
+    case 5:
+      return { t: "u64", v: r.u64() };
     case 16: {
       const present = r.u32();
       if (!present) return { t: "vec", v: [] };
@@ -114,6 +117,29 @@ export function decodeScVal(b64: string): Scv | null {
   } catch {
     return null;
   }
+}
+
+/** Strkey (base32 + CRC16-XModem) for a 32-byte key with the given version byte. */
+function encodeStrKey(version: number, raw: Uint8Array): string {
+  const payload = new Uint8Array(35);
+  payload[0] = version;
+  payload.set(raw.subarray(0, 32), 1);
+  const c = crc16(payload.subarray(0, 33));
+  payload[33] = c & 0xff;
+  payload[34] = c >> 8;
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const b of payload) {
+    value = (value << 8) | b;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+  return out;
 }
 
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -184,4 +210,39 @@ export function parseRoundIdFromConfigEvent(row: unknown): number | null {
   if (!val || val.t !== "map") return null;
   const rid = val.v.get("round_id");
   return rid && rid.t === "u32" ? rid.v : null;
+}
+
+export interface TxContractEvent {
+  contractId: string | null;
+  topic: Scv[];
+  value: Scv;
+}
+
+/**
+ * Decodes one base64 ContractEvent as returned by getTransaction events.contractEventsXdr.
+ * Returns null for anything malformed, diagnostic, or using an unknown extension.
+ */
+export function decodeContractEvent(b64: unknown): TxContractEvent | null {
+  if (typeof b64 !== "string" || b64.length > 20000) return null;
+  const bytes = b64ToBytes(b64);
+  if (!bytes) return null;
+  try {
+    const r = new Reader(bytes);
+    if (r.u32() !== 0) return null; // ext v0 only
+    const present = r.u32();
+    let contractId: string | null = null;
+    if (present === 1) contractId = encodeStrKey(2 << 3, r.bytes(32));
+    else if (present !== 0) return null;
+    if (r.u32() !== 1) return null; // CONTRACT event type only
+    if (r.u32() !== 0) return null; // body v0 only
+    const n = r.u32();
+    if (n > 8) return null;
+    const topic: Scv[] = [];
+    for (let i = 0; i < n; i++) topic.push(readScv(r));
+    const value = readScv(r);
+    if (r.pos !== bytes.length) return null;
+    return { contractId, topic, value };
+  } catch {
+    return null;
+  }
 }

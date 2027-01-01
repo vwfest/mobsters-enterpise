@@ -21,6 +21,7 @@ import {
 import { deriveKey, isCrossSiteWrite, readAuthEnv, readSession, toB64Url, type AuthEnv } from "./_lib/auth.js";
 import { createActionLimiter } from "./_lib/custodialLimits.js";
 import { contractErrorText } from "./_lib/contractErrors.js";
+import { attackOutcomeFromTx } from "./_lib/attackOutcome.js";
 import { decodeScoutResult, readPublicRivals } from "./_lib/hireState.js";
 import { RIVAL_ID_RE, resolveRival, rivalKey } from "./_lib/rivalTargets.js";
 import {
@@ -188,19 +189,21 @@ export function createWalletActionHandler(deps: WalletActionDeps = {}) {
       const txHash = sent.hash;
       let status = "pending";
       let scout: ReturnType<typeof decodeScoutResult> = null;
+      let attackResult: ReturnType<typeof attackOutcomeFromTx> = null;
       for (let i = 0; i < 12; i++) {
         await sleep(1000);
         const g = await rpc(fetchImpl, "getTransaction", { hash: txHash });
         if (g && typeof g.status === "string" && g.status !== "NOT_FOUND") {
           status = g.status;
           if (action === "scout_enterprise" && status === "SUCCESS") scout = decodeScoutResult(g.returnValue);
+          if (action === "attack" && status === "SUCCESS") attackResult = attackOutcomeFromTx(g, wallet);
           if (status === "FAILED") {
             return sendJson(res, 422, { error: contractErrorText(typeof g.resultXdr === "string" ? "" : "", g.diagnosticEventsXdr, action), tx_hash: txHash });
           }
           break;
         }
       }
-      return sendJson(res, 200, { tx_hash: txHash, status: status === "SUCCESS" ? "success" : "pending", action, ...(scout ? { scout } : {}) });
+      return sendJson(res, 200, { tx_hash: txHash, status: status === "SUCCESS" ? "success" : "pending", action, ...(scout ? { scout } : {}), ...(attackResult ? { attack: attackResult } : {}) });
     }
 
     return sendJson(res, 400, { error: "Unknown step." });

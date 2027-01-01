@@ -37,6 +37,7 @@ import { sbInsert, sbPatchReturning, sbSelect, usernameForWallet } from "./_lib/
 import { RIVAL_ID_RE, rivalKey } from "./_lib/rivalTargets.js";
 import { attachLiveIntel, publicRevenges, readHireState, readPendingRevenges, readPublicRivals, RivalIntelUnavailable, type PublicRevenge } from "./_lib/hireState.js";
 import { attacksFromEvents } from "./_lib/attackFeed.js";
+import { activityFromEvents } from "./_lib/activityFeed.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
 import { GAME_CONTRACT } from "./_lib/txGuard.js";
 import { readGoogleSession } from "./_lib/googleJwt.js";
@@ -133,7 +134,8 @@ export function createAuthHandler(deps: AuthDeps = {}) {
             const rows = await readPendingRevenges(rpc, fetchImpl as typeof fetch, viewer, BigInt(d.sequence), now());
             if (rows) revenges = await publicRevenges(rows, listed, viewer, key);
           }
-          return sendJson(res, 200, { attacks, revenges });
+          const activity = activityFromEvents(events ?? [], listed?.names ?? new Map(), viewer);
+          return sendJson(res, 200, { attacks, revenges, activity });
         } catch {
           return sendJson(res, 200, { attacks: [] });
         }

@@ -1,6 +1,6 @@
 /** Live Freighter raids and scouts. The server builds and checks every transaction. Testnet only. */
 import { isJudgesPath } from "./judgesDemo";
-import type { CustodialResult } from "./custodialClient";
+import { parseAttackOutcome, type CustodialResult } from "./custodialClient";
 
 export const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 
@@ -101,10 +101,12 @@ export async function walletAction(
     const scout = s && typeof s === "object" && typeof s.success === "boolean"
       ? { success: s.success, ...(typeof s.defensePower === "number" ? { defensePower: s.defensePower } : {}), ...(typeof s.cash === "string" && /^[0-9]{1,39}$/.test(s.cash) ? { cash: s.cash } : {}) }
       : undefined;
+    const attack = parseAttackOutcome(sub.data.attack);
     return {
       ok: true,
       txHash: typeof sub.data.tx_hash === "string" ? sub.data.tx_hash : undefined,
       ...(scout ? { scout } : {}),
+      ...(attack ? { attack } : {}),
       ...(sub.data.status === "pending" ? { pending: true } : {}),
     };
   } catch {

@@ -43,6 +43,7 @@ import {
 } from "./_lib/txGuard.js";
 import { TEST_USDC_ISSUER } from "./_lib/starterPack.js";
 import { parseDepositEvent, parseRoundIdFromConfigEvent } from "./_lib/eventXdr.js";
+import { attackOutcomeFromTx } from "./_lib/attackOutcome.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
 import { contractErrorText } from "./_lib/contractErrors.js";
 import { decodeHireMap, decodeScoutResult, readHireState, readPublicRivals } from "./_lib/hireState.js";
@@ -628,12 +629,14 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
       }
       let status = "pending";
       let scoutResult: ReturnType<typeof decodeScoutResult> = null;
+      let attackResult: ReturnType<typeof attackOutcomeFromTx> = null;
       for (let i = 0; i < 10; i++) {
         await sleep(1000);
         const g = await rpc(fetchImpl, "getTransaction", { hash: txHash });
         if (g && typeof g.status === "string" && g.status !== "NOT_FOUND") {
           status = g.status;
           if (action.fn === "scout_enterprise" && status === "SUCCESS") scoutResult = decodeScoutResult(g.returnValue);
+          if (action.fn === "attack" && status === "SUCCESS") attackResult = attackOutcomeFromTx(g, row.public_key);
           break;
         }
       }
@@ -647,7 +650,7 @@ export function createCustodialHandler(deps: CustodialDeps = {}) {
         await sbRpc(fetchImpl, config, "me_settle_custodial_deposit", { p_google: sub, p_idem: idem, p_confirmed: true });
       }
       // If still pending on chain, the reservation stays held until lease recovery settles it.
-      return sendJson(res, 200, { tx_hash: txHash, status: status === "SUCCESS" ? "success" : "pending", action: action.fn, ...(scoutResult ? { scout: scoutResult } : {}) });
+      return sendJson(res, 200, { tx_hash: txHash, status: status === "SUCCESS" ? "success" : "pending", action: action.fn, ...(scoutResult ? { scout: scoutResult } : {}), ...(attackResult ? { attack: attackResult } : {}) });
     } catch {
       // If the hash was already recorded, the transaction may have been submitted: leave the
       // record pending so lease recovery checks the chain instead of allowing a double submit.

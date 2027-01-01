@@ -32,11 +32,13 @@ import {
   UNIT_TO_CHAIN,
   custodialAction,
   fetchCustodialStatus,
+  type AttackOutcome,
+  type CustodialResult,
 } from "./engine/custodialClient";
 import { chainHireView, chainMaxHire } from "./engine/maxHire";
 import { walletAction } from "./engine/walletAction";
 import { applyLiveRivals, liveRivalTarget, parseLiveRivals, type LiveRival } from "./engine/liveRivals";
-import { liveRevengeMap, parseLiveFeed, parseLiveRevenges, type LiveFeedEntry, type LiveRevenge } from "./engine/liveFeed";
+import { liveRevengeMap, parseLiveActivity, parseLiveFeed, parseLiveRevenges, type LiveActivityRow, type LiveFeedEntry, type LiveRevenge } from "./engine/liveFeed";
 import { useChainHire } from "./engine/chainHireStore";
 import { UNIT_SPECS } from "./engine/constants";
 import {
@@ -432,6 +434,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
   const currentRivalsIdentity = actionIdentity.current;
 
   const [liveFeed, setLiveFeed] = useState<LiveFeedEntry[]>([]);
+  const [feedTick, setFeedTick] = useState(0);
+  const [liveActivity, setLiveActivity] = useState<LiveActivityRow[]>([]);
   const [liveRevenges, setLiveRevenges] = useState<LiveRevenge[]>([]);
   useEffect(() => {
     if (!chainHire.enabled) {
@@ -461,28 +465,31 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     if (!chainHire.enabled) {
       setLiveFeed([]);
       setLiveRevenges([]);
+      setLiveActivity([]);
       return;
     }
     let cancelled = false;
     const load = async () => {
       try {
         const r = await fetch("/api/auth?feed=1", { credentials: "same-origin", cache: "no-store" });
-        const d = r.ok ? await r.json() as { attacks?: unknown; revenges?: unknown } : null;
+        const d = r.ok ? await r.json() as { attacks?: unknown; revenges?: unknown; activity?: unknown } : null;
         if (!cancelled) {
           setLiveFeed(parseLiveFeed(d?.attacks));
           setLiveRevenges(parseLiveRevenges(d?.revenges));
+          setLiveActivity(parseLiveActivity(d?.activity));
         }
       } catch {
         if (!cancelled) {
           setLiveFeed([]);
           setLiveRevenges([]);
+          setLiveActivity([]);
         }
       }
     };
     void load();
     const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void load(); }, 30_000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [chainHire.enabled]);
+  }, [chainHire.enabled, feedTick]);
   const hireView = useMemo(
     () => chainHire.enabled ? applyLiveRivals(hireViewBase, rivalsIdentity === currentRivalsIdentity ? liveRivals : null) : hireViewBase,
     [chainHire.enabled, hireViewBase, liveRivals, rivalsIdentity, currentRivalsIdentity]
@@ -604,7 +611,10 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       return;
     }
     const key = actionGuard.currentKey(actionKey);
-    if (key && actionGuard.has(key)) return;
+    if (key && actionGuard.has(key)) {
+      pushToast("danger", "Still Sending", "That action is still being sent. Wait for its result before trying again.");
+      return;
+    }
     if (actionGuard.count() >= 20) {
       pushToast("danger", "Action Blocked", "Several actions are still being sent. Please wait a few seconds and try again.");
       return;
@@ -1098,29 +1108,48 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     }
   };
 
-  /** Runs a custodial Testnet action first when Google-only live mode is on. */
-  const custodialGate = async (action: string, params: Record<string, unknown>): Promise<boolean> => {
-    if (judges) return true;
+  /** Runs a custodial Testnet action first when Google-only live mode is on. Returns the server result. */
+  const custodialGateResult = async (action: string, params: Record<string, unknown>): Promise<CustodialResult> => {
+    if (judges) return { ok: true };
     if (google.signedIn && !account.authenticated) {
       if (googleEnterprise === false) {
         pushToast("danger", "No Syndicate Yet", "No enterprise on this contract yet. Create your syndicate (needs Test USDC: claim the starter pack first).");
-        return false;
+        return { ok: false };
       }
       const gr = await sendCustodialAction(action, params);
       if (!gr.ok) {
         pushToast("danger", "Testnet Action Failed", gr.error ?? "Please try again.");
         if (/No enterprise on this contract/.test(gr.error ?? "")) setGoogleEnterprise(false);
-        return false;
+        return gr;
       }
-      return true;
+      return gr;
     }
-    if (!custodialLiveRef.current) return true;
+    if (!custodialLiveRef.current) return { ok: true };
     const r = await sendCustodialAction(action, params);
     if (!r.ok) {
       pushToast("danger", "Testnet Action Failed", r.error ?? "Please try again.");
-      return false;
+      return r;
     }
-    return true;
+    return r;
+  };
+
+  const custodialGate = async (action: string, params: Record<string, unknown>): Promise<boolean> =>
+    (await custodialGateResult(action, params)).ok;
+
+  /** Always tells the attacker what the confirmed on-chain raid did. */
+  const showRaidOutcome = (attack: AttackOutcome | undefined) => {
+    if (!attack) {
+      pushToast("success", "Raid confirmed", "Testnet confirmed your raid. The outcome is listed in Past Attacks.");
+      return;
+    }
+    const lost = attack.attackerLosses.hitmen + attack.attackerLosses.thugs + attack.attackerLosses.bodyguards;
+    const revenge = attack.revengeUsed ? " Revenge used." : "";
+    if (attack.attackerWon) {
+      const jackpot = attack.jackpotPayout > 0n ? " + " + formatUsdc(attack.jackpotPayout) + " jackpot" : "";
+      pushToast("success", "Raid Victory", "You stole " + formatUsdc(attack.cashStolen) + " test USDC" + jackpot + ". Your crew lost " + lost + " units." + revenge);
+    } else {
+      pushToast("danger", "Raid Repelled", "The defender held. Nothing was stolen and your crew lost " + lost + " units." + revenge);
+    }
   };
 
   const resetJudges = () => {
@@ -1258,6 +1287,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
           <HqPanel
             view={chainHire.enabled ? displayHireView : view}
             chainPending={chainHire.enabled && !chainHire.state}
+            liveActivity={livePlay ? liveActivity : null}
             nextMoveDismissed={nextMoveDismissed}
             onDismissNextMove={handleDismissNextMove}
             onNavigate={navigate}
@@ -1518,24 +1548,26 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                     pushToast("danger", "Testnet Action Failed", result.error ?? "Please try again.");
                     return;
                   }
-                  pushToast("success", result.pending ? "Raid submitted" : "Raid confirmed", "Check the attack feed for the outcome. Your on-chain syndicate is refreshing.");
+                  if (result.pending) pushToast("gold", "Raid submitted", "Testnet has not confirmed it yet. The outcome will appear in Past Attacks.");
+                  else showRaidOutcome(result.attack);
+                  setFeedTick((t) => t + 1);
                   return;
                 }
                 if (liveDisplayRef.current && !attackTarget) {
                   pushToast("danger", "Rival unavailable", "Refresh the Rivals list and choose again.");
                   return;
                 }
-                if (
-                  !(await custodialGate("attack", {
+                const gr = await custodialGateResult("attack", {
                     defender_id: attackTarget ?? "",
                     method: METHOD_TO_CHAIN[method],
                     sent_units: { hitmen: force.hitmen, thugs: force.thugs, bodyguards: force.bodyguards },
-                  }))
-                )
-                  return;
+                  });
+                if (!gr.ok) return;
                 if (liveDisplayRef.current && liveReadyRef.current) return; // Freighter raids are handled above; never run the practice engine.
                 if (liveDisplayRef.current && !liveReadyRef.current) {
-                  pushToast("success", "Raid submitted", "Refreshing your on-chain syndicate.");
+                  if (gr.pending) pushToast("gold", "Raid submitted", "Testnet has not confirmed it yet. The outcome will appear in Past Attacks.");
+                  else showRaidOutcome(gr.attack);
+                  setFeedTick((t) => t + 1);
                   void chainHire.refresh();
                   return;
                 }
