@@ -1,4 +1,5 @@
 import { BoostName } from "./BoostName";
+import { PlayerAvatar } from "./ClassicChrome";
 import { RaidBreakdownCard } from "./RaidBreakdownCard";
 import React, { useMemo, useState } from "react";
 import { formatUsdc, RANK_TIER_SPECS, type RankTier } from "../engine/constants";
@@ -112,6 +113,7 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
           {presence.entries.map((p) => (
             <li key={p.id} className={`presence-row ${p.isSelf ? "self" : ""}`} data-status={p.status}>
               <PresenceDot status={p.status} />
+              <PlayerAvatar tier={p.rankTier} size={26} />
               <div className="presence-main">
                 <div className="presence-name">
                   <span><BoostName view={view} id={p.id} name={p.name} /></span>
