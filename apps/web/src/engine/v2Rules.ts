@@ -63,6 +63,8 @@ export interface RaidBreakdownInput {
   cashStolenStroops: bigint;
   attackerScoreDelta: bigint;
   defenderScoreDelta: bigint;
+  attackerLossesUnknown?: boolean;
+  defenderLossesUnknown?: boolean;
   attackerLosses: { hitmen: number; thugs: number; bodyguards: number };
   defenderLosses: { hitmen: number; thugs: number; bodyguards: number };
   revengeUsed?: boolean;

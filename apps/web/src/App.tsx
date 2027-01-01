@@ -36,6 +36,14 @@ import {
   type CustodialResult,
 } from "./engine/custodialClient";
 import { chainHireView, chainMaxHire } from "./engine/maxHire";
+import {
+  ATTACK_COOLDOWN_FALLBACK,
+  cooldownErrorMessage,
+  fetchCooldownData,
+  isAttackCooldownError,
+  parseCooldownData,
+  type CooldownData,
+} from "./engine/attackCooldown";
 import { walletAction } from "./engine/walletAction";
 import { applyLiveRivals, liveRivalTarget, parseLiveRivals, type LiveRival } from "./engine/liveRivals";
 import { liveRevengeMap, parseLiveActivity, parseLiveFeed, parseLiveRevenges, type LiveActivityRow, type LiveFeedEntry, type LiveRevenge } from "./engine/liveFeed";
@@ -461,35 +469,63 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void load(); }, 30_000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [chainHire.enabled, chainHire.state?.roundId, currentRivalsIdentity]);
+  // Cooldown data is scoped to the signed-in account and round.
+  const cooldownRound = chainHire.state?.roundId;
+  const cooldownScope = JSON.stringify([currentRivalsIdentity, cooldownRound ?? null]);
+  const cooldownScopeRef = useRef(cooldownScope);
+  cooldownScopeRef.current = cooldownScope;
+  const [cooldownState, setCooldownState] = useState<{ scope: string; data: CooldownData } | null>(null);
+  const cooldownStateRef = useRef<{ scope: string; data: CooldownData } | null>(null);
+  const cooldownSeq = useRef(0);
+  const cooldownStoredSeq = useRef(0);
+  const storeCooldowns = (scope: string, seq: number, data: CooldownData | null) => {
+    if (scope !== cooldownScopeRef.current || seq < cooldownStoredSeq.current) return;
+    cooldownStoredSeq.current = seq;
+    const next = data && (data.roundId === null || cooldownRound === undefined || data.roundId === cooldownRound)
+      ? { scope, data }
+      : null;
+    cooldownStateRef.current = next;
+    setCooldownState(next);
+  };
+  const storeCooldownsRef = useRef(storeCooldowns);
+  storeCooldownsRef.current = storeCooldowns;
+
   useEffect(() => {
     if (!chainHire.enabled) {
       setLiveFeed([]);
       setLiveRevenges([]);
       setLiveActivity([]);
+      storeCooldownsRef.current(cooldownScopeRef.current, ++cooldownSeq.current, null);
       return;
     }
     let cancelled = false;
+    const scope = cooldownScope;
     const load = async () => {
+      const seq = ++cooldownSeq.current;
       try {
+        const started = Date.now();
         const r = await fetch("/api/auth?feed=1", { credentials: "same-origin", cache: "no-store" });
         const d = r.ok ? await r.json() as { attacks?: unknown; revenges?: unknown; activity?: unknown } : null;
         if (!cancelled) {
           setLiveFeed(parseLiveFeed(d?.attacks));
           setLiveRevenges(parseLiveRevenges(d?.revenges));
           setLiveActivity(parseLiveActivity(d?.activity));
+          const ended = Date.now();
+          storeCooldownsRef.current(scope, seq, d ? parseCooldownData(d, started + Math.max(0, ended - started) / 2) : null);
         }
       } catch {
         if (!cancelled) {
           setLiveFeed([]);
           setLiveRevenges([]);
           setLiveActivity([]);
+          storeCooldownsRef.current(scope, seq, null);
         }
       }
     };
     void load();
     const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void load(); }, 30_000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [chainHire.enabled, feedTick]);
+  }, [chainHire.enabled, feedTick, cooldownScope]);
   const hireView = useMemo(
     () => chainHire.enabled ? applyLiveRivals(hireViewBase, rivalsIdentity === currentRivalsIdentity ? liveRivals : null) : hireViewBase,
     [chainHire.enabled, hireViewBase, liveRivals, rivalsIdentity, currentRivalsIdentity]
@@ -579,6 +615,11 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         .filter((e) => Boolean(e && e.isPlayable)),
     [world]
   );
+
+  const liveCooldowns =
+    livePlay && chainHire.enabled && cooldownState && cooldownState.scope === cooldownScope
+      ? cooldownState.data
+      : null;
 
   const pushToast = (kind: ToastItem["kind"], title: string, detail: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -1108,6 +1149,39 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     }
   };
 
+  /** Replaces a rejected raid's cooldown error with the exact time the player can raid that rival again. */
+  const pushCooldownError = async (error: string | undefined, targetId: unknown): Promise<boolean> => {
+    if (!isAttackCooldownError(error)) return false;
+    const scope = cooldownScopeRef.current;
+    let message = error ?? ATTACK_COOLDOWN_FALLBACK;
+    try {
+      if (typeof targetId === "string" && targetId && liveDisplayRef.current) {
+        const seq = ++cooldownSeq.current;
+        const fresh = await fetchCooldownData();
+        if (scope !== cooldownScopeRef.current) return true;
+        const cached = cooldownStateRef.current?.scope === scope ? cooldownStateRef.current.data : null;
+        if (fresh) storeCooldownsRef.current(scope, seq, fresh);
+        const data = fresh ?? cached;
+        const usable = data && (data.roundId === null || cooldownRound === undefined ||
+          data.roundId === cooldownScopeRound()) ? data : null;
+        const name = hireViewRef.current?.directory.find((d) => d.publicInfo.id === targetId)?.publicInfo.name ?? "this rival";
+        message = cooldownErrorMessage(name, targetId, usable, Date.now());
+      }
+    } catch {
+      message = error ?? ATTACK_COOLDOWN_FALLBACK;
+    }
+    pushToast("danger", "Testnet Action Failed", message);
+    return true;
+  };
+  const cooldownScopeRound = (): number | null => {
+    try {
+      const parsed = JSON.parse(cooldownScopeRef.current) as unknown;
+      return Array.isArray(parsed) && typeof parsed[1] === "number" ? parsed[1] : null;
+    } catch {
+      return null;
+    }
+  };
+
   /** Runs a custodial Testnet action first when Google-only live mode is on. Returns the server result. */
   const custodialGateResult = async (action: string, params: Record<string, unknown>): Promise<CustodialResult> => {
     if (judges) return { ok: true };
@@ -1118,7 +1192,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       }
       const gr = await sendCustodialAction(action, params);
       if (!gr.ok) {
-        pushToast("danger", "Testnet Action Failed", gr.error ?? "Please try again.");
+        if (action !== "attack" || !(await pushCooldownError(gr.error, params.defender_id)))
+          pushToast("danger", "Testnet Action Failed", gr.error ?? "Please try again.");
         if (/No enterprise on this contract/.test(gr.error ?? "")) setGoogleEnterprise(false);
         return gr;
       }
@@ -1127,7 +1202,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     if (!custodialLiveRef.current) return { ok: true };
     const r = await sendCustodialAction(action, params);
     if (!r.ok) {
-      pushToast("danger", "Testnet Action Failed", r.error ?? "Please try again.");
+      if (action !== "attack" || !(await pushCooldownError(r.error, params.defender_id)))
+        pushToast("danger", "Testnet Action Failed", r.error ?? "Please try again.");
       return r;
     }
     return r;
@@ -1223,7 +1299,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             profileId={world.activeProfileId}
             profileName={alertProfileName}
             alerts={raidAlerts}
-            now={view.now}
+            now={livePlay ? (Date.now() + (liveCooldowns?.offsetMs ?? 0)) / 1000 : view.now}
             onNewHits={(fresh) => {
               const a = fresh[0];
               pushToast(a.won ? "success" : "danger", "Incoming Raid",
@@ -1395,6 +1471,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
             view={chainHire.enabled ? displayHireView : view}
             presenceById={presenceById}
             revengeExpiryByTarget={revengeExpiryByTarget}
+            cooldownData={liveCooldowns}
             onScout={(targetId: string, fee: bigint) =>
               runAction(async () => {
                 const current = syncRealTime(worldRef.current, Date.now());
@@ -1545,7 +1622,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
                     void chainHire.refresh(epoch);
                   }
                   if (!result.ok) {
-                    pushToast("danger", "Testnet Action Failed", result.error ?? "Please try again.");
+                    if (!(await pushCooldownError(result.error, attackTarget)))
+                      pushToast("danger", "Testnet Action Failed", result.error ?? "Please try again.");
                     return;
                   }
                   if (result.pending) pushToast("gold", "Raid submitted", "Testnet has not confirmed it yet. The outcome will appear in Past Attacks.");
@@ -1636,6 +1714,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
           <LiveActivityPanel
             view={chainHire.enabled ? displayHireView : view}
             history={chainHire.enabled ? liveHistory : mergedAttackHistory}
+            relativeNow={chainHire.enabled ? (Date.now() + (liveCooldowns?.offsetMs ?? 0)) / 1000 : undefined}
             presence={livePresence}
             syncStatus={syncStatus}
             revengeExpiryByTarget={revengeExpiryByTarget}

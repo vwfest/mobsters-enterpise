@@ -37,6 +37,7 @@ import { sbInsert, sbPatchReturning, sbSelect, usernameForWallet } from "./_lib/
 import { RIVAL_ID_RE, rivalKey } from "./_lib/rivalTargets.js";
 import { attachLiveIntel, publicRevenges, readHireState, readPendingRevenges, readPublicRivals, RivalIntelUnavailable, type PublicRevenge } from "./_lib/hireState.js";
 import { attacksFromEvents } from "./_lib/attackFeed.js";
+import { publicAttackCooldowns, type PublicAttackCooldown } from "./_lib/attackCooldowns.js";
 import { activityFromEvents } from "./_lib/activityFeed.js";
 import { fetchContractEvents } from "./_lib/contractEvents.js";
 import { GAME_CONTRACT } from "./_lib/txGuard.js";
@@ -126,7 +127,7 @@ export function createAuthHandler(deps: AuthDeps = {}) {
           const key = await rivalKey(env);
           const listed = await readPublicRivals(fetchImpl as typeof fetch, rpc, viewer, BigInt(d.sequence), now(), key);
           const events = await fetchContractEvents((method, params) => rpc(fetchImpl as typeof fetch, method, params), GAME_CONTRACT);
-          const attacks = attacksFromEvents(events ?? [], listed?.names ?? new Map(), viewer);
+          const attacks = attacksFromEvents(events ?? [], listed?.names ?? new Map(), viewer, listed);
           // Revenge rights come straight from the contract (current round, unexpired, consumed
           // rights removed), keyed by the same opaque rival ids as ?rivals=1. No addresses leave the server.
           let revenges: PublicRevenge[] = [];
@@ -135,7 +136,18 @@ export function createAuthHandler(deps: AuthDeps = {}) {
             if (rows) revenges = await publicRevenges(rows, listed, viewer, key);
           }
           const activity = activityFromEvents(events ?? [], listed?.names ?? new Map(), viewer);
-          return sendJson(res, 200, { attacks, revenges, activity });
+          // Cooldowns reuse the same events. A failure here must not hide the activity feed.
+          let cooldowns: PublicAttackCooldown[] = [];
+          try {
+            cooldowns = await publicAttackCooldowns(events ?? [], listed, viewer, key);
+          } catch {
+            cooldowns = [];
+          }
+          return sendJson(res, 200, {
+            attacks, revenges, activity, cooldowns,
+            serverNowMs: now(),
+            roundId: listed?.roundId ?? null,
+          });
         } catch {
           return sendJson(res, 200, { attacks: [] });
         }

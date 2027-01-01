@@ -16,6 +16,7 @@ import {
   type PresenceView,
 } from "../engine/presence";
 import type { SyncStatus } from "../engine/liveSync";
+import { formatPastAttackTime } from "../engine/attackCooldown";
 
 export const PresenceDot: React.FC<{ status: PresenceStatus; label?: boolean }> = ({
   status,
@@ -63,6 +64,8 @@ interface LiveActivityPanelProps {
   syncStatus?: SyncStatus;
   revengeExpiryByTarget?: Record<string, number>;
   onRevenge?: (targetId: string) => void;
+  /** Corrected current time for live on-chain history. */
+  relativeNow?: number;
 }
 
 export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
@@ -72,6 +75,7 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
   syncStatus = "local",
   revengeExpiryByTarget,
   onRevenge,
+  relativeNow,
 }) => {
   const [filter, setFilter] = useState<AttackFilter>("all");
   const me = view.myEnterprise.id;
@@ -171,12 +175,12 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
                   <div className="battle-sides">
                     <span className="battle-side">
                       <span className={e.attackerId === me ? "battle-me" : ""}><BoostName view={view} id={e.attackerId} name={e.attackerName} /></span>
-                      <span className={`rank-badge t${e.attackerTier}`}>T{e.attackerTier}</span>
+                      {!e.attackerTierUnknown && (<span className={`rank-badge t${e.attackerTier}`}>T{e.attackerTier}</span>)}
                     </span>
                     <span className="battle-vs" aria-label="attacked">⚔</span>
                     <span className="battle-side">
                       <span className={e.defenderId === me ? "battle-me" : ""}><BoostName view={view} id={e.defenderId} name={e.defenderName} /></span>
-                      <span className={`rank-badge t${e.defenderTier}`}>T{e.defenderTier}</span>
+                      {!e.defenderTierUnknown && (<span className={`rank-badge t${e.defenderTier}`}>T{e.defenderTier}</span>)}
                     </span>
                   </div>
                   <span className={`battle-outcome ${won ? "won" : "held"}`}>
@@ -193,11 +197,15 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
                       You {mine === "won" ? "Won" : "Lost"}
                     </span>
                   )}
-                  <span className="battle-time">{formatWhen(e.timestamp, view.wallClockOffset)}</span>
+                  <span className="battle-time">
+                    {relativeNow !== undefined
+                      ? formatPastAttackTime(formatWhen(e.timestamp, view.wallClockOffset), relativeNow, e.timestamp)
+                      : formatWhen(e.timestamp, view.wallClockOffset)}
+                  </span>
                 </div>
                 <div className="battle-losses">
-                  <span>Attacker losses: {formatCasualties(e.attackerLosses)}</span>
-                  <span>Defender losses: {formatCasualties(e.defenderLosses)}</span>
+                  <span>Attacker losses: {e.attackerLossesUnknown ? "Unavailable" : formatCasualties(e.attackerLosses)}</span>
+                  <span>Defender losses: {e.defenderLossesUnknown ? "Unavailable" : formatCasualties(e.defenderLosses)}</span>
                 </div>
                 {mine !== "other" && (
                   <RaidBreakdownCard
@@ -206,6 +214,8 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
                       viewerRole: e.attackerId === me ? "attacker" : "defender",
                       attackerWon: won,
                       cashStolenStroops: e.usdcLootedStroops,
+                      attackerLossesUnknown: e.attackerLossesUnknown,
+                      defenderLossesUnknown: e.defenderLossesUnknown,
                       attackerLosses: e.attackerLosses,
                       defenderLosses: e.defenderLosses,
                       attackerScoreDelta: e.attackerPointsDelta ?? 0n,

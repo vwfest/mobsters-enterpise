@@ -277,6 +277,7 @@ export async function readPublicRivals(
   if (typeof roundEnd !== "number" || typeof roundId !== "number") return null;
   const rivals: PublicRival[] = [];
   const names = new Map<string, string>();
+  const tiers = new Map<string, number>();
   const owners = new Map<string, boolean>();
   let i = 0;
   for (const item of list) {
@@ -293,6 +294,7 @@ export async function readPublicRivals(
     const address = encodeAccount(owner);
     if (owners.has(address) || item.get("round_id") !== roundId) return null;
     names.set(address, name.slice(0, 64));
+    if (Number.isInteger(rankTier) && rankTier >= 1 && rankTier <= 5) tiers.set(address, rankTier);
     owners.set(address, settled);
     if (sameBytes(owner, viewer)) continue;
     const shielded = nowSec < protectionUntil && nowSec < roundEnd - 86400;
@@ -307,7 +309,7 @@ export async function readPublicRivals(
       shielded,
     });
   }
-  return { rivals, roundEnd, now: nowSec, names, owners, roundId };
+  return { rivals, roundEnd, now: nowSec, names, tiers, owners, roundId };
 }
 
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

@@ -33,6 +33,12 @@ export interface AttackHistoryEntry {
   usdcLootedStroops: bigint;
   attackerLosses: UnitForce;
   defenderLosses: UnitForce;
+  /** Live rows hide tier badges when the tier is unavailable. */
+  attackerTierUnknown?: boolean;
+  defenderTierUnknown?: boolean;
+  /** Live rows show unavailable losses instead of claiming no units were lost. */
+  attackerLossesUnknown?: boolean;
+  defenderLossesUnknown?: boolean;
   /** Optional v2 Strategy Score delta for the attacker (in stroop-equivalent points). */
   attackerPointsDelta?: bigint;
   /** Optional v2 Strategy Score delta for the defender (in stroop-equivalent points). */
