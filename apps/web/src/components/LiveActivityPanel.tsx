@@ -103,7 +103,7 @@ export const LiveActivityPanel: React.FC<LiveActivityPanelProps> = ({
               {syncStatus === "live" ? "Live Sync" : "Local Sandbox"}
             </span>
             <span className="online-count-chip" data-testid="online-count">
-              {presence.onlineCount} Online · {presence.idleCount} Idle
+              {presence.entries.filter((p) => p.status === "online").length} Online · {presence.entries.filter((p) => p.status === "idle").length} Idle
             </span>
           </div>
         </div>

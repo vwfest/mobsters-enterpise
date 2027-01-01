@@ -7,7 +7,7 @@ import { decodePresenceId, encodePresenceId, parsePresenceTime, presencePrefix }
 import { fetchRemotePresence, mergeRemotePresenceIntoView, postPresenceHeartbeat, type RemotePresencePlayer } from "../src/engine/liveSync";
 import { filterRemotePresence, parsePresenceTime as clientParseTime } from "../src/engine/remotePresenceFilter";
 import {
-  buildPresenceView, IDLE_WINDOW_MS, loadPresence, ONLINE_WINDOW_MS, PRESENCE_KEY,
+  buildPresenceView, dedupePresenceEntries, IDLE_WINDOW_MS, loadPresence, ONLINE_WINDOW_MS, PRESENCE_KEY,
   pruneCurrentPresence, recordHeartbeat, syncStoredPresence, type PresenceView,
 } from "../src/engine/presence";
 import { createInitialWorld, createProfile, deleteProfile } from "../src/engine/gameEngine";
@@ -525,5 +525,76 @@ describe("frontend presence filtering", () => {
     expect(r.status).toBe(200);
     expect(r.data.players).toHaveLength(100);
     expect(new Set(r.data.players.map((p: Row) => p.player_id)).size).toBe(100);
+  });
+});
+
+describe("reported Live tab screenshot and duplicate names", () => {
+  it("removes the six reported legacy rows and reports only the signed-in Google viewer as online", () => {
+    const w = createInitialWorld(1_700_000_000);
+    const local = buildPresenceView(w, {}, NOW, w.activeProfileId);
+    const self = { ...local.entries.find((e) => e.isSelf)!, name: "Stonedstallone", rankTier: 5 as const };
+    const legacy = [
+      remote("p_aaaaaaaaaaaaaaaaaaaaa1", 86_400_000, { enterprise_name: "QA_Test_3_1230" }),
+      remote("p_aaaaaaaaaaaaaaaaaaaaa2", 86_400_000, { enterprise_name: "QA_Test_2_1230" }),
+      remote("p_aaaaaaaaaaaaaaaaaaaaa3", 86_400_000, { enterprise_name: "QA_Test_1_1230" }),
+      remote("p_aaaaaaaaaaaaaaaaaaaaa4", 86_400_000, { enterprise_name: "WarGames", rank_tier: 5 }),
+      remote("p_aaaaaaaaaaaaaaaaaaaaa5", 86_400_000, { enterprise_name: "Crimson Cartel" }),
+      remote("p_aaaaaaaaaaaaaaaaaaaaa6", 2 * 86_400_000, { enterprise_name: "Crimson Cartel" }),
+    ];
+    const merged = mergeRemotePresenceIntoView({ entries: [self], onlineCount: 1, idleCount: 0 }, legacy, NOW, self.id);
+    expect(merged.entries.map((e) => e.name)).toEqual(["Stonedstallone"]);
+    expect(merged.onlineCount).toBe(1);
+    expect(merged.idleCount).toBe(0);
+
+    const withOthers = mergeRemotePresenceIntoView(merged, [
+      remote("remote_current_1", 10_000, { enterprise_name: "QA_Test_1_0101" }),
+      remote("remote_current_2", 180_000, { enterprise_name: "QA_Test_2_0101" }),
+    ], NOW, self.id);
+    expect(withOthers.entries.map((e) => [e.name, e.status])).toEqual([
+      ["Stonedstallone", "online"], ["QA_Test_1_0101", "online"], ["QA_Test_2_0101", "idle"],
+    ]);
+    expect(withOthers.onlineCount).toBe(2);
+    expect(withOthers.idleCount).toBe(1);
+  });
+
+  it("shows each normalized name once, keeping the viewer or the newest active entry", () => {
+    const self: PresenceView["entries"][number] = {
+      id: "self", name: "Stonedstallone", rankTier: 5, isSelf: true,
+      status: "online", lastActiveMs: NOW - 5000, activityLabel: "Active now",
+    };
+    const players = [
+      remote("remote_old", 180_000, { enterprise_name: "Crimson Cartel", rank_tier: 1 }),
+      remote("remote_new", 20_000, { enterprise_name: "  crimson   CARTEL ", rank_tier: 3 }),
+      remote("remote_self", 0, { enterprise_name: "stonedstallone" }),
+    ];
+    for (const rows of [players, [...players].reverse()]) {
+      const view = mergeRemotePresenceIntoView(
+        { entries: [{ ...self, lastActiveMs: NOW }], onlineCount: 1, idleCount: 0 },
+        rows, NOW, self.id,
+      );
+      expect(view.entries).toHaveLength(2);
+      expect(view.entries.find((e) => e.isSelf)?.id).toBe("self");
+      expect(view.entries.find((e) => !e.isSelf)?.id).toBe("remote_new");
+      expect(view.onlineCount).toBe(view.entries.filter((e) => e.status === "online").length);
+      expect(view.onlineCount).toBe(2);
+      expect(view.idleCount).toBe(0);
+    }
+    const preferred = dedupePresenceEntries([
+      { ...self, id: "other", isSelf: false, lastActiveMs: NOW },
+      self,
+    ]);
+    expect(preferred.entries.map((e) => e.id)).toEqual(["self"]);
+    expect(preferred.onlineCount).toBe(1);
+  });
+
+  it("returns one server entry for linked wallet and Google sign-ins with the same username", async () => {
+    const f = await fixture();
+    const w = wallet(1);
+    f.db.users.push({ wallet_address: w, google_user_id: GOOGLE, username: "LinkedPlayer", created_at: iso(NOW - 10_000) });
+    f.db.presence.push(f.row(w, 90_000, { rank_tier: 1 }), f.row("google:" + GOOGLE, 1000, { rank_tier: 4 }));
+    const r = await f.call();
+    expect(r.status).toBe(200);
+    expect(r.data.players).toHaveLength(1);
+    expect(r.data.players[0]).toMatchObject({ username: "LinkedPlayer", rank_tier: 4 });
   });
 });

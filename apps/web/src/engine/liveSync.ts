@@ -6,6 +6,7 @@ import type { AttackHistoryEntry } from "./attackHistory";
 import {
   formatRelativeActivity,
   currentPresenceTime,
+  dedupePresenceEntries,
   statusFromAge,
   type PresenceEntry,
   type PresenceStatus,
@@ -323,9 +324,5 @@ export function mergeRemotePresenceIntoView(
   const entries = Array.from(byId.values()).sort(
     (a, b) => order[a.status] - order[b.status] || b.lastActiveMs - a.lastActiveMs || a.name.localeCompare(b.name)
   );
-  return {
-    entries,
-    onlineCount: entries.filter((e) => e.status === "online").length,
-    idleCount: entries.filter((e) => e.status === "idle").length,
-  };
+  return dedupePresenceEntries(entries);
 }

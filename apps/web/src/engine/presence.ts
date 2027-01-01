@@ -309,6 +309,38 @@ export function buildPresenceView(
   entries.sort(
     (a, b) => order[a.status] - order[b.status] || b.lastActiveMs - a.lastActiveMs || a.name.localeCompare(b.name)
   );
+  return options.demoSimulation
+    ? {
+        entries,
+        onlineCount: entries.filter((e) => e.status === "online").length,
+        idleCount: entries.filter((e) => e.status === "idle").length,
+      }
+    : dedupePresenceEntries(entries);
+}
+
+/** Normalizes a displayed syndicate name for duplicate detection. */
+export function presenceNameKey(name: string): string {
+  return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Keeps one entry per player id and per displayed name, preferring the viewer, then the newest activity. */
+export function dedupePresenceEntries(input: readonly PresenceEntry[]): PresenceView {
+  const priority = (x: PresenceEntry, y: PresenceEntry): number =>
+    Number(y.isSelf) - Number(x.isSelf) ||
+    y.lastActiveMs - x.lastActiveMs ||
+    (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
+  const ranked = [...input].sort(priority);
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  const kept = new Set<PresenceEntry>();
+  for (const e of ranked) {
+    const name = presenceNameKey(e.name);
+    if (ids.has(e.id) || names.has(name)) continue;
+    ids.add(e.id);
+    names.add(name);
+    kept.add(e);
+  }
+  const entries = input.filter((e) => kept.has(e));
   return {
     entries,
     onlineCount: entries.filter((e) => e.status === "online").length,

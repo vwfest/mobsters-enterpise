@@ -221,8 +221,16 @@ export function createPresenceHandler(deps: PresenceDeps = {}) {
         // opaque id that the sign-in endpoints return, so viewers still recognise themselves.
         const idKey = await deriveKey(getEnv(), "opaque-id-v1");
         const players: PresenceRecord[] = [];
+        // Linked wallet and Google sign-ins can represent the same username.
+        const displayedNames = new Set<string>();
         const ordered = [...selected.entries()]
           .sort((x, y) => y[1].seen - x[1].seen || (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
+          .filter(([, item]) => {
+            const key = (scrubAddresses(item.username).trim() || "Syndicate").normalize("NFKC").toLowerCase();
+            if (displayedNames.has(key)) return false;
+            displayedNames.add(key);
+            return true;
+          })
           .slice(0, 100);
         for (const [identity, item] of ordered) {
           const r = item.record;

@@ -119,6 +119,7 @@ import {
 } from "./engine/storage";
 import {
   buildPresenceView,
+  dedupePresenceEntries,
   loadPresence,
   parsePresence,
   PRESENCE_CHANNEL,
@@ -544,11 +545,8 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     const entries = presence.entries
       .filter((e) => e.isSelf || !localIds.has(e.id))
       .map((e) => (e.isSelf && liveName ? { ...e, name: liveName } : e));
-    return {
-      entries,
-      onlineCount: entries.filter((e) => e.status === "online").length,
-      idleCount: entries.filter((e) => e.status === "idle").length,
-    };
+    // Dedupe after renaming the viewer to its live syndicate name.
+    return dedupePresenceEntries(entries);
   }, [livePlay, presence, world.enterpriseOrder, liveName, identityPending]);
   const presenceById = useMemo(() => {
     const map: Record<string, PresenceStatus> = {};
