@@ -13,6 +13,7 @@ import {
 import { createAuthHandler } from "../api/auth";
 import { createUsernameHandler } from "../api/username";
 import { createPresenceHandler } from "../api/presence";
+import { encodePresenceId, presencePrefix } from "../api/_lib/presenceScope";
 import { createAttacksHandler } from "../api/attacks";
 import { createRateLimiter, type ApiResponse } from "../api/_lib/supabase";
 import { parseDepositEvent, encodeStellarAccount, decodeScVal } from "../api/_lib/eventXdr";
@@ -126,7 +127,10 @@ function fakeSupabase(opts: { failUsernames?: boolean } = {}) {
       }
       let rows = usernames;
       if (q.get("username_key")) rows = rows.filter((r) => r.username_key === eq("username_key"));
-      if (q.get("wallet_address")) rows = rows.filter((r) => r.wallet_address === eq("wallet_address"));
+      if (q.get("wallet_address")?.startsWith("in.(")) {
+        const values = q.get("wallet_address")!.slice(4, -1).split(",");
+        rows = rows.filter((r) => values.includes(r.wallet_address));
+      } else if (q.get("wallet_address")) rows = rows.filter((r) => r.wallet_address === eq("wallet_address"));
       return json(rows);
     }
     if (table === "me_presence") {
@@ -378,7 +382,7 @@ describe("usernames + hidden wallets on Live Sync", () => {
     const ok = mockRes();
     await presence({ method: "POST", headers: { cookie: s.cookie }, body: { ...body, player_id: legacy.address } }, ok.res);
     expect(ok.statusCode).toBe(200);
-    expect(db.presence[db.presence.length - 1].player_id).toBe(a.address);
+    expect(db.presence[db.presence.length - 1].player_id).toBe(encodePresenceId(a.address, await presencePrefix()));
     expect(db.presence[db.presence.length - 1].enterprise_name).toBe("NightOwl");
 
     const g = mockRes();

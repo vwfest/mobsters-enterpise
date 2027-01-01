@@ -119,14 +119,16 @@ import {
 } from "./engine/storage";
 import {
   buildPresenceView,
+  dedupePresenceEntries,
   loadPresence,
-  mergePresence,
   parsePresence,
   PRESENCE_CHANNEL,
   PRESENCE_HEARTBEAT_MS,
   PRESENCE_KEY,
+  pruneCurrentPresence,
   prunePresence,
   recordHeartbeat,
+  syncStoredPresence,
   type PresenceBeats,
   type PresenceStatus,
 } from "./engine/presence";
@@ -281,15 +283,19 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     } catch {
       channel = null;
     }
+    const refreshLocal = (nowMs: number) => {
+      const stored = syncStoredPresence(worldRef.current, nowMs);
+      setPresenceBeats(stored);
+    };
     const beat = () => {
       const nowMs = Date.now();
       setPresenceNowMs(nowMs);
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        setPresenceBeats((prev) => mergePresence(prev, loadPresence()));
+        refreshLocal(nowMs);
         return;
       }
-      const beats = recordHeartbeat(worldRef.current.activeProfileId, nowMs);
-      setPresenceBeats((prev) => mergePresence(prev, beats));
+      const beats = recordHeartbeat(worldRef.current.activeProfileId, nowMs, undefined, worldRef.current);
+      setPresenceBeats(beats);
       try {
         channel?.postMessage({ type: "presence" });
       } catch {
@@ -300,13 +306,15 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     const timer = window.setInterval(beat, PRESENCE_HEARTBEAT_MS);
     const onStorage = (e: StorageEvent) => {
       if (e.key === PRESENCE_KEY || e.key === null) {
-        setPresenceBeats((prev) => mergePresence(prev, parsePresence(e.newValue ?? "")));
-        setPresenceNowMs(Date.now());
+        const nowMs = Date.now();
+        setPresenceBeats(pruneCurrentPresence(parsePresence(e.newValue ?? ""), worldRef.current, nowMs));
+        setPresenceNowMs(nowMs);
       }
     };
     const onMessage = () => {
-      setPresenceBeats((prev) => mergePresence(prev, loadPresence()));
-      setPresenceNowMs(Date.now());
+      const nowMs = Date.now();
+      setPresenceBeats(pruneCurrentPresence(loadPresence(), worldRef.current, nowMs));
+      setPresenceNowMs(nowMs);
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") beat();
@@ -323,6 +331,17 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     };
   }, [world.activeProfileId, judges]);
 
+  // Persist pruning immediately when a profile is deleted or the world changes profiles.
+  const presenceProfileKey = world.enterpriseOrder.join("|");
+  useEffect(() => {
+    if (judges) return;
+    setPresenceBeats(syncStoredPresence(worldRef.current, Date.now()));
+  }, [presenceProfileKey, judges]);
+
+  const googlePresenceReady = !judges && google.signedIn && Boolean(google.username);
+  const googlePresenceRef = useRef(google);
+  googlePresenceRef.current = google;
+
   // Cross-device Supabase live sync: heartbeat + poll presence & past attacks every 30s.
   useEffect(() => {
     if (judges) return;
@@ -333,10 +352,10 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       const networkMode = "sandbox" as const;
 
       const [hbRes, presRes, atkRes] = await Promise.all([
-        activeEnt && liveReadyRef.current
+        activeEnt && (liveReadyRef.current || (googlePresenceRef.current.signedIn && googlePresenceRef.current.username))
           ? postPresenceHeartbeat({
-              player_id: accountRef.current.playerId ?? activeEnt.id,
-              enterprise_name: accountRef.current.username ?? activeEnt.name,
+              player_id: accountRef.current.playerId ?? googlePresenceRef.current.playerId ?? activeEnt.id,
+              enterprise_name: accountRef.current.username ?? googlePresenceRef.current.username ?? activeEnt.name,
               rank_tier: computeRankTier(activeEnt),
               network_mode: networkMode,
             })
@@ -348,9 +367,9 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       if (cancelled) return;
       const isLive = hbRes.mode === "live" || presRes.mode === "live" || atkRes.mode === "live";
       setSyncStatus(isLive ? "live" : "local");
-      if (presRes.players.length > 0 || isLive) {
-        setRemotePlayers(presRes.players);
-      }
+      // Always replace the previous snapshot, including when the new list is empty.
+      setRemotePlayers(presRes.players);
+      setPresenceNowMs(Date.now());
       if (atkRes.attacks.length > 0 || isLive) {
         setRemoteAttacks(atkRes.attacks);
       }
@@ -366,7 +385,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
       cancelled = true;
       window.clearInterval(remoteTimer);
     };
-  }, [world.activeProfileId, wallet.connected, wallet.publicKey, judges, liveReady]);
+  }, [world.activeProfileId, wallet.connected, wallet.publicKey, judges, liveReady, googlePresenceReady, google.playerId]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -469,24 +488,27 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     [chainHire.enabled, hireViewBase, liveRivals, rivalsIdentity, currentRivalsIdentity]
   );
   const presence = useMemo(() => {
-    const localView = buildPresenceView(world, prunePresence(presenceBeats, world), presenceNowMs);
+    const localView = buildPresenceView(world, prunePresence(presenceBeats, world), presenceNowMs, world.activeProfileId, {
+      demoSimulation: judges,
+    });
+    if (judges) return localView;
     return mergeRemotePresenceIntoView(
       localView,
-      aliasSelfOpaque(remotePlayers, world.activeProfileId, account.playerId),
+      aliasSelfOpaque(
+        remotePlayers,
+        world.activeProfileId,
+        account.playerId ?? (google.signedIn ? google.playerId : null)
+      ),
       presenceNowMs,
       world.activeProfileId
     );
-  }, [world, presenceBeats, presenceNowMs, remotePlayers, account.playerId]);
+  }, [world, presenceBeats, presenceNowMs, remotePlayers, account.playerId, judges, google.signedIn, google.playerId]);
 
   const mergedAttackHistory = useMemo(
     () => mergeAttackHistory(world.attackHistory ?? [], remoteAttacks),
     [world.attackHistory, remoteAttacks]
   );
-  const presenceById = useMemo(() => {
-    const map: Record<string, PresenceStatus> = {};
-    for (const p of presence.entries) map[p.id] = p.status;
-    return map;
-  }, [presence]);
+
 
   liveDisplayRef.current = chainHire.enabled;
   hireViewRef.current = hireView;
@@ -517,17 +539,21 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
     return { ...hireView, myEnterprise: { ...hireView.myEnterprise, name: liveName } };
   }, [livePlay, liveName, hireView]);
   const livePresence = useMemo(() => {
+    if (identityPending) return { entries: [], onlineCount: 0, idleCount: 0 };
     if (!livePlay) return presence;
     const localIds = new Set(world.enterpriseOrder);
     const entries = presence.entries
       .filter((e) => e.isSelf || !localIds.has(e.id))
       .map((e) => (e.isSelf && liveName ? { ...e, name: liveName } : e));
-    return {
-      entries,
-      onlineCount: entries.filter((e) => e.status === "online").length,
-      idleCount: entries.filter((e) => e.status === "idle").length,
-    };
-  }, [livePlay, presence, world.enterpriseOrder, liveName]);
+    // Dedupe after renaming the viewer to its live syndicate name.
+    return dedupePresenceEntries(entries);
+  }, [livePlay, presence, world.enterpriseOrder, liveName, identityPending]);
+  const presenceById = useMemo(() => {
+    const map: Record<string, PresenceStatus> = {};
+    for (const p of livePresence.entries) map[p.id] = p.status;
+    return map;
+  }, [livePresence]);
+
   const alertProfileName = livePlay ? (liveName ?? "Your syndicate") : view.myEnterprise.name;
   // Live revenge rights are the contract's own get_pending_revenges for this player (served by
   // /api/auth?feed=1 as opaque rival ids). They are never inferred from the attack feed, so a
@@ -1151,7 +1177,7 @@ export const App: React.FC<{ judges?: boolean }> = ({ judges = false }) => {
         onOpenProfiles={() => setProfileModalOpen(true)}
         onOpenDemoDrawer={() => setDemoDrawerOpen(true)}
         onGoHome={() => navigate("hq")}
-        onlineCount={presence.onlineCount}
+        onlineCount={livePresence.onlineCount}
         onOpenLive={() => navigate("live")}
         wallet={wallet}
         onOpenWallet={openWalletModal}

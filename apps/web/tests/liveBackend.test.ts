@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createPresenceHandler } from "../api/presence";
+import { encodePresenceId, presencePrefix } from "../api/_lib/presenceScope";
 import { createAttacksHandler } from "../api/attacks";
 import { createRateLimiter, type ApiRequest, type ApiResponse } from "../api/_lib/supabase";
 import {
@@ -118,12 +119,17 @@ describe("/api/presence security, validation & fallback", () => {
   });
 
   it("strips Fog-of-War sensitive fields from upstream GET responses and upserts cleanly on POST", async () => {
-    const mockFetch = async (_url: string, init?: RequestInit): Promise<Response> => {
+    const wallet = "G" + "A".repeat(55);
+    const stored = encodePresenceId(wallet, await presencePrefix());
+    const mockFetch = async (url: string, init?: RequestInit): Promise<Response> => {
+      if (init?.method === "GET" && new URL(url).pathname.endsWith("/me_usernames")) {
+        return new Response(JSON.stringify([{ wallet_address: wallet, google_user_id: null, username: "Velvet", created_at: null }]));
+      }
       if (init?.method === "GET") {
         return new Response(
           JSON.stringify([
             {
-              player_id: "ent_velvet_01",
+              player_id: stored,
               enterprise_name: "Velvet Syndicate",
               rank_tier: 4,
               network_mode: "testnet",
@@ -366,7 +372,7 @@ describe("Frontend liveSync deduplication & offline fallback", () => {
     expect(merged.map((m) => m.id)).toEqual(["atk_remote_newest", "atk_shared_1", "atk_local_older"]);
   });
 
-  it("merges remote cross-device presence while clamping future timestamps", () => {
+  it("merges remote cross-device presence while clamping small clock skew and rejecting far-future timestamps", () => {
     const nowMs = Date.parse("2026-12-29T20:10:00.000Z");
     const localView: PresenceView = {
       entries: [
@@ -392,7 +398,14 @@ describe("Frontend liveSync deduplication & offline fallback", () => {
           enterprise_name: "Harbor Crew",
           rank_tier: 3,
           network_mode: "testnet",
-          last_seen_at: "2026-12-29T20:15:00.000Z", // future skew -> clamped to nowMs
+          last_seen_at: "2026-12-29T20:10:30.000Z", // small future skew -> clamped to nowMs
+        },
+        {
+          player_id: "ent_remote_far_future",
+          enterprise_name: "Future Crew",
+          rank_tier: 3,
+          network_mode: "testnet",
+          last_seen_at: "2026-12-29T20:15:00.000Z",
         },
       ],
       nowMs,
@@ -400,6 +413,7 @@ describe("Frontend liveSync deduplication & offline fallback", () => {
     );
 
     expect(merged.onlineCount).toBe(2);
+    expect(merged.entries.some((e) => e.id === "ent_remote_far_future")).toBe(false);
     const friend = merged.entries.find((e) => e.id === "ent_remote_friend");
     expect(friend?.status).toBe("online");
     expect(friend?.lastActiveMs).toBe(nowMs);

@@ -23,8 +23,20 @@ import {
   scrubAddresses,
   type AuthEnv,
 } from "./_lib/auth.js";
-import { loadUsernames, sbSelect, usernameForWallet } from "./_lib/store.js";
+import { sbSelect, usernameForWallet } from "./_lib/store.js";
 import { readGoogleSession } from "./_lib/googleJwt.js";
+import { GAME_CONTRACT } from "./_lib/txGuard.js";
+import {
+  decodePresenceId,
+  encodePresenceId,
+  hasConflictingContract,
+  isCurrentPresenceTime,
+  isRemovedPresence,
+  parsePresenceTime,
+  presencePrefix,
+  PRESENCE_FUTURE_SKEW_MS,
+  PRESENCE_TTL_MS,
+} from "./_lib/presenceScope.js";
 
 export interface PresenceDeps extends Omit<HandlerDeps, "env"> {
   env?: () => AuthEnv;
@@ -56,7 +68,7 @@ export function sanitizePresenceRow(raw: unknown): PresenceRecord | null {
   const mode = validateNetworkMode(row.network_mode);
   if (!id.ok || !name.ok || !tier.ok || !mode.ok) return null;
   const seen = typeof row.last_seen_at === "string" ? row.last_seen_at : "";
-  if (!seen || Number.isNaN(Date.parse(seen))) return null;
+  if (parsePresenceTime(seen) === null || isRemovedPresence(row) || hasConflictingContract(row)) return null;
   return {
     player_id: id.value,
     enterprise_name: name.value,
@@ -104,59 +116,142 @@ export function createPresenceHandler(deps: PresenceDeps = {}) {
         sendJson(res, 400, { error: "network_mode query must be 'testnet' or 'sandbox'." });
         return;
       }
+      const requestedContract = readQueryParam(req, "contract_id");
+      if (requestedContract !== undefined && requestedContract !== GAME_CONTRACT) {
+        sendJson(res, 409, { error: "The game contract has changed. Reload to continue." });
+        return;
+      }
 
       if (!config) {
         sendJson(res, 200, { configured: false, mode: "local", players: [] });
         return;
       }
 
-      const params = new URLSearchParams({
-        select: "player_id,enterprise_name,rank_tier,network_mode,last_seen_at",
-        order: "last_seen_at.desc",
-        limit: "100",
-      });
-      if (modeFilter) {
-        params.set("network_mode", `eq.${modeFilter}`);
-      }
-
       try {
-        const upstream = await fetchImpl(`${config.url}/rest/v1/me_presence?${params.toString()}`, {
-          method: "GET",
-          headers: {
-            apikey: config.serviceKey,
-            Authorization: `Bearer ${config.serviceKey}`,
-            Accept: "application/json",
-          },
-        });
+        const nowMs = now();
+        const prefix = await presencePrefix();
+        const selected = new Map<string, { record: PresenceRecord; username: string; seen: number }>();
+        const pageSize = 200;
+        const maxPages = 5;
 
-        if (!upstream.ok) {
-          sendJson(res, 502, { configured: true, mode: "error", error: "Upstream presence query failed." });
-          return;
+        // Filter in the database before limiting, so legacy rows cannot crowd out live players.
+        for (let page = 0; page < maxPages && selected.size < 100; page++) {
+          const params = new URLSearchParams({
+            select: "player_id,enterprise_name,rank_tier,network_mode,last_seen_at",
+            player_id: `like.${prefix}*`,
+            order: "last_seen_at.desc,player_id.asc",
+            limit: String(pageSize),
+            offset: String(page * pageSize),
+          });
+          params.append("last_seen_at", `gt.${new Date(nowMs - PRESENCE_TTL_MS).toISOString()}`);
+          params.append("last_seen_at", `lte.${new Date(nowMs + PRESENCE_FUTURE_SKEW_MS).toISOString()}`);
+          if (modeFilter) params.set("network_mode", `eq.${modeFilter}`);
+
+          const upstream = await fetchImpl(`${config.url}/rest/v1/me_presence?${params.toString()}`, {
+            method: "GET",
+            headers: {
+              apikey: config.serviceKey,
+              Authorization: `Bearer ${config.serviceKey}`,
+              Accept: "application/json",
+            },
+          });
+
+          if (!upstream.ok) {
+            sendJson(res, 502, { configured: true, mode: "error", error: "Upstream presence query failed." });
+            return;
+          }
+
+          const rows = (await upstream.json()) as unknown;
+          if (!Array.isArray(rows)) throw new Error("Invalid presence response.");
+          const candidates: { identity: string; record: PresenceRecord; seen: number }[] = [];
+          for (const raw of rows) {
+            const clean = sanitizePresenceRow(raw);
+            if (!clean) continue;
+            const identity = decodePresenceId(clean.player_id, prefix);
+            const seen = parsePresenceTime(clean.last_seen_at);
+            if (!identity || !isCurrentPresenceTime(seen, nowMs)) continue;
+            if (modeFilter && clean.network_mode !== modeFilter) continue;
+            candidates.push({ identity, record: clean, seen });
+          }
+
+          if (candidates.length > 0) {
+            // Only profiles that still exist may appear. Deleted and retired profiles are absent
+            // from me_usernames. Look up just the identities in this batch.
+            const directory = new Map<string, { username: string; created: number | null }>();
+            const wallets = [...new Set(candidates.filter((c) => !c.identity.startsWith("google:")).map((c) => c.identity))];
+            const googles = [...new Set(candidates.filter((c) => c.identity.startsWith("google:")).map((c) => c.identity.slice(7)))];
+            const lookups: Promise<unknown[]>[] = [];
+            for (const [column, values] of [["wallet_address", wallets], ["google_user_id", googles]] as const) {
+              for (let i = 0; i < values.length; i += 50) {
+                const chunk = values.slice(i, i + 50);
+                lookups.push(sbSelect(fetchImpl, config, "me_usernames",
+                  "select=wallet_address,google_user_id,username,created_at&limit=1000&" +
+                  column + "=in.(" + encodeURIComponent(chunk.join(",")) + ")"));
+              }
+            }
+            for (const profiles of await Promise.all(lookups)) {
+              for (const p of profiles) {
+                if (!p || typeof p !== "object" || Array.isArray(p)) continue;
+                const profile = p as Record<string, unknown>;
+                if (isRemovedPresence(profile)) continue;
+                if (typeof profile.username !== "string" || !/^[A-Za-z0-9_]{3,20}$/.test(profile.username)) continue;
+                const created = profile.created_at === undefined || profile.created_at === null
+                  ? null : parsePresenceTime(profile.created_at);
+                if (profile.created_at != null && created === null) continue;
+                const info = { username: profile.username, created };
+                if (typeof profile.wallet_address === "string") directory.set(profile.wallet_address, info);
+                if (typeof profile.google_user_id === "string") directory.set("google:" + profile.google_user_id, info);
+              }
+            }
+            for (const c of candidates) {
+              const profile = directory.get(c.identity);
+              if (!profile) continue;
+              // A recreated profile must not inherit a heartbeat from its deleted predecessor.
+              if (profile.created !== null && c.seen < profile.created) continue;
+              const previous = selected.get(c.identity);
+              if (!previous || c.seen > previous.seen) {
+                selected.set(c.identity, { record: c.record, username: profile.username, seen: c.seen });
+              }
+            }
+          }
+          if (rows.length < pageSize) break;
         }
 
-        const rows = (await upstream.json()) as unknown;
-        const base: PresenceRecord[] = Array.isArray(rows)
-          ? rows.map(sanitizePresenceRow).filter((r): r is PresenceRecord => r !== null)
-          : [];
-
-        // Never expose raw wallet addresses: map every stored id to a keyed opaque id
-        // and show the claimed username when there is one.
+        // Never expose raw wallet or Google ids: map the original identity to the same keyed
+        // opaque id that the sign-in endpoints return, so viewers still recognise themselves.
         const idKey = await deriveKey(getEnv(), "opaque-id-v1");
-        const names = new Map<string, string>();
-        for (const u of await loadUsernames(fetchImpl, config)) names.set(u.wallet_address, u.username);
         const players: PresenceRecord[] = [];
-        for (const r of base) {
-          const username = names.get(r.player_id) ?? null;
-          const shown = username ?? scrubAddresses(r.enterprise_name);
+        // Linked wallet and Google sign-ins can represent the same username.
+        const displayedNames = new Set<string>();
+        const ordered = [...selected.entries()]
+          .sort((x, y) => y[1].seen - x[1].seen || (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
+          .filter(([, item]) => {
+            const key = (scrubAddresses(item.username).trim() || "Syndicate").normalize("NFKC").toLowerCase();
+            if (displayedNames.has(key)) return false;
+            displayedNames.add(key);
+            return true;
+          })
+          .slice(0, 100);
+        for (const [identity, item] of ordered) {
+          const r = item.record;
+          const username = scrubAddresses(item.username);
           players.push({
-            ...r,
-            player_id: idKey ? await opaqueIdFor(idKey, r.player_id) : "p_unavailable",
-            enterprise_name: shown.trim() || "Syndicate",
+            player_id: idKey ? await opaqueIdFor(idKey, identity) : "p_unavailable",
+            enterprise_name: username.trim() || "Syndicate",
+            rank_tier: r.rank_tier,
+            network_mode: r.network_mode,
+            last_seen_at: new Date(Math.min(item.seen, nowMs)).toISOString(),
             username,
           });
         }
 
-        sendJson(res, 200, { configured: true, mode: "live", players });
+        sendJson(res, 200, {
+          configured: true,
+          mode: "live",
+          contract_id: GAME_CONTRACT,
+          server_time: new Date(nowMs).toISOString(),
+          players,
+        });
       } catch {
         sendJson(res, 502, { configured: true, mode: "error", error: "Presence service unavailable." });
       }
@@ -188,6 +283,11 @@ export function createPresenceHandler(deps: PresenceDeps = {}) {
     const mode = validateNetworkMode(parsed.data.network_mode ?? "sandbox");
     if (!mode.ok) {
       sendJson(res, 400, { error: mode.error });
+      return;
+    }
+
+    if (parsed.data.contract_id !== undefined && parsed.data.contract_id !== GAME_CONTRACT) {
+      sendJson(res, 409, { error: "The game contract has changed. Reload to continue." });
       return;
     }
 
@@ -247,6 +347,11 @@ export function createPresenceHandler(deps: PresenceDeps = {}) {
     }
 
     try {
+      const storedId = encodePresenceId(record.player_id, await presencePrefix());
+      if (!storedId) {
+        sendJson(res, 400, { error: "Invalid presence identity." });
+        return;
+      }
       const upstream = await fetchImpl(`${config.url}/rest/v1/me_presence?on_conflict=player_id`, {
         method: "POST",
         headers: {
@@ -255,7 +360,7 @@ export function createPresenceHandler(deps: PresenceDeps = {}) {
           "Content-Type": "application/json",
           Prefer: "resolution=merge-duplicates,return=representation",
         },
-        body: JSON.stringify(record),
+        body: JSON.stringify({ ...record, player_id: storedId }),
       });
 
       if (!upstream.ok) {
