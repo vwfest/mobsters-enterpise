@@ -1,5 +1,6 @@
 import { BoostName } from "./BoostName";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { attackCooldownStatus, cooldownErrorMessage, formatRaidCountdown, type CooldownData } from "../engine/attackCooldown";
 import {
   ATTACK_METHOD_SPECS,
   DEFAULT_MIN_SCOUT_FEE,
@@ -27,6 +28,7 @@ interface TargetsPanelProps {
   onAttack: (targetId: string, method: AttackMethod, force: UnitForce) => void;
   presenceById?: Record<string, PresenceStatus>;
   revengeExpiryByTarget?: Record<string, number>;
+  cooldownData?: CooldownData | null;
 }
 
 const SCOUT_PRESETS = [
@@ -35,7 +37,7 @@ const SCOUT_PRESETS = [
   { price: "$5.00", fee: 5n * ONE_USDC, star: false },
 ];
 
-export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAttack, presenceById, revengeExpiryByTarget }) => {
+export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAttack, presenceById, revengeExpiryByTarget, cooldownData }) => {
   const rivals = useMemo(
     () => view.directory.filter((d) => !d.isSelf),
     [view.directory]
@@ -43,6 +45,13 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
   const [selectedTargetId, setSelectedTargetId] = useState<string>(rivals[0]?.publicInfo.id ?? "");
   const [scoutFee, setScoutFee] = useState<bigint>(2n * ONE_USDC);
   const [method, setMethod] = useState<AttackMethod>("drive_by");
+  const [, setCooldownTick] = useState(0);
+  const hasCooldownData = Boolean(cooldownData && cooldownData.byTarget.size > 0);
+  useEffect(() => {
+    if (!hasCooldownData) return;
+    const timer = window.setInterval(() => setCooldownTick((t) => t + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [hasCooldownData]);
 
   const activeTarget =
     rivals.find((r) => r.publicInfo.id === selectedTargetId) ?? rivals[0] ?? null;
@@ -63,6 +72,11 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
   const scoutChancePct = (computeScoutChanceBps(scoutFee, DEFAULT_MIN_SCOUT_FEE, targetTier) / 100).toFixed(0);
   const activeRevengeExpiry = activeTarget && revengeExpiryByTarget ? (revengeExpiryByTarget[activeTarget.publicInfo.id] ?? 0) : 0;
   const activeRevengeReady = isRevengeActive(activeRevengeExpiry, view.now);
+  // Revenge bypasses the per-target cooldown in the contract.
+  const cooldownNow = cooldownData ? (Date.now() + cooldownData.offsetMs) / 1000 : 0;
+  const raidCooldown = cooldownData && activeTarget && !activeRevengeReady
+    ? attackCooldownStatus(cooldownData.byTarget.get(activeTarget.publicInfo.id), cooldownNow)
+    : null;
   const spec = ATTACK_METHOD_SPECS[method];
   const myRankSpec = RANK_TIER_SPECS[view.myRankTier];
   const activeTargetRank = activeTarget ? RANK_TIER_SPECS[activeTarget.publicInfo.rankTier] : null;
@@ -285,19 +299,36 @@ export const TargetsPanel: React.FC<TargetsPanelProps> = ({ view, onScout, onAtt
                 </div>
               )}
 
+              {raidCooldown && cooldownData && (
+                <div className="card-sub" data-testid="attack-cooldown" style={{ marginBottom: 8, color: "var(--gold-bright, #f3d27a)" }}>
+                  {cooldownErrorMessage(activeTarget.publicInfo.name, activeTarget.publicInfo.id, cooldownData, Date.now())}
+                </div>
+              )}
               <button
                 type="button"
                 className="btn btn-crimson"
                 style={{ width: "100%" }}
                 disabled={
+                  Boolean(raidCooldown) ||
                   roundEnded ||
                   ent.settled ||
                   (!activeRevengeReady && (activeTarget.protectionActive || !activeTarget.canRaidByRank)) ||
                   totalCommitted === 0
                 }
-                onClick={() => onAttack(activeTarget.publicInfo.id, method, recommendedForce)}
+                onClick={() => {
+                  if (
+                    cooldownData && !activeRevengeReady &&
+                    attackCooldownStatus(
+                      cooldownData.byTarget.get(activeTarget.publicInfo.id),
+                      (Date.now() + cooldownData.offsetMs) / 1000,
+                    )
+                  ) return;
+                  onAttack(activeTarget.publicInfo.id, method, recommendedForce);
+                }}
               >
-                {activeRevengeReady
+                {raidCooldown
+                  ? `Cooldown · ${formatRaidCountdown(raidCooldown.remainingSecs)}`
+                  : activeRevengeReady
                   ? `Launch Revenge (${formatDuration(revengeRemainingSecs(activeRevengeExpiry, view.now))} left)`
                   : activeTarget.protectionActive
                   ? "Target Protected (12h Shield Active)"
